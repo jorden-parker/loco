@@ -41,6 +41,25 @@ If you already have `~/.pi/agent/models.json`, the installer leaves it alone; ad
 
 Thinking levels are `off`, `low`, `high` and `xhigh`, for example `bin/pi-qwen --thinking low`.
 
+## Using another model
+
+To choose from your downloaded models, then load it and start it (needs [fzf](https://github.com/junegunn/fzf)):
+
+```sh
+bin/pick-model       # Claude Code
+bin/pick-model pi    # Pi
+```
+
+Or do it by hand. Pass the model id shown by `lms ls`:
+
+```sh
+bin/load-model <model-id>
+bin/claude-qwen --model <model-id>
+bin/pi-qwen --model <model-id>
+```
+
+The context length and Pi's thinking levels stay as configured for Qwen, so they may not suit every model.
+
 ## Changing the context length
 
 The default is 131072. Change it in all three places:
@@ -59,4 +78,4 @@ If "Require Authentication" is on, replace the `lmstudio` placeholder token in y
 tests/test.sh
 ```
 
-This needs `claude`, `pi`, `jq`, `python3` and a free port 1234. It checks the requests both tools send to a stand-in server. It does not run the model, and these configurations have not been run against the real model yet.
+This needs `zsh`, `claude`, `pi`, `jq`, `python3` and a free port 1234. It checks the requests both tools send to a stand-in server. It does not run the model, and these configurations have not been run against the real model yet.

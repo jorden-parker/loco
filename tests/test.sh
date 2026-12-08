@@ -50,3 +50,49 @@ for level in off:none low:low high:high xhigh:xhigh; do
   expect "length > 0 and all(.path == \"/v1/chat/completions\" and .body.model == \$model and .body.reasoning_effort == \"${level#*:}\")" "pi thinking ${level%:*}"
   expect 'all(.body.messages[0].role == "system")' "pi uses the system role"
 done
+
+other_model="google/gemma-other"
+
+: >"$requests"
+reply=$(CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/claude-qwen" --model "$other_model" -p "hello" </dev/null)
+grep -q stub-reply <<<"$reply"
+model=$other_model expect 'map(select(.path == "/v1/messages")) | length > 0 and all(.body.model == $model)' "claude code sends the chosen model"
+
+: >"$requests"
+reply=$("$repository/bin/pi-qwen" --model "$other_model" -p "hello" </dev/null)
+grep -q stub-reply <<<"$reply"
+model=$other_model expect 'length > 0 and all(.body.model == $model)' "pi sends the chosen model"
+
+mkdir "$workspace/stubs"
+printf '#!/bin/sh\necho "$@" >>"%s"\n' "$workspace/lms.log" >"$workspace/stubs/lms"
+chmod +x "$workspace/stubs/lms"
+PATH="$workspace/stubs:$PATH" "$repository/bin/load-model" "$other_model"
+grep -qx "load $other_model --context-length 131072 --identifier $other_model" "$workspace/lms.log" || { echo "FAIL: load-model loads the chosen model" >&2; exit 1; }
+echo "ok: load-model loads the chosen model"
+
+cat >"$workspace/stubs/lms" <<STUB
+#!/bin/sh
+case \$1 in
+  ls) echo '[{"modelKey":"first/model"},{"modelKey":"$other_model"}]' ;;
+  ps) cat "$workspace/loaded.json" ;;
+  *) echo "\$@" >>"$workspace/lms.log" ;;
+esac
+STUB
+printf '#!/bin/sh\ngrep gemma\n' >"$workspace/stubs/fzf"
+chmod +x "$workspace/stubs/fzf"
+
+for tool in claude pi; do
+  : >"$requests"
+  : >"$workspace/lms.log"
+  echo '[]' >"$workspace/loaded.json"
+  reply=$(PATH="$workspace/stubs:$PATH" CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/pick-model" "$tool" -p "hello" </dev/null)
+  grep -q stub-reply <<<"$reply"
+  grep -q "^load $other_model " "$workspace/lms.log" || { echo "FAIL: picker loads the model for $tool" >&2; exit 1; }
+  model=$other_model expect 'map(select(.body.model)) | length > 0 and all(.body.model == $model)' "picker runs $tool with the picked model"
+done
+
+: >"$workspace/lms.log"
+echo "[{\"identifier\":\"$other_model\"}]" >"$workspace/loaded.json"
+PATH="$workspace/stubs:$PATH" "$repository/bin/pick-model" pi -p "hello" </dev/null >/dev/null
+! grep -q '^load ' "$workspace/lms.log" || { echo "FAIL: picker reloads a loaded model" >&2; exit 1; }
+echo "ok: picker skips loading a loaded model"

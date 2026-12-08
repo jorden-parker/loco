@@ -1,4 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 repository=$(cd "$(dirname "$0")/.." && pwd)
-exec claude --settings "$repository/claude-code/settings.json" "$@"
+default_model=qwen/qwen4-35b-a3b
+model=$default_model
+claude_arguments=()
+while (($#)); do
+  case $1 in
+    --model) model=${2:?--model needs a model id}; shift 2 ;;
+    --model=*) model=${1#--model=}; shift ;;
+    --) claude_arguments+=("$@"); break ;;
+    *) claude_arguments+=("$1"); shift ;;
+  esac
+done
+settings=$(jq --arg default "$default_model" --arg model "$model" \
+  'walk(if . == $default then $model else . end)' "$repository/claude-code/settings.json")
+exec claude --settings "$settings" ${claude_arguments[@]+"${claude_arguments[@]}"}

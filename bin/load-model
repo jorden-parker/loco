@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
 set -euo pipefail
+model=${1:-qwen/qwen4-35b-a3b}
 lms server start
-lms load qwen/qwen4-35b-a3b --context-length 131072 --identifier qwen/qwen4-35b-a3b
+lms load "$model" --context-length 131072 --identifier "$model"
