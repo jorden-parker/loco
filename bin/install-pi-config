@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+repository=$(cd "$(dirname "$0")/.." && pwd)
+agent_directory=${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}
+destination="$agent_directory/models.json"
+if [[ -e $destination ]]; then
+  echo "$destination already exists; merge the lmstudio provider from $repository/pi/models.json into it" >&2
+  exit 1
+fi
+mkdir -p "$agent_directory"
+cp "$repository/pi/models.json" "$destination"
+echo "installed $destination"

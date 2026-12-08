@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+set -euo pipefail
+lms server start
+lms load qwen/qwen4-35b-a3b --context-length 131072 --identifier qwen/qwen4-35b-a3b

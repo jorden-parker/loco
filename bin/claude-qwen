@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+set -euo pipefail
+repository=$(cd "$(dirname "$0")/.." && pwd)
+exec claude --settings "$repository/claude-code/settings.json" "$@"
