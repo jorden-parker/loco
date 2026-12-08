@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+repository=$(cd "$(dirname "$0")/.." && pwd)
+zshrc=${ZDOTDIR:-$HOME}/.zshrc
+path_line="export PATH=\"$repository/bin:\$PATH\""
+if grep -qxF "$path_line" "$zshrc" 2>/dev/null; then
+  echo "$zshrc already has $repository/bin"
+  exit 0
+fi
+printf '%s\n' "$path_line" >>"$zshrc"
+echo "added $repository/bin to $zshrc; open a new terminal to use it"

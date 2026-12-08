@@ -16,6 +16,12 @@ lms get qwen/qwen4-35b-a3b
 bin/load-model
 ```
 
+To run the commands from any directory (zsh):
+
+```sh
+bin/install-path
+```
+
 ## Claude Code
 
 ```sh

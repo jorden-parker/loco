@@ -24,6 +24,13 @@ expect() {
 jq -e --arg model "$model" '.apiKeyHelper == "" and .availableModels == [$model]' "$repository/claude-code/settings.json" >/dev/null || { echo "FAIL: claude code key helper and available models" >&2; exit 1; }
 echo "ok: claude code key helper and available models"
 
+mkdir "$workspace/zsh"
+ZDOTDIR="$workspace/zsh" "$repository/bin/install-path" >/dev/null
+ZDOTDIR="$workspace/zsh" "$repository/bin/install-path" >/dev/null
+found=$(ZDOTDIR="$workspace/zsh" PATH=/usr/bin:/bin zsh -ic 'command -v claude-qwen')
+[[ $found == "$repository/bin/claude-qwen" && $(wc -l <"$workspace/zsh/.zshrc") -eq 1 ]] || { echo "FAIL: path installer" >&2; exit 1; }
+echo "ok: path installer adds the commands once"
+
 cd "$workspace"
 
 reply=$(CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/claude-qwen" -p "hello" </dev/null)
