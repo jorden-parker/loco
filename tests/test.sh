@@ -21,6 +21,9 @@ expect() {
   echo "ok: $2"
 }
 
+jq -e --arg model "$model" '.apiKeyHelper == "" and .availableModels == [$model]' "$repository/claude-code/settings.json" >/dev/null || { echo "FAIL: claude code key helper and available models" >&2; exit 1; }
+echo "ok: claude code key helper and available models"
+
 cd "$workspace"
 
 reply=$(CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/claude-qwen" -p "hello" </dev/null)

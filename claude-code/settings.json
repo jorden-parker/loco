@@ -1,5 +1,7 @@
 {
   "model": "qwen/qwen4-35b-a3b",
+  "availableModels": ["qwen/qwen4-35b-a3b"],
+  "apiKeyHelper": "",
   "env": {
     "ANTHROPIC_BASE_URL": "http://localhost:1234",
     "ANTHROPIC_AUTH_TOKEN": "lmstudio",
