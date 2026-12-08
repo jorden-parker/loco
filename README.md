@@ -11,7 +11,7 @@ Claude Code and Pi configurations for `qwen/qwen4-35b-a3b` served by LM Studio.
 ## Setup
 
 ```sh
-git clone <this repository> && cd local-qwen
+git clone https://github.com/jorden-parker/local-qwen.git && cd local-qwen
 lms get qwen/qwen4-35b-a3b
 bin/load-model
 ```
