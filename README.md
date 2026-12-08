@@ -43,11 +43,11 @@ Thinking levels are `off`, `low`, `high` and `xhigh`, for example `bin/pi-qwen -
 
 ## Using another model
 
-To choose from your downloaded models, then load it and start it (needs [fzf](https://github.com/junegunn/fzf)):
+`qwen-local` starts on the model loaded in LM Studio. If several are loaded you choose one, and if none are you choose a downloaded model to load. Choosing needs [fzf](https://github.com/junegunn/fzf).
 
 ```sh
-bin/pick-model       # Claude Code
-bin/pick-model pi    # Pi
+bin/qwen-local       # Claude Code
+bin/qwen-local pi    # Pi
 ```
 
 Or do it by hand. Pass the model id shown by `lms ls`:

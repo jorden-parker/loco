@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+set -euo pipefail
+bin_directory=$(cd "$(dirname "$0")" && pwd)
+tool=claude
+case ${1:-} in
+  claude | pi) tool=$1; shift ;;
+esac
+
+choose() {
+  fzf --prompt="model for $tool> " --height=40% --reverse --select-1
+}
+
+loaded_models=$(lms ps --json | jq -r '.[] | select(.type != "embedding") | .identifier')
+if [[ -z $loaded_models ]]; then
+  model=$(lms ls --llm --json | jq -r '.[].modelKey' | choose)
+  "$bin_directory/load-model" "$model"
+else
+  if [[ $loaded_models == *$'\n'* ]]; then
+    model=$(choose <<<"$loaded_models")
+  else
+    model=$loaded_models
+  fi
+  lms server start
+fi
+exec "$bin_directory/$tool-qwen" --model "$model" "$@"

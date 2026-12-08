@@ -85,14 +85,16 @@ for tool in claude pi; do
   : >"$requests"
   : >"$workspace/lms.log"
   echo '[]' >"$workspace/loaded.json"
-  reply=$(PATH="$workspace/stubs:$PATH" CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/pick-model" "$tool" -p "hello" </dev/null)
+  reply=$(PATH="$workspace/stubs:$PATH" CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/qwen-local" "$tool" -p "hello" </dev/null)
   grep -q stub-reply <<<"$reply"
-  grep -q "^load $other_model " "$workspace/lms.log" || { echo "FAIL: picker loads the model for $tool" >&2; exit 1; }
-  model=$other_model expect 'map(select(.body.model)) | length > 0 and all(.body.model == $model)' "picker runs $tool with the picked model"
+  grep -q "^load $other_model " "$workspace/lms.log" || { echo "FAIL: qwen-local loads the model for $tool" >&2; exit 1; }
+  model=$other_model expect 'map(select(.body.model)) | length > 0 and all(.body.model == $model)' "qwen-local runs $tool with the picked model"
 done
 
+: >"$requests"
 : >"$workspace/lms.log"
-echo "[{\"identifier\":\"$other_model\"}]" >"$workspace/loaded.json"
-PATH="$workspace/stubs:$PATH" "$repository/bin/pick-model" pi -p "hello" </dev/null >/dev/null
-! grep -q '^load ' "$workspace/lms.log" || { echo "FAIL: picker reloads a loaded model" >&2; exit 1; }
-echo "ok: picker skips loading a loaded model"
+echo "[{\"type\":\"embedding\",\"identifier\":\"text/embed\"},{\"type\":\"llm\",\"identifier\":\"$other_model\"}]" >"$workspace/loaded.json"
+printf '#!/bin/sh\nexit 1\n' >"$workspace/stubs/fzf"
+PATH="$workspace/stubs:$PATH" "$repository/bin/qwen-local" pi -p "hello" </dev/null >/dev/null
+! grep -q '^load ' "$workspace/lms.log" || { echo "FAIL: qwen-local reloads a loaded model" >&2; exit 1; }
+model=$other_model expect 'length > 0 and all(.body.model == $model)' "qwen-local uses the loaded model without asking"
