@@ -16,13 +16,24 @@ claude_plugin() {
   exec claude plugin "$@"
 }
 
+claude_plugin_copy_sessions_load() {
+  local loco_claude_home=${XDG_CONFIG_HOME:-$HOME/.config}/loco/claude-code
+  [[ -e $loco_claude_home/.claude.json ]] || return 0
+  CLAUDE_CONFIG_DIR=$loco_claude_home CLAUDE_CODE_PLUGIN_CACHE_DIR=$loco_claude_home/plugins \
+    claude plugin "$@" --scope user >/dev/null 2>&1 || true
+}
+
 case ${1:-} in
   install) exec "$libexec_directory/install-path" ;;
   update) update ;;
   uninstall) exec "$libexec_directory/uninstall-path" ;;
   plugin)
     case ${2:-} in
-      install | update | uninstall | enable | disable) claude_plugin "${@:2}" --scope local ;;
+      update | uninstall)
+        claude_plugin_copy_sessions_load "${@:2}"
+        claude_plugin "${@:2}" --scope local
+        ;;
+      install | enable | disable) claude_plugin "${@:2}" --scope local ;;
       *) echo "usage: loco plugin install|update|uninstall|enable|disable <plugin>[@<marketplace>]" >&2; exit 2 ;;
     esac
     ;;

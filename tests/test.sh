@@ -183,6 +183,42 @@ CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/loco" marketplace remove 
 CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" -p "hello" </dev/null >/dev/null
 expect 'map(select(.path == "/v1/messages")) | length > 0 and all(tostring | contains("loco-skill") | not)' "loco plugin uninstall removes the plugin"
 
+git_marketplace="$workspace/git-marketplace"
+mkdir -p "$git_marketplace/.claude-plugin" "$git_marketplace/git-tool/.claude-plugin" "$git_marketplace/git-tool/skills/git-skill"
+echo '{"name":"git-market","owner":{"name":"test"},"plugins":[{"name":"git-tool","source":"./git-tool","description":"test"}]}' >"$git_marketplace/.claude-plugin/marketplace.json"
+publish_git_tool_release() {
+  echo "{\"name\":\"git-tool\",\"version\":\"$1\",\"description\":\"test\"}" >"$git_marketplace/git-tool/.claude-plugin/plugin.json"
+  printf -- '---\nname: git-skill\ndescription: A skill of release %s.\n---\nDo git things.\n' "$1" >"$git_marketplace/git-tool/skills/git-skill/SKILL.md"
+  git -C "$git_marketplace" add .
+  git -C "$git_marketplace" -c user.name=test -c user.email=test@git-market.invalid commit -qm "release $1"
+}
+git -C "$git_marketplace" init -q
+publish_git_tool_release 1.0.0
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.file://$git_marketplace.insteadOf" GIT_CONFIG_VALUE_0="https://git-market.invalid/market.git"
+CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/loco" marketplace add https://git-market.invalid/market.git >/dev/null
+CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/loco" plugin install git-tool@git-market >/dev/null
+CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" -p "hello" </dev/null >/dev/null
+: >"$requests"
+CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" -p "hello" </dev/null >/dev/null
+expect 'map(select(.path == "/v1/messages")) | length > 0 and all(tostring | contains("A skill of release 1.0.0"))' "claude code loads a plugin loco installed from a git marketplace"
+publish_git_tool_release 2.0.0
+CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/loco" marketplace update git-market >/dev/null
+CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/loco" plugin update git-tool@git-market >/dev/null
+: >"$requests"
+CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" -p "hello" </dev/null >/dev/null
+expect 'map(select(.path == "/v1/messages")) | length > 0 and all(tostring | contains("A skill of release 2.0.0"))' "claude code loads the version loco plugin update installed"
+CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/loco" plugin uninstall git-tool@git-market >/dev/null
+publish_git_tool_release 3.0.0
+CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/loco" marketplace update git-market >/dev/null
+CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/loco" plugin install git-tool@git-market >/dev/null
+CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" -p "hello" </dev/null >/dev/null
+: >"$requests"
+CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" -p "hello" </dev/null >/dev/null
+expect 'map(select(.path == "/v1/messages")) | length > 0 and all(tostring | contains("A skill of release 3.0.0"))' "claude code loads the version loco installed after an uninstall"
+CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/loco" plugin uninstall git-tool@git-market >/dev/null
+CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/loco" marketplace remove git-market >/dev/null
+unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
+
 claude_status_line_script="$workspace/claude/statusline-command.sh"
 : >"$requests"
 CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" --dangerously-skip-permissions -p "save the status line script at $claude_status_line_script" </dev/null >/dev/null
