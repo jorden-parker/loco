@@ -60,7 +60,7 @@ The settings also adapt Claude Code to LM Studio:
 
 ### Your Claude Code settings
 
-`loco` gives Claude Code its own home, `~/.config/loco/claude-code`, in place of `~/.claude`. Its settings live in `~/.config/loco/claude-code/settings.json`: `loco install`, `loco update` and every session write loco's settings from `claude-code/settings.json` into that file. Settings you change in a `loco` session, for example with `/statusline` or `/config`, are saved there too, and plain `claude` never sees them.
+`loco` gives Claude Code its own home, `~/.config/loco/claude-code`, in place of `~/.claude`. Its settings live in `~/.config/loco/claude-code/settings.json`: `loco install`, `loco update` and every session write loco's settings from `claude-code/settings.json` into that file. Settings you change in a `loco` session, for example with `/statusline` or `/config`, are saved there too, and plain `claude` never sees them. A status line script that `/statusline` writes is saved in loco's home as well, not in `~/.claude`.
 
 You can edit the file yourself. When an update changes one of loco's settings, the new value replaces the old one only if you never changed it, and your additions to lists such as `permissions.deny` stay. The model you pick, `thinking=` and the context length LM Studio reports are set for each session and win over the file. Project settings win over it, as they do over `~/.claude/settings.json` for plain `claude`.
 

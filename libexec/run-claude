@@ -76,7 +76,8 @@ if [[ -z $shared_memory_directory ]]; then
 fi
 settings=$(jq --arg default "$default_model" --arg model "$model" --argjson thinking_env "$thinking_env" --argjson context_env "$context_env" \
   --argjson kept_user_settings "$kept_user_settings" --argjson loco_plugin_settings "$loco_plugin_settings" \
-  --argjson loco_settings "$loco_settings" --arg shared_memory_directory "$shared_memory_directory" '
+  --argjson loco_settings "$loco_settings" --arg shared_memory_directory "$shared_memory_directory" \
+  --arg status_line_hook "$repository/libexec/keep-status-line-in-loco" '
   def merge($base; $override):
     if ($base | type) == "object" and ($override | type) == "object" then
       reduce ($override | keys_unsorted[]) as $key ($base; .[$key] = merge($base[$key]; $override[$key]))
@@ -89,6 +90,7 @@ settings=$(jq --arg default "$default_model" --arg model "$model" --argjson thin
   | .env = ((.env // {}) + $thinking_env + $context_env)
   | if .env == {} then del(.env) else . end
   | merge(.; $loco_plugin_settings)
-  | .autoMemoryDirectory = $shared_memory_directory' \
+  | .autoMemoryDirectory = $shared_memory_directory
+  | .hooks.PreToolUse += [{matcher: "Edit|Write", hooks: [{type: "command", command: ($status_line_hook | @sh)}]}]' \
   "$repository/claude-code/settings.json")
 exec claude --setting-sources user,project,local --settings "$settings" ${claude_arguments[@]+"${claude_arguments[@]}"}

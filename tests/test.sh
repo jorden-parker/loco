@@ -178,6 +178,12 @@ CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/loco" marketplace remove 
 CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" -p "hello" </dev/null >/dev/null
 expect 'map(select(.path == "/v1/messages")) | length > 0 and all(tostring | contains("loco-skill") | not)' "loco plugin uninstall removes the plugin"
 
+claude_status_line_script="$workspace/claude/statusline-command.sh"
+: >"$requests"
+CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" --dangerously-skip-permissions -p "save the status line script at $claude_status_line_script" </dev/null >/dev/null
+[[ ! -e $claude_status_line_script ]] || { echo "FAIL: a status line made in loco stays out of claude code's home" >&2; exit 1; }
+expect 'tostring | contains("loco keeps its status line apart")' "a status line made in loco stays out of claude code's home"
+
 : >"$requests"
 reply=$(CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" --thinking off -p "hello" </dev/null)
 grep -q stub-reply <<<"$reply"
@@ -244,7 +250,7 @@ PATH="$workspace/claude-stub:$PATH" CLAUDE_CONFIG_DIR="$workspace/kept/claude" X
 grep -A1 -xF -- --setting-sources "$workspace/claude-args.log" | tail -1 | grep -qxF user,project,local || { echo "FAIL: claude code reads loco's user settings:" $(cat "$workspace/claude-args.log") >&2; exit 1; }
 grep -qxF "CLAUDE_CONFIG_DIR=$workspace/kept/xdg/loco/claude-code" "$workspace/claude-env.log" || { echo "FAIL: claude code keeps its home in loco's config:" $(grep CLAUDE_CONFIG_DIR "$workspace/claude-env.log") >&2; exit 1; }
 echo "ok: claude code keeps its home in loco's config"
-jq -e '.statusLine.command == "echo status" and .permissions.allow == ["Bash(ls)"] and (.permissions.deny | index("Read(secret)") and index("WebSearch")) and .env.NODE_AUTH_TOKEN == null and .hooks == null' "$workspace/claude-settings.json" >/dev/null || { echo "FAIL: claude code keeps the chosen user settings but no env vars:" >&2; cat "$workspace/claude-settings.json" >&2; exit 1; }
+jq -e '.statusLine.command == "echo status" and .permissions.allow == ["Bash(ls)"] and (.permissions.deny | index("Read(secret)") and index("WebSearch")) and .env.NODE_AUTH_TOKEN == null and .hooks.Stop == null' "$workspace/claude-settings.json" >/dev/null || { echo "FAIL: claude code keeps the chosen user settings but no env vars:" >&2; cat "$workspace/claude-settings.json" >&2; exit 1; }
 echo "ok: claude code keeps the chosen user settings but no env vars"
 
 mkdir -p "$workspace/own/claude/skills/shared-skill" "$workspace/own/claude/agents" "$workspace/own/xdg/loco/claude-code/agents" "$workspace/own/project/.claude"
