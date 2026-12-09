@@ -4,12 +4,38 @@ repository=$(cd "$(dirname "$0")/.." && pwd)
 zshrc=${ZDOTDIR:-$HOME}/.zshrc
 path_line="export PATH=\"$repository/bin:\$PATH\""
 completion_line="source \"$repository/completions/loco.zsh\""
-old_completion_line="source \"$repository/completions/local-qwen.zsh\""
-if grep -qxF "$old_completion_line" "$zshrc" 2>/dev/null; then
-  remaining_lines=$(grep -vxF "$old_completion_line" "$zshrc" || true)
-  printf '%s\n' "$remaining_lines" >"$zshrc"
-  echo "removed from $zshrc: $old_completion_line"
-fi
+completion_pattern='^source "(.*)/completions/(loco|local-qwen)\.zsh"$'
+
+remove_lines_from_missing_folders() {
+  [[ -f $zshrc ]] || return 0
+  local line
+  local -a missing_folders=()
+  while IFS= read -r line; do
+    if [[ $line =~ $completion_pattern && ! -e ${BASH_REMATCH[1]}/completions/${BASH_REMATCH[2]}.zsh ]]; then
+      missing_folders+=("${BASH_REMATCH[1]}")
+    fi
+  done <"$zshrc"
+  ((${#missing_folders[@]})) || return 0
+
+  local kept_lines="" folder is_stale
+  while IFS= read -r line; do
+    is_stale=false
+    for folder in "${missing_folders[@]}"; do
+      case $line in
+        "export PATH=\"$folder/bin:\$PATH\"" | "source \"$folder/completions/loco.zsh\"" | "source \"$folder/completions/local-qwen.zsh\"")
+          is_stale=true ;;
+      esac
+    done
+    if $is_stale; then
+      echo "removed from $zshrc: $line"
+    else
+      kept_lines+="$line"$'\n'
+    fi
+  done <"$zshrc"
+  printf '%s' "$kept_lines" >"$zshrc"
+}
+
+remove_lines_from_missing_folders
 for line in "$path_line" "$completion_line"; do
   if grep -qxF "$line" "$zshrc" 2>/dev/null; then
     echo "$zshrc already has: $line"

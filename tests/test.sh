@@ -31,6 +31,21 @@ found=$(ZDOTDIR="$workspace/zsh" PATH=/usr/bin:/bin zsh -ic 'command -v loco; co
 [[ $found == "$repository/bin/loco" && $(wc -l <"$workspace/zsh/.zshrc") -eq 2 ]] || { echo "FAIL: loco install: $found" >&2; exit 1; }
 echo "ok: loco install puts only loco on the path, once"
 
+mkdir "$workspace/zsh-moved"
+cat >"$workspace/zsh-moved/.zshrc" <<ZSHRC
+export EDITOR=nvim
+export PATH="$workspace/gone/local-qwen/bin:\$PATH"
+source "$workspace/gone/local-qwen/completions/loco.zsh"
+source "$workspace/gone/local-qwen/completions/local-qwen.zsh"
+ZSHRC
+ZDOTDIR="$workspace/zsh-moved" "$repository/bin/loco" install >/dev/null
+expected_zshrc="export EDITOR=nvim
+export PATH=\"$repository/bin:\$PATH\"
+source \"$repository/completions/loco.zsh\""
+[[ $(cat "$workspace/zsh-moved/.zshrc") == "$expected_zshrc" ]] || { echo "FAIL: loco install replaces lines from a moved folder:" >&2; cat "$workspace/zsh-moved/.zshrc" >&2; exit 1; }
+ZDOTDIR="$workspace/zsh-moved" PATH=/usr/bin:/bin zsh -ic 'command -v loco' 2>&1 | grep -qxF "$repository/bin/loco" || { echo "FAIL: zsh starts cleanly after a move" >&2; exit 1; }
+echo "ok: loco install replaces lines from a moved folder"
+
 registered=$(ZDOTDIR="$workspace/zsh" PATH=/usr/bin:/bin zsh -ic 'autoload -Uz compinit; compinit -u -d "$ZDOTDIR/.zcompdump"; print -r -- $_comps[loco]' 2>/dev/null)
 [[ $registered == "_loco" ]] || { echo "FAIL: completions registered: $registered" >&2; exit 1; }
 echo "ok: loco install registers completions"
