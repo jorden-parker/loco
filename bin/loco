@@ -13,7 +13,7 @@ claude_plugin() {
   mkdir -p "$loco_claude_project"
   cd "$loco_claude_project"
   export CLAUDE_CODE_PLUGIN_CACHE_DIR=$loco_claude_project/plugins
-  exec claude plugin "$@" --scope local
+  exec claude plugin "$@"
 }
 
 case ${1:-} in
@@ -22,14 +22,15 @@ case ${1:-} in
   uninstall) exec "$libexec_directory/uninstall-path" ;;
   plugin)
     case ${2:-} in
-      install | uninstall | enable | disable) claude_plugin "${@:2}" ;;
-      *) echo "usage: loco plugin install|uninstall|enable|disable <plugin>[@<marketplace>]" >&2; exit 2 ;;
+      install | update | uninstall | enable | disable) claude_plugin "${@:2}" --scope local ;;
+      *) echo "usage: loco plugin install|update|uninstall|enable|disable <plugin>[@<marketplace>]" >&2; exit 2 ;;
     esac
     ;;
   marketplace)
     case ${2:-} in
-      add | remove) claude_plugin marketplace "${@:2}" ;;
-      *) echo "usage: loco marketplace add <source> | loco marketplace remove <name>" >&2; exit 2 ;;
+      add | remove) claude_plugin marketplace "${@:2}" --scope local ;;
+      update) claude_plugin marketplace "${@:2}" ;;
+      *) echo "usage: loco marketplace add <source> | loco marketplace update [<name>] | loco marketplace remove <name>" >&2; exit 2 ;;
     esac
     ;;
 esac

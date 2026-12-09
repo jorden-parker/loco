@@ -172,6 +172,11 @@ echo "ok: loco plugins stay out of claude code's user settings"
 : >"$requests"
 CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" -p "hello" </dev/null >/dev/null
 expect 'map(select(.path == "/v1/messages")) | length > 0 and all(tostring | contains("loco-skill")) and all(tostring | contains("workplace-skill") | not)' "claude code loads plugins installed with loco"
+echo '{"name":"loco-tool","version":"2.0.0","description":"test"}' >"$loco_marketplace/loco-tool/.claude-plugin/plugin.json"
+CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/loco" marketplace update loco-market >/dev/null
+CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/loco" plugin update loco-tool@loco-market >/dev/null
+jq -e '.plugins["loco-tool@loco-market"] | any(.version == "2.0.0")' "$XDG_CONFIG_HOME/loco/claude-code/plugins/installed_plugins.json" >/dev/null || { echo "FAIL: loco plugin update installs the marketplace's new version" >&2; exit 1; }
+echo "ok: loco plugin update installs the marketplace's new version"
 CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/loco" plugin uninstall loco-tool@loco-market >/dev/null
 CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/loco" marketplace remove loco-market >/dev/null
 : >"$requests"
@@ -397,8 +402,8 @@ check_completion() {
   echo "ok: completes '$*'"
 }
 check_completion "model= harness= thinking=|install update uninstall plugin marketplace" loco ""
-check_completion "|install uninstall enable disable" loco plugin ""
-check_completion "|add remove" loco marketplace ""
+check_completion "|install update uninstall enable disable" loco plugin ""
+check_completion "|add update remove" loco marketplace ""
 check_completion "|" loco plugin install ""
 check_completion "harness= thinking=|" loco model=first/model ""
 check_completion "model=|" loco harness=pi thinking=off ""

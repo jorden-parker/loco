@@ -11,8 +11,8 @@ _loco_candidates() {
     *)
       case ${before[1]:-} in
         install | update | uninstall) return ;;
-        plugin) (( ${#before} == 1 )) && reply=(install uninstall enable disable); return ;;
-        marketplace) (( ${#before} == 1 )) && reply=(add remove); return ;;
+        plugin) (( ${#before} == 1 )) && reply=(install update uninstall enable disable); return ;;
+        marketplace) (( ${#before} == 1 )) && reply=(add update remove); return ;;
       esac
       local key
       for key in model harness thinking; do

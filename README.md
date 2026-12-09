@@ -83,7 +83,7 @@ loco marketplace add <source>
 loco plugin install <plugin>@<marketplace>
 ```
 
-`loco plugin` also takes `uninstall`, `enable` and `disable`, and `loco marketplace` takes `remove`. They record the plugin in `~/.config/loco/claude-code/.claude/settings.local.json`, so plain `claude` doesn't load it. Marketplaces and plugins your organization sets in managed settings still appear in both.
+`loco plugin` also takes `update`, `uninstall`, `enable` and `disable`, and `loco marketplace` takes `update` and `remove`. To get a plugin's latest version, run `loco marketplace update` (one name, or all of them without a name), then `loco plugin update <plugin>@<marketplace>`, and restart `loco`. These commands record the plugin in `~/.config/loco/claude-code/.claude/settings.local.json`, so plain `claude` doesn't load it. Marketplaces and plugins your organization sets in managed settings still appear in both.
 
 ## Pi
 
