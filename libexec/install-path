@@ -3,7 +3,13 @@ set -euo pipefail
 repository=$(cd "$(dirname "$0")/.." && pwd)
 zshrc=${ZDOTDIR:-$HOME}/.zshrc
 path_line="export PATH=\"$repository/bin:\$PATH\""
-completion_line="source \"$repository/completions/local-qwen.zsh\""
+completion_line="source \"$repository/completions/loco.zsh\""
+old_completion_line="source \"$repository/completions/local-qwen.zsh\""
+if grep -qxF "$old_completion_line" "$zshrc" 2>/dev/null; then
+  remaining_lines=$(grep -vxF "$old_completion_line" "$zshrc" || true)
+  printf '%s\n' "$remaining_lines" >"$zshrc"
+  echo "removed from $zshrc: $old_completion_line"
+fi
 for line in "$path_line" "$completion_line"; do
   if grep -qxF "$line" "$zshrc" 2>/dev/null; then
     echo "$zshrc already has: $line"
@@ -12,4 +18,4 @@ for line in "$path_line" "$completion_line"; do
     echo "added to $zshrc: $line"
   fi
 done
-echo "open a new terminal to use the commands and their completions"
+echo "open a new terminal to use loco and its completions"

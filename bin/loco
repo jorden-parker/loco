@@ -47,4 +47,4 @@ if grep -qxF "$model" <<<"$loaded_models"; then
 else
   "$libexec_directory/load-model" "$model"
 fi
-exec "$libexec_directory/$harness-qwen" --model "$model" ${harness_arguments[@]+"${harness_arguments[@]}"}
+exec "$libexec_directory/run-$harness" --model "$model" ${harness_arguments[@]+"${harness_arguments[@]}"}

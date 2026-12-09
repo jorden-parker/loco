@@ -1,6 +1,6 @@
-# local-qwen
+# loco
 
-Claude Code and Pi configurations for `qwen/qwen4-35b-a3b` served by LM Studio.
+Runs Claude Code or Pi on a model served by LM Studio. It comes configured for `qwen/qwen4-35b-a3b`.
 
 ## Requirements
 
@@ -16,59 +16,59 @@ lms get qwen/qwen4-35b-a3b
 libexec/load-model
 ```
 
-To run `qwen-local` from any directory, with tab completion for its arguments (zsh):
+To run `loco` from any directory, with tab completion for its arguments (zsh):
 
 ```sh
-bin/qwen-local install
+bin/loco install
 ```
 
-Only `qwen-local` goes on your PATH; the helper scripts stay in `libexec/`. To get the latest version later:
+Only `loco` goes on your PATH; the helper scripts stay in `libexec/`. To get the latest version later:
 
 ```sh
-qwen-local update
+loco update
 ```
 
 ## Claude Code
 
 ```sh
-libexec/claude-qwen
+libexec/run-claude
 ```
 
 The settings apply to that session only, so plain `claude` is unchanged. Every model alias and subagent points at the local model.
 
-Thinking levels are `off`, `low`, `high` and `xhigh`, for example `libexec/claude-qwen --thinking off`. They set Claude Code's effort level, and `off` turns Claude Code's thinking off too. Without `--thinking`, Claude Code's own settings apply.
+Thinking levels are `off`, `low`, `high` and `xhigh`, for example `libexec/run-claude --thinking off`. They set Claude Code's effort level, and `off` turns Claude Code's thinking off too. Without `--thinking`, Claude Code's own settings apply.
 
 ## Pi
 
 ```sh
 libexec/install-pi-config
-libexec/pi-qwen
+libexec/run-pi
 ```
 
 If you already have `~/.pi/agent/models.json`, the installer leaves it alone; add the `lmstudio` provider from `pi/models.json` yourself.
 
-Thinking levels are `off`, `low`, `high` and `xhigh`, for example `libexec/pi-qwen --thinking low`.
+Thinking levels are `off`, `low`, `high` and `xhigh`, for example `libexec/run-pi --thinking low`.
 
 ## Using another model
 
 ```sh
-qwen-local model=<model-id> harness=claude|pi thinking=off|low|high|xhigh
+loco model=<model-id> harness=claude|pi thinking=off|low|high|xhigh
 ```
 
 Every setting is optional and they can come in any order; press Tab to see them, and Tab after `model=` to list your LM Studio models.
 
-- `model=` loads that model if it isn't loaded yet. Without it, `qwen-local` uses the model loaded in LM Studio. If several are loaded you choose one, and if none are you choose a downloaded model to load. Choosing needs [fzf](https://github.com/junegunn/fzf).
+- `model=` loads that model if it isn't loaded yet. Without it, `loco` uses the model loaded in LM Studio. If several are loaded you choose one, and if none are you choose a downloaded model to load. Choosing needs [fzf](https://github.com/junegunn/fzf).
 - `harness=` is `claude` (Claude Code, the default) or `pi`.
 - `thinking=` sets thinking for both the model and the harness. Without it, the harness's own settings apply.
 
-Anything else is passed to the harness, for example `qwen-local harness=pi thinking=off -p "hello"`.
+Anything else is passed to the harness, for example `loco harness=pi thinking=off -p "hello"`.
 
 Or do it by hand. Pass the model id shown by `lms ls`:
 
 ```sh
 libexec/load-model <model-id>
-libexec/claude-qwen --model <model-id>
-libexec/pi-qwen --model <model-id>
+libexec/run-claude --model <model-id>
+libexec/run-pi --model <model-id>
 ```
 
 The context length and Pi's thinking levels stay as configured for Qwen, so they may not suit every model.

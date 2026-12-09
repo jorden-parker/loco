@@ -1,4 +1,4 @@
-_local_qwen_candidates() {
+_loco_candidates() {
   local -a before=(${@[2,-2]})
   local current=${@[-1]}
   local -a values
@@ -22,7 +22,7 @@ _local_qwen_candidates() {
 }
 
 fpath=(${0:A:h} $fpath)
-autoload -Uz _local_qwen
+autoload -Uz _loco
 if (( $+functions[compdef] )); then
-  compdef _local_qwen qwen-local
+  compdef _loco loco
 fi

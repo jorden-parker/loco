@@ -1,0 +1,7 @@
+#compdef loco
+(( $+functions[_loco_candidates] )) || source ${functions_source[_loco]:h}/loco.zsh
+local -a reply key_reply
+_loco_candidates $service "${(@)words[2,CURRENT]}"
+(( ${#key_reply} )) && compadd -V keys -S '' -a key_reply
+(( ${#reply} )) && compadd -V values -a reply
+(( ${#key_reply} + ${#reply} )) || _files
