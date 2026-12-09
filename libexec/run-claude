@@ -42,6 +42,14 @@ context_env='{}'
 if [[ $loaded_context_length =~ ^[0-9]+$ ]]; then
   context_env="{\"CLAUDE_CODE_MAX_CONTEXT_TOKENS\": \"$loaded_context_length\"}"
 fi
+claude_config_directory=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
+claude_code_plugins='{}'
+for plugin_list in "$claude_config_directory/plugins/installed_plugins.json" "$claude_config_directory/settings.json"; do
+  [[ -f $plugin_list ]] || continue
+  claude_code_plugins=$(jq --argjson known "$claude_code_plugins" '$known + (.plugins // .enabledPlugins // {} | with_entries(.value = false))' "$plugin_list" 2>/dev/null || echo "$claude_code_plugins")
+done
 settings=$(jq --arg default "$default_model" --arg model "$model" --argjson thinking_env "$thinking_env" --argjson context_env "$context_env" \
-  'walk(if . == $default then $model else . end) | .env += $thinking_env + $context_env' "$repository/claude-code/settings.json")
+  --argjson claude_code_plugins "$claude_code_plugins" \
+  'walk(if . == $default then $model else . end) | .env += $thinking_env + $context_env | .enabledPlugins = $claude_code_plugins + (.enabledPlugins // {})' \
+  "$repository/claude-code/settings.json")
 exec claude --settings "$settings" ${claude_arguments[@]+"${claude_arguments[@]}"}

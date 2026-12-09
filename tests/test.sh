@@ -81,6 +81,15 @@ echo "ok: loco update pulls and installs"
 
 cd "$workspace"
 
+marketplace="$workspace/marketplace"
+mkdir -p "$marketplace/.claude-plugin" "$marketplace/workplace-tool/.claude-plugin" "$marketplace/workplace-tool/skills/workplace-skill"
+echo '{"name":"workplace","owner":{"name":"test"},"plugins":[{"name":"workplace-tool","source":"./workplace-tool","description":"test"}]}' >"$marketplace/.claude-plugin/marketplace.json"
+echo '{"name":"workplace-tool","version":"1.0.0","description":"test"}' >"$marketplace/workplace-tool/.claude-plugin/plugin.json"
+printf -- '---\nname: workplace-skill\ndescription: A workplace-only skill.\n---\nDo workplace things.\n' >"$marketplace/workplace-tool/skills/workplace-skill/SKILL.md"
+CLAUDE_CONFIG_DIR="$workspace/claude" claude plugin marketplace add "$marketplace" >/dev/null 2>&1
+CLAUDE_CONFIG_DIR="$workspace/claude" claude plugin install workplace-tool@workplace >/dev/null 2>&1
+jq -e '.enabledPlugins["workplace-tool@workplace"] == true' "$workspace/claude/settings.json" >/dev/null || { echo "FAIL: test plugin installed for claude code" >&2; exit 1; }
+
 reply=$(ANTHROPIC_API_KEY=exported-anthropic-key CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" -p "hello" </dev/null)
 grep -q stub-reply <<<"$reply"
 expect 'map(select(.path == "/v1/messages")) | length > 0 and all(.body.model == $model)' "claude code sends only the local model"
@@ -88,6 +97,7 @@ expect 'any(.body.max_tokens == 32768)' "claude code caps output tokens"
 expect 'map(select(.path == "/v1/messages")) | all(.header_names | index("x-api-key") == null)' "claude code keeps an exported anthropic key from the local server"
 expect 'map(select(.body.tools | length > 0)) | length > 0 and all(.body.context_management == null and ([.body.tools[] | select(.defer_loading != null)] | length == 0) and ([.body.tools[].name] | index("WebFetch") != null))' "claude code sends every tool upfront"
 expect 'map(select(.body.tools | length > 0)) | all([.body.tools[].name] | index("WebSearch") == null)' "claude code offers no web search"
+expect 'map(select(.path == "/v1/messages")) | length > 0 and all(tostring | contains("workplace-skill") | not)' "claude code leaves out plugins installed for claude code"
 
 : >"$requests"
 reply=$(CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" --thinking off -p "hello" </dev/null)
