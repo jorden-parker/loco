@@ -10,6 +10,7 @@ _local_qwen_candidates() {
 }
 
 fpath=(${0:A:h} $fpath)
+autoload -Uz _local_qwen
 if (( $+functions[compdef] )); then
   compdef _local_qwen qwen-local
 fi

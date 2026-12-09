@@ -35,6 +35,13 @@ registered=$(ZDOTDIR="$workspace/zsh" PATH=/usr/bin:/bin zsh -ic 'autoload -Uz c
 [[ $registered == "_local_qwen" ]] || { echo "FAIL: completions registered: $registered" >&2; exit 1; }
 echo "ok: qwen-local install registers completions"
 
+mkdir "$workspace/zsh-compinit-first"
+printf 'autoload -Uz compinit; compinit -u -d "$ZDOTDIR/.zcompdump"\n' >"$workspace/zsh-compinit-first/.zshrc"
+ZDOTDIR="$workspace/zsh-compinit-first" "$repository/bin/qwen-local" install >/dev/null
+completion_function=$(ZDOTDIR="$workspace/zsh-compinit-first" PATH=/usr/bin:/bin zsh -ic 'print -r -- $_comps[qwen-local]; whence -w _local_qwen' 2>/dev/null || true)
+[[ $completion_function == $'_local_qwen\n_local_qwen: function' ]] || { echo "FAIL: completion function after an earlier compinit: $completion_function" >&2; exit 1; }
+echo "ok: completions work when compinit ran first"
+
 upstream="$workspace/upstream"
 mkdir "$upstream"
 tar -C "$repository" --exclude .git -cf - . | tar -C "$upstream" -xf -
