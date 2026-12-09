@@ -59,21 +59,17 @@ The settings also adapt Claude Code to LM Studio:
 
 ### Your Claude Code settings
 
-`loco` doesn't read `~/.claude/settings.json`, so the env vars, plugins and hooks set there stay with plain `claude`. Project settings still apply. To keep some of your user settings, list their top-level keys in `~/.config/loco/kept-user-settings.json`:
+`loco` gives Claude Code its own home, `~/.config/loco/claude-code`, in place of `~/.claude`. Settings you change in a `loco` session, for example with `/statusline` or `/config`, are saved to `~/.config/loco/claude-code/settings.json`, and plain `claude` never sees them. That file wins over every other settings source, loco's defaults and project settings included. Only `thinking=` and the context length LM Studio reports win over it.
+
+Your `CLAUDE.md`, skills, agents and commands in `~/.claude` are linked into loco's home the first time you run it. To give `loco` its own, delete the link and put your own file or folder there. Sessions, history and folder trust are kept apart, so `loco` asks to trust each folder once.
+
+`loco` doesn't read `~/.claude/settings.json`, so the env vars, plugins and hooks set there stay with plain `claude`. To keep some of them, list their top-level keys in `~/.config/loco/kept-user-settings.json`:
 
 ```json
 ["permissions", "statusLine"]
 ```
 
 `env` is never kept. Where a kept setting overlaps with loco's own, loco's wins; lists such as `permissions.allow` are combined.
-
-For settings that only `loco` should use, such as its own status line, put them in `~/.config/loco/settings.json`. Plain `claude` never reads that file, and `loco update` doesn't touch it:
-
-```json
-{"statusLine": {"type": "command", "command": "~/.config/loco/statusline.sh"}}
-```
-
-They override loco's defaults, `env` included; lists are combined. `thinking=` and the context length LM Studio reports still win.
 
 ### Plugins
 
