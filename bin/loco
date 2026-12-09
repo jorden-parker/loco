@@ -4,7 +4,7 @@ repository=$(cd "$(dirname "$0")/.." && pwd)
 libexec_directory="$repository/libexec"
 
 update() {
-  git -C "$repository" pull --ff-only
+  git -C "$repository" pull --ff-only --autostash
   exec "$libexec_directory/install-path"
 }
 

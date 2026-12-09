@@ -28,6 +28,8 @@ Only `loco` goes on your PATH; the helper scripts stay in `libexec/`. To get the
 loco update
 ```
 
+It keeps your local edits, such as a status line added to `claude-code/settings.json`, and puts them back on top of the new version.
+
 To take `loco` off your PATH and remove its completions:
 
 ```sh

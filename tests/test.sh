@@ -79,12 +79,17 @@ git -C "$upstream" -c user.name=test -c user.email=test@example.com add -A
 git -C "$upstream" -c user.name=test -c user.email=test@example.com commit -qm initial
 git clone -q "$upstream" "$workspace/clone"
 echo change >"$upstream/new-file"
+sed -i '' 's/"API_TIMEOUT_MS": "3000000"/"API_TIMEOUT_MS": "3000001"/' "$upstream/claude-code/settings.json"
 git -C "$upstream" -c user.name=test -c user.email=test@example.com add -A
 git -C "$upstream" -c user.name=test -c user.email=test@example.com commit -qm change
 mkdir "$workspace/zsh-update"
 printf 'source "%s/completions/local-qwen.zsh"\n' "$workspace/clone" >"$workspace/zsh-update/.zshrc"
+jq '{statusLine: {type: "command", command: "echo status"}} + .' "$workspace/clone/claude-code/settings.json" >"$workspace/edited-settings.json"
+mv "$workspace/edited-settings.json" "$workspace/clone/claude-code/settings.json"
 ZDOTDIR="$workspace/zsh-update" "$workspace/clone/bin/loco" update >/dev/null
 [[ $(git -C "$workspace/clone" rev-parse HEAD) == $(git -C "$upstream" rev-parse HEAD) ]] || { echo "FAIL: loco update pulls" >&2; exit 1; }
+jq -e '.statusLine.command == "echo status" and .env.API_TIMEOUT_MS == "3000001"' "$workspace/clone/claude-code/settings.json" >/dev/null || { echo "FAIL: loco update keeps local settings edits" >&2; exit 1; }
+echo "ok: loco update keeps local settings edits"
 grep -qxF "export PATH=\"$workspace/clone/bin:\$PATH\"" "$workspace/zsh-update/.zshrc" || { echo "FAIL: loco update installs" >&2; exit 1; }
 ! grep -q 'completions/local-qwen.zsh' "$workspace/zsh-update/.zshrc" || { echo "FAIL: loco update removes the old completion line" >&2; exit 1; }
 echo "ok: loco update pulls and installs"
