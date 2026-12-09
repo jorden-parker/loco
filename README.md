@@ -28,6 +28,14 @@ Only `loco` goes on your PATH; the helper scripts stay in `libexec/`. To get the
 loco update
 ```
 
+To take `loco` off your PATH and remove its completions:
+
+```sh
+loco uninstall
+```
+
+This only removes the lines `loco install` added to `~/.zshrc`. The repository and `~/.config/loco` stay, so delete them yourself if you want them gone.
+
 ## Claude Code
 
 ```sh

@@ -50,6 +50,14 @@ source \"$repository/completions/loco.zsh\""
 ZDOTDIR="$workspace/zsh-moved" PATH=/usr/bin:/bin zsh -ic 'command -v loco' 2>&1 | grep -qxF "$repository/bin/loco" || { echo "FAIL: zsh starts cleanly after a move" >&2; exit 1; }
 echo "ok: loco install replaces lines from a moved folder"
 
+mkdir "$workspace/zsh-uninstall"
+echo 'export EDITOR=nvim' >"$workspace/zsh-uninstall/.zshrc"
+ZDOTDIR="$workspace/zsh-uninstall" "$repository/bin/loco" install >/dev/null
+ZDOTDIR="$workspace/zsh-uninstall" "$repository/bin/loco" uninstall >/dev/null
+[[ $(cat "$workspace/zsh-uninstall/.zshrc") == "export EDITOR=nvim" ]] || { echo "FAIL: loco uninstall removes its lines:" >&2; cat "$workspace/zsh-uninstall/.zshrc" >&2; exit 1; }
+! ZDOTDIR="$workspace/zsh-uninstall" PATH=/usr/bin:/bin zsh -ic 'command -v loco' >/dev/null 2>&1 || { echo "FAIL: loco is off the path after uninstall" >&2; exit 1; }
+echo "ok: loco uninstall removes its lines and nothing else"
+
 registered=$(ZDOTDIR="$workspace/zsh" PATH=/usr/bin:/bin zsh -ic 'autoload -Uz compinit; compinit -u -d "$ZDOTDIR/.zcompdump"; print -r -- $_comps[loco]' 2>/dev/null)
 [[ $registered == "_loco" ]] || { echo "FAIL: completions registered: $registered" >&2; exit 1; }
 echo "ok: loco install registers completions"
@@ -302,7 +310,7 @@ check_completion() {
   [[ $actual == "$expected" ]] || { echo "FAIL: completing '$*' gave '$actual', expected '$expected'" >&2; exit 1; }
   echo "ok: completes '$*'"
 }
-check_completion "model= harness= thinking=|install update plugin marketplace" loco ""
+check_completion "model= harness= thinking=|install update uninstall plugin marketplace" loco ""
 check_completion "|install uninstall enable disable" loco plugin ""
 check_completion "|add remove" loco marketplace ""
 check_completion "|" loco plugin install ""
@@ -313,3 +321,4 @@ check_completion "|model=first/model model=$other_model" loco model=
 check_completion "|harness=claude harness=pi" loco harness=
 check_completion "|thinking=off thinking=low thinking=high thinking=xhigh" loco thinking=x
 check_completion "|" loco update ""
+check_completion "|" loco uninstall ""

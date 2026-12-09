@@ -10,7 +10,7 @@ _loco_candidates() {
     thinking=*) values=(off low high xhigh) ;;
     *)
       case ${before[1]:-} in
-        install | update) return ;;
+        install | update | uninstall) return ;;
         plugin) (( ${#before} == 1 )) && reply=(install uninstall enable disable); return ;;
         marketplace) (( ${#before} == 1 )) && reply=(add remove); return ;;
       esac
@@ -18,7 +18,7 @@ _loco_candidates() {
       for key in model harness thinking; do
         (( ${before[(I)$key=*]} )) || key_reply+=($key=)
       done
-      (( ${#before} )) || reply=(install update plugin marketplace)
+      (( ${#before} )) || reply=(install update uninstall plugin marketplace)
       return
       ;;
   esac
