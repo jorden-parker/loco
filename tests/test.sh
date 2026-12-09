@@ -29,12 +29,40 @@ jq -e '.env.CLAUDE_STREAM_IDLE_TIMEOUT_MS == "1800000"' "$repository/claude-code
 echo "ok: claude code waits thirty minutes for a silent server"
 jq -e '.env.CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS == "10000"' "$repository/claude-code/settings.json" >/dev/null || { echo "FAIL: claude code caps file reads" >&2; exit 1; }
 echo "ok: claude code caps file reads"
+jq -e '.disableBundledSkills == true' "$repository/claude-code/settings.json" >/dev/null || { echo "FAIL: claude code bundled skills off" >&2; exit 1; }
+echo "ok: claude code bundled skills off"
 
+mkdir -p "$workspace/sync/xdg"
+echo '{"a":"1","b":"1","list":["x"]}' >"$workspace/sync/defaults-1.json"
+XDG_CONFIG_HOME="$workspace/sync/xdg" "$repository/libexec/sync-claude-settings" "$workspace/sync/defaults-1.json"
+sync_file="$workspace/sync/xdg/loco/claude-code/settings.json"
+jq -e '. == {"a":"1","b":"1","list":["x"]}' "$sync_file" >/dev/null || { echo "FAIL: loco writes its defaults to its settings file" >&2; exit 1; }
+echo "ok: loco writes its defaults to its settings file"
+jq '.b = "mine" | .list += ["y"] | .statusLine = {"type":"command","command":"echo mine"}' "$sync_file" >"$workspace/sync/edited.json"
+mv "$workspace/sync/edited.json" "$sync_file"
+echo '{"a":"2","b":"2","list":["x","z"]}' >"$workspace/sync/defaults-2.json"
+XDG_CONFIG_HOME="$workspace/sync/xdg" "$repository/libexec/sync-claude-settings" "$workspace/sync/defaults-2.json"
+jq -e '.a == "2" and .b == "mine" and (.list | sort) == ["x","y","z"] and .statusLine.command == "echo mine"' "$sync_file" >/dev/null || { echo "FAIL: loco updates its defaults but keeps your edits:" >&2; cat "$sync_file" >&2; exit 1; }
+echo "ok: loco updates its defaults but keeps your edits"
+mkdir -p "$workspace/sync/old-xdg/loco"
+echo '{"statusLine":{"type":"command","command":"echo old"}}' >"$workspace/sync/old-xdg/loco/settings.json"
+XDG_CONFIG_HOME="$workspace/sync/old-xdg" "$repository/libexec/sync-claude-settings" "$workspace/sync/defaults-1.json"
+jq -e '.statusLine.command == "echo old" and .a == "1"' "$workspace/sync/old-xdg/loco/claude-code/settings.json" >/dev/null && [[ ! -e $workspace/sync/old-xdg/loco/settings.json ]] || { echo "FAIL: loco moves the old settings file" >&2; exit 1; }
+echo "ok: loco moves the old settings file"
+
+export XDG_CONFIG_HOME="$workspace/install-xdg"
 mkdir "$workspace/zsh"
 ZDOTDIR="$workspace/zsh" "$repository/bin/loco" install >/dev/null
+installed_settings="$XDG_CONFIG_HOME/loco/claude-code/settings.json"
+jq -e '.disableBundledSkills == true and .env.ANTHROPIC_BASE_URL == "http://localhost:1234"' "$installed_settings" >/dev/null || { echo "FAIL: loco install writes loco's settings" >&2; exit 1; }
+echo "ok: loco install writes loco's settings"
+jq '.statusLine = {"type":"command","command":"echo loco status"}' "$installed_settings" >"$workspace/installed-settings.json"
+mv "$workspace/installed-settings.json" "$installed_settings"
 ZDOTDIR="$workspace/zsh" "$repository/bin/loco" install >/dev/null
 found=$(ZDOTDIR="$workspace/zsh" PATH=/usr/bin:/bin zsh -ic 'command -v loco; command -v qwen-local run-claude run-pi load-model install-path install-pi-config || true')
 [[ $found == "$repository/bin/loco" && $(wc -l <"$workspace/zsh/.zshrc") -eq 2 ]] || { echo "FAIL: loco install: $found" >&2; exit 1; }
+jq -e '.statusLine.command == "echo loco status"' "$installed_settings" >/dev/null || { echo "FAIL: loco install keeps your settings" >&2; exit 1; }
+echo "ok: loco install keeps your settings"
 echo "ok: loco install puts only loco on the path, once"
 
 mkdir "$workspace/zsh-moved"
@@ -86,7 +114,9 @@ mkdir "$workspace/zsh-update"
 printf 'source "%s/completions/local-qwen.zsh"\n' "$workspace/clone" >"$workspace/zsh-update/.zshrc"
 jq '{statusLine: {type: "command", command: "echo status"}} + .' "$workspace/clone/claude-code/settings.json" >"$workspace/edited-settings.json"
 mv "$workspace/edited-settings.json" "$workspace/clone/claude-code/settings.json"
-ZDOTDIR="$workspace/zsh-update" "$workspace/clone/bin/loco" update >/dev/null
+ZDOTDIR="$workspace/zsh-update" XDG_CONFIG_HOME="$workspace/update-xdg" "$workspace/clone/bin/loco" update >/dev/null
+jq -e '.env.API_TIMEOUT_MS == "3000001"' "$workspace/update-xdg/loco/claude-code/settings.json" >/dev/null || { echo "FAIL: loco update writes the new defaults" >&2; exit 1; }
+echo "ok: loco update writes the new defaults"
 [[ $(git -C "$workspace/clone" rev-parse HEAD) == $(git -C "$upstream" rev-parse HEAD) ]] || { echo "FAIL: loco update pulls" >&2; exit 1; }
 jq -e '.statusLine.command == "echo status" and .env.API_TIMEOUT_MS == "3000001"' "$workspace/clone/claude-code/settings.json" >/dev/null || { echo "FAIL: loco update keeps local settings edits" >&2; exit 1; }
 echo "ok: loco update keeps local settings edits"
@@ -110,6 +140,7 @@ reply=$(ANTHROPIC_API_KEY=exported-anthropic-key CLAUDE_CONFIG_DIR="$workspace/c
 grep -q stub-reply <<<"$reply"
 expect 'map(select(.path == "/v1/messages")) | length > 0 and all(.body.model == $model)' "claude code sends only the local model"
 expect 'any(.body.max_tokens == 16384)' "claude code caps output tokens"
+expect 'map(select(.path == "/v1/messages")) | length > 0 and all(tostring | contains("simplify: Review") | not)' "claude code leaves out bundled skills"
 expect 'map(select(.path == "/v1/messages")) | all(.header_names | index("x-api-key") == null)' "claude code keeps an exported anthropic key from the local server"
 expect 'map(select(.body.tools | length > 0)) | length > 0 and all(.body.context_management == null and ([.body.tools[] | select(.defer_loading != null)] | length == 0) and ([.body.tools[].name] | index("WebFetch") != null))' "claude code sends every tool upfront"
 expect 'map(select(.body.tools | length > 0)) | all([.body.tools[].name] | index("WebSearch") == null)' "claude code offers no web search"
@@ -197,11 +228,13 @@ STUB
 chmod +x "$workspace/lms-loaded/lms"
 assumed_context_length() {
   PATH="$workspace/lms-loaded:$workspace/claude-stub:$PATH" "$repository/libexec/run-claude" "$@"
-  jq -r '.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS' "$workspace/claude-settings.json"
+  jq -r '.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS // "unset"' "$workspace/claude-settings.json"
 }
 [[ $(assumed_context_length) == 60928 ]] || { echo "FAIL: claude code assumes the loaded context length: $(assumed_context_length)" >&2; exit 1; }
 echo "ok: claude code assumes the loaded context length"
-[[ $(assumed_context_length --model other/not-loaded) == 131072 ]] || { echo "FAIL: claude code falls back to the configured context length: $(assumed_context_length --model other/not-loaded)" >&2; exit 1; }
+[[ $(assumed_context_length --model other/not-loaded) == unset && $(jq -r '.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS' "$XDG_CONFIG_HOME/loco/claude-code/settings.json") == 131072 ]] || { echo "FAIL: claude code falls back to the configured context length: $(assumed_context_length --model other/not-loaded)" >&2; exit 1; }
+jq -e '.model == "other/not-loaded" and .availableModels == ["other/not-loaded"] and .env.CLAUDE_CODE_SUBAGENT_MODEL == "other/not-loaded"' "$workspace/claude-settings.json" >/dev/null || { echo "FAIL: claude code uses the chosen model:" >&2; cat "$workspace/claude-settings.json" >&2; exit 1; }
+echo "ok: claude code uses the chosen model"
 echo "ok: claude code falls back to the configured context length"
 
 mkdir -p "$workspace/kept/claude" "$workspace/kept/xdg/loco"
@@ -211,7 +244,7 @@ PATH="$workspace/claude-stub:$PATH" CLAUDE_CONFIG_DIR="$workspace/kept/claude" X
 grep -A1 -xF -- --setting-sources "$workspace/claude-args.log" | tail -1 | grep -qxF user,project,local || { echo "FAIL: claude code reads loco's user settings:" $(cat "$workspace/claude-args.log") >&2; exit 1; }
 grep -qxF "CLAUDE_CONFIG_DIR=$workspace/kept/xdg/loco/claude-code" "$workspace/claude-env.log" || { echo "FAIL: claude code keeps its home in loco's config:" $(grep CLAUDE_CONFIG_DIR "$workspace/claude-env.log") >&2; exit 1; }
 echo "ok: claude code keeps its home in loco's config"
-jq -e '.statusLine.command == "echo status" and .permissions.allow == ["Bash(ls)"] and (.permissions.deny | index("WebSearch") and index("Read(secret)")) and .env.NODE_AUTH_TOKEN == null and .hooks == null and .env.ANTHROPIC_BASE_URL == "http://localhost:1234"' "$workspace/claude-settings.json" >/dev/null || { echo "FAIL: claude code keeps the chosen user settings but no env vars:" >&2; cat "$workspace/claude-settings.json" >&2; exit 1; }
+jq -e '.statusLine.command == "echo status" and .permissions.allow == ["Bash(ls)"] and (.permissions.deny | index("Read(secret)") and index("WebSearch")) and .env.NODE_AUTH_TOKEN == null and .hooks == null' "$workspace/claude-settings.json" >/dev/null || { echo "FAIL: claude code keeps the chosen user settings but no env vars:" >&2; cat "$workspace/claude-settings.json" >&2; exit 1; }
 echo "ok: claude code keeps the chosen user settings but no env vars"
 
 mkdir -p "$workspace/own/claude/skills/shared-skill" "$workspace/own/claude/agents" "$workspace/own/xdg/loco/claude-code/agents" "$workspace/own/project/.claude"
@@ -220,9 +253,11 @@ echo 'claude instructions' >"$workspace/own/claude/CLAUDE.md"
 echo 'claude agent' >"$workspace/own/claude/agents/reviewer.md"
 echo 'loco agent' >"$workspace/own/xdg/loco/claude-code/agents/reviewer.md"
 echo '{"statusLine":{"type":"command","command":"echo loco status"},"env":{"API_TIMEOUT_MS":"5"},"permissions":{"allow":["Bash(ls)"]}}' >"$workspace/own/xdg/loco/claude-code/settings.json"
-echo '{"statusLine":{"type":"command","command":"echo project status"}}' >"$workspace/own/project/.claude/settings.json"
 (cd "$workspace/own/project" && PATH="$workspace/claude-stub:$PATH" CLAUDE_CONFIG_DIR="$workspace/own/claude" XDG_CONFIG_HOME="$workspace/own/xdg" "$repository/libexec/run-claude")
-jq -e '.statusLine.command == "echo loco status" and .env.API_TIMEOUT_MS == "5" and .permissions.allow == ["Bash(ls)"] and (.permissions.deny | index("WebSearch")) and .env.ANTHROPIC_BASE_URL == "http://localhost:1234"' "$workspace/claude-settings.json" >/dev/null || { echo "FAIL: claude code applies loco's own user settings over loco's defaults:" >&2; cat "$workspace/claude-settings.json" >&2; exit 1; }
+own_settings="$workspace/own/xdg/loco/claude-code/settings.json"
+jq -e '.statusLine.command == "echo loco status" and .env.API_TIMEOUT_MS == "5" and .permissions.allow == ["Bash(ls)"] and (.permissions.deny | index("WebSearch")) and .env.ANTHROPIC_BASE_URL == "http://localhost:1234"' "$own_settings" >/dev/null || { echo "FAIL: loco keeps your settings over loco's defaults:" >&2; cat "$own_settings" >&2; exit 1; }
+jq -e '.statusLine == null and .env.API_TIMEOUT_MS == null' "$workspace/claude-settings.json" >/dev/null || { echo "FAIL: claude code reads your settings from loco's file, not the launch:" >&2; cat "$workspace/claude-settings.json" >&2; exit 1; }
+echo "ok: loco keeps your settings over loco's defaults"
 [[ $(cat "$workspace/own/xdg/loco/claude-code/CLAUDE.md") == "claude instructions" && -d "$workspace/own/xdg/loco/claude-code/skills/shared-skill" ]] || { echo "FAIL: loco shares claude code's instructions and skills" >&2; exit 1; }
 echo "ok: loco shares claude code's instructions and skills"
 [[ $(cat "$workspace/own/xdg/loco/claude-code/agents/reviewer.md") == "loco agent" ]] || { echo "FAIL: loco's own agents win over claude code's" >&2; exit 1; }

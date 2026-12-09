@@ -54,12 +54,15 @@ The settings also adapt Claude Code to LM Studio:
 - Claude Code waits up to 30 minutes for a silent server instead of 5, because LM Studio sends nothing while it reads a long prompt.
 - Every tool is sent with each request. LM Studio rejects the tools Claude Code would otherwise load on demand.
 - Web search is off, because it runs on Anthropic's servers.
+- Claude Code's bundled skills are off, because their descriptions take up context in every request.
 - Tools a local session rarely needs are off, because every tool takes up context: Monitor, SendMessage, Workflow, ScheduleWakeup, CronCreate, EnterWorktree, ExitWorktree, ReportFindings, ListAgents and NotebookEdit.
 - Replies are capped at 16384 tokens and file reads at 10000, so more of the context is left for the conversation before Claude Code compacts it.
 
 ### Your Claude Code settings
 
-`loco` gives Claude Code its own home, `~/.config/loco/claude-code`, in place of `~/.claude`. Settings you change in a `loco` session, for example with `/statusline` or `/config`, are saved to `~/.config/loco/claude-code/settings.json`, and plain `claude` never sees them. That file wins over every other settings source, loco's defaults and project settings included. Only `thinking=` and the context length LM Studio reports win over it.
+`loco` gives Claude Code its own home, `~/.config/loco/claude-code`, in place of `~/.claude`. Its settings live in `~/.config/loco/claude-code/settings.json`: `loco install`, `loco update` and every session write loco's settings from `claude-code/settings.json` into that file. Settings you change in a `loco` session, for example with `/statusline` or `/config`, are saved there too, and plain `claude` never sees them.
+
+You can edit the file yourself. When an update changes one of loco's settings, the new value replaces the old one only if you never changed it, and your additions to lists such as `permissions.deny` stay. The model you pick, `thinking=` and the context length LM Studio reports are set for each session and win over the file. Project settings win over it, as they do over `~/.claude/settings.json` for plain `claude`.
 
 Your `CLAUDE.md`, skills, agents and commands in `~/.claude` are linked into loco's home the first time you run it. To give `loco` its own, delete the link and put your own file or folder there. Sessions, history and folder trust are kept apart, so `loco` asks to trust each folder once.
 
@@ -69,7 +72,7 @@ Your `CLAUDE.md`, skills, agents and commands in `~/.claude` are linked into loc
 ["permissions", "statusLine"]
 ```
 
-`env` is never kept. Where a kept setting overlaps with loco's own, loco's wins; lists such as `permissions.allow` are combined.
+`env` is never kept. Where a kept setting is also in loco's settings file, loco's wins; lists such as `permissions.allow` are combined.
 
 ### Plugins
 
@@ -127,11 +130,11 @@ The default is 131072. Change it in all three places:
 - `claude-code/settings.json` (`CLAUDE_CODE_MAX_CONTEXT_TOKENS`)
 - `pi/models.json` (`contextWindow`)
 
-Claude Code uses the context length LM Studio reports for the loaded model (`lms ps`), and falls back to the value in `claude-code/settings.json` when the model isn't loaded. Pi always uses `contextWindow`, so check `lms ps` if LM Studio loaded the model with a different length.
+Claude Code uses the context length LM Studio reports for the loaded model (`lms ps`), and falls back to the value in `~/.config/loco/claude-code/settings.json` when the model isn't loaded. Pi always uses `contextWindow`, so check `lms ps` if LM Studio loaded the model with a different length.
 
 ## LM Studio authentication
 
-If "Require Authentication" is on, replace the `lmstudio` placeholder token in your local copy of `claude-code/settings.json` and Pi's `models.json`. Don't commit a real token.
+If "Require Authentication" is on, replace the `lmstudio` placeholder token in `~/.config/loco/claude-code/settings.json` and in your local copy of Pi's `models.json`. Don't commit a real token.
 
 ## Testing
 

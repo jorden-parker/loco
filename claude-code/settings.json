@@ -2,6 +2,7 @@
   "model": "qwen/qwen4-35b-a3b",
   "availableModels": ["qwen/qwen4-35b-a3b"],
   "apiKeyHelper": "",
+  "disableBundledSkills": true,
   "attribution": {
     "commit": "",
     "pr": ""

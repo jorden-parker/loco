@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+set -euo pipefail
+defaults_file=${1:?usage: sync-claude-settings <defaults-file>}
+loco_config_directory=${XDG_CONFIG_HOME:-$HOME/.config}/loco
+loco_claude_home=$loco_config_directory/claude-code
+settings_file=$loco_claude_home/settings.json
+applied_defaults_file=$loco_claude_home/.loco-defaults.json
+mkdir -p "$loco_claude_home"
+if [[ -f $loco_config_directory/settings.json && ! -e $settings_file ]]; then
+  mv "$loco_config_directory/settings.json" "$settings_file"
+fi
+current_settings=$(jq . "$settings_file" 2>/dev/null || echo '{}')
+applied_defaults=$(jq . "$applied_defaults_file" 2>/dev/null || echo '{}')
+jq --argjson current "$current_settings" --argjson applied "$applied_defaults" '
+  def keep_edits($applied; $current; $defaults):
+    if ($current | type) == "object" and ($defaults | type) == "object" then
+      ($applied | if type == "object" then . else {} end) as $applied_object
+      | reduce ((($current | keys_unsorted) + ($defaults | keys_unsorted)) | unique[]) as $key ({};
+          if ($current | has($key)) and ($defaults | has($key)) then .[$key] = keep_edits($applied_object[$key]; $current[$key]; $defaults[$key])
+          elif ($current | has($key)) then
+            if ($applied_object | has($key)) and $applied_object[$key] == $current[$key] then . else .[$key] = $current[$key] end
+          elif ($applied_object | has($key)) then .
+          else .[$key] = $defaults[$key] end)
+    elif ($current | type) == "array" and ($defaults | type) == "array" then
+      ($applied | if type == "array" then . else [] end) as $applied_array
+      | ($defaults - ($applied_array - $current)) + ($current - $applied_array - $defaults)
+    elif $current == $applied then $defaults
+    else $current end;
+  keep_edits($applied; $current; .)' "$defaults_file" >"$settings_file.new"
+mv "$settings_file.new" "$settings_file"
+cp "$defaults_file" "$applied_defaults_file"
