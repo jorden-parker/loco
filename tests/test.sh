@@ -23,6 +23,8 @@ expect() {
 
 jq -e --arg model "$model" '.apiKeyHelper == "" and .availableModels == [$model]' "$repository/claude-code/settings.json" >/dev/null || { echo "FAIL: claude code key helper and available models" >&2; exit 1; }
 echo "ok: claude code key helper and available models"
+jq -e '.attribution == {"commit": "", "pr": ""}' "$repository/claude-code/settings.json" >/dev/null || { echo "FAIL: claude code attribution disabled" >&2; exit 1; }
+echo "ok: claude code attribution disabled"
 
 mkdir "$workspace/zsh"
 ZDOTDIR="$workspace/zsh" "$repository/bin/loco" install >/dev/null
