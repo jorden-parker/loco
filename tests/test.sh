@@ -27,6 +27,8 @@ jq -e '.attribution == {"commit": "", "pr": ""}' "$repository/claude-code/settin
 echo "ok: claude code attribution disabled"
 jq -e '.env.CLAUDE_STREAM_IDLE_TIMEOUT_MS == "1800000"' "$repository/claude-code/settings.json" >/dev/null || { echo "FAIL: claude code waits thirty minutes for a silent server" >&2; exit 1; }
 echo "ok: claude code waits thirty minutes for a silent server"
+jq -e '.env.CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS == "10000"' "$repository/claude-code/settings.json" >/dev/null || { echo "FAIL: claude code caps file reads" >&2; exit 1; }
+echo "ok: claude code caps file reads"
 
 mkdir "$workspace/zsh"
 ZDOTDIR="$workspace/zsh" "$repository/bin/loco" install >/dev/null
@@ -101,10 +103,11 @@ jq -e '.enabledPlugins["workplace-tool@workplace"] == true' "$workspace/claude/s
 reply=$(ANTHROPIC_API_KEY=exported-anthropic-key CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" -p "hello" </dev/null)
 grep -q stub-reply <<<"$reply"
 expect 'map(select(.path == "/v1/messages")) | length > 0 and all(.body.model == $model)' "claude code sends only the local model"
-expect 'any(.body.max_tokens == 32768)' "claude code caps output tokens"
+expect 'any(.body.max_tokens == 8192)' "claude code caps output tokens"
 expect 'map(select(.path == "/v1/messages")) | all(.header_names | index("x-api-key") == null)' "claude code keeps an exported anthropic key from the local server"
 expect 'map(select(.body.tools | length > 0)) | length > 0 and all(.body.context_management == null and ([.body.tools[] | select(.defer_loading != null)] | length == 0) and ([.body.tools[].name] | index("WebFetch") != null))' "claude code sends every tool upfront"
 expect 'map(select(.body.tools | length > 0)) | all([.body.tools[].name] | index("WebSearch") == null)' "claude code offers no web search"
+expect 'map(select(.body.tools | length > 0)) | length > 0 and all([.body.tools[].name] as $names | (["Monitor", "SendMessage", "Workflow", "ScheduleWakeup", "CronCreate", "EnterWorktree", "ExitWorktree", "ReportFindings", "ListAgents", "NotebookEdit"] - $names | length == 10) and (["Read", "Edit", "Write", "Bash", "Agent"] - $names | length == 0))' "claude code leaves out tools a local session doesn't need"
 expect 'map(select(.path == "/v1/messages")) | length > 0 and all(tostring | contains("workplace-skill") | not)' "claude code leaves out plugins installed for claude code"
 
 export XDG_CONFIG_HOME="$workspace/xdg"
