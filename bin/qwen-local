@@ -2,8 +2,12 @@
 set -euo pipefail
 bin_directory=$(cd "$(dirname "$0")" && pwd)
 tool=claude
+thinking_arguments=()
 case ${1:-} in
   claude | pi) tool=$1; shift ;;
+esac
+case ${1:-} in
+  off | low | high | xhigh) thinking_arguments=(--thinking "$1"); shift ;;
 esac
 
 choose() {
@@ -22,4 +26,4 @@ else
   fi
   lms server start
 fi
-exec "$bin_directory/$tool-qwen" --model "$model" "$@"
+exec "$bin_directory/$tool-qwen" --model "$model" ${thinking_arguments[@]+"${thinking_arguments[@]}"} "$@"

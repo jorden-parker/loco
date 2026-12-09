@@ -28,8 +28,12 @@ mkdir "$workspace/zsh"
 ZDOTDIR="$workspace/zsh" "$repository/bin/install-path" >/dev/null
 ZDOTDIR="$workspace/zsh" "$repository/bin/install-path" >/dev/null
 found=$(ZDOTDIR="$workspace/zsh" PATH=/usr/bin:/bin zsh -ic 'command -v claude-qwen')
-[[ $found == "$repository/bin/claude-qwen" && $(wc -l <"$workspace/zsh/.zshrc") -eq 1 ]] || { echo "FAIL: path installer" >&2; exit 1; }
+[[ $found == "$repository/bin/claude-qwen" && $(wc -l <"$workspace/zsh/.zshrc") -eq 2 ]] || { echo "FAIL: path installer" >&2; exit 1; }
 echo "ok: path installer adds the commands once"
+
+registered=$(ZDOTDIR="$workspace/zsh" PATH=/usr/bin:/bin zsh -ic 'autoload -Uz compinit; compinit -u -d "$ZDOTDIR/.zcompdump"; print -r -- $_comps[qwen-local] $_comps[claude-qwen] $_comps[pi-qwen] $_comps[load-model]' 2>/dev/null)
+[[ $registered == "_local_qwen _local_qwen _local_qwen _local_qwen" ]] || { echo "FAIL: completions registered: $registered" >&2; exit 1; }
+echo "ok: path installer registers completions"
 
 cd "$workspace"
 
@@ -37,6 +41,21 @@ reply=$(CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/claude-qwen" -p "
 grep -q stub-reply <<<"$reply"
 expect 'map(select(.path == "/v1/messages")) | length > 0 and all(.body.model == $model)' "claude code sends only the local model"
 expect 'any(.body.max_tokens == 32768)' "claude code caps output tokens"
+
+: >"$requests"
+reply=$(CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/claude-qwen" --thinking off -p "hello" </dev/null)
+grep -q stub-reply <<<"$reply"
+expect 'map(select(.path == "/v1/messages")) | length > 0 and all(.body.thinking == null and .body.output_config.effort == null)' "claude code thinking off sends no thinking or effort"
+
+for level in low high xhigh; do
+  : >"$requests"
+  reply=$(CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/claude-qwen" --thinking="$level" -p "hello" </dev/null)
+  grep -q stub-reply <<<"$reply"
+  expect "map(select(.path == \"/v1/messages\")) | length > 0 and all(.body.thinking.type == \"adaptive\" and .body.output_config.effort == \"$level\")" "claude code thinking $level"
+done
+
+! CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/claude-qwen" --thinking medium -p "hello" </dev/null >/dev/null 2>&1 || { echo "FAIL: claude code rejects an unknown thinking level" >&2; exit 1; }
+echo "ok: claude code rejects an unknown thinking level"
 
 export PI_CODING_AGENT_DIR="$workspace/pi"
 "$repository/bin/install-pi-config"
@@ -98,3 +117,37 @@ printf '#!/bin/sh\nexit 1\n' >"$workspace/stubs/fzf"
 PATH="$workspace/stubs:$PATH" "$repository/bin/qwen-local" pi -p "hello" </dev/null >/dev/null
 ! grep -q '^load ' "$workspace/lms.log" || { echo "FAIL: qwen-local reloads a loaded model" >&2; exit 1; }
 model=$other_model expect 'length > 0 and all(.body.model == $model)' "qwen-local uses the loaded model without asking"
+
+: >"$requests"
+PATH="$workspace/stubs:$PATH" CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/qwen-local" claude off -p "hello" </dev/null >/dev/null
+expect 'map(select(.path == "/v1/messages")) | length > 0 and all(.body.thinking == null and .body.output_config.effort == null)' "qwen-local claude off turns thinking off"
+
+: >"$requests"
+PATH="$workspace/stubs:$PATH" "$repository/bin/qwen-local" pi off -p "hello" </dev/null >/dev/null
+expect 'length > 0 and all(.body.reasoning_effort == "none")' "qwen-local pi off turns thinking off"
+
+: >"$requests"
+PATH="$workspace/stubs:$PATH" CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/qwen-local" low -p "hello" </dev/null >/dev/null
+expect 'map(select(.path == "/v1/messages")) | length > 0 and all(.body.output_config.effort == "low")' "qwen-local takes a level without a tool"
+
+completion_candidates() {
+  PATH="$workspace/stubs:$PATH" zsh -fc 'source "$1/completions/local-qwen.zsh"; shift; _local_qwen_candidates "$@"; print -r -- "${reply[*]}"' _ "$repository" "$@"
+}
+check_completion() {
+  local expected=$1; shift
+  local actual
+  actual=$(completion_candidates "$@")
+  [[ $actual == "$expected" ]] || { echo "FAIL: completing '$*' gave '$actual', expected '$expected'" >&2; exit 1; }
+  echo "ok: completes '$*'"
+}
+check_completion "claude pi off low high xhigh" qwen-local ""
+check_completion "off low high xhigh" qwen-local claude ""
+check_completion "off low high xhigh" qwen-local pi ""
+check_completion "" qwen-local pi off ""
+check_completion "--model --thinking" claude-qwen -
+check_completion "off low high xhigh" claude-qwen --thinking ""
+check_completion "off low high xhigh" pi-qwen --thinking ""
+check_completion "first/model $other_model" claude-qwen --model ""
+check_completion "first/model $other_model" pi-qwen --model ""
+check_completion "first/model $other_model" load-model ""
+check_completion "" load-model first/model ""

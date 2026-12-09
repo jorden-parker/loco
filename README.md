@@ -16,7 +16,7 @@ lms get qwen/qwen4-35b-a3b
 bin/load-model
 ```
 
-To run the commands from any directory (zsh):
+To run the commands from any directory, with tab completion for their arguments (zsh):
 
 ```sh
 bin/install-path
@@ -29,6 +29,8 @@ bin/claude-qwen
 ```
 
 The settings apply to that session only, so plain `claude` is unchanged. Every model alias and subagent points at the local model.
+
+Thinking levels are `off`, `low`, `high` and `xhigh`, for example `bin/claude-qwen --thinking off`. They set Claude Code's effort level, and `off` turns Claude Code's thinking off too. Without `--thinking`, Claude Code's own settings apply.
 
 ## Pi
 
@@ -48,6 +50,14 @@ Thinking levels are `off`, `low`, `high` and `xhigh`, for example `bin/pi-qwen -
 ```sh
 bin/qwen-local       # Claude Code
 bin/qwen-local pi    # Pi
+```
+
+A thinking level after the tool sets thinking for both the model and the tool:
+
+```sh
+bin/qwen-local claude off
+bin/qwen-local pi high
+bin/qwen-local low   # Claude Code
 ```
 
 Or do it by hand. Pass the model id shown by `lms ls`:

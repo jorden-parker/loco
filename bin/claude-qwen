@@ -3,15 +3,24 @@ set -euo pipefail
 repository=$(cd "$(dirname "$0")/.." && pwd)
 default_model=qwen/qwen4-35b-a3b
 model=$default_model
+thinking=
 claude_arguments=()
 while (($#)); do
   case $1 in
     --model) model=${2:?--model needs a model id}; shift 2 ;;
     --model=*) model=${1#--model=}; shift ;;
+    --thinking) thinking=${2:?--thinking needs a level}; shift 2 ;;
+    --thinking=*) thinking=${1#--thinking=}; shift ;;
     --) claude_arguments+=("$@"); break ;;
     *) claude_arguments+=("$1"); shift ;;
   esac
 done
-settings=$(jq --arg default "$default_model" --arg model "$model" \
-  'walk(if . == $default then $model else . end)' "$repository/claude-code/settings.json")
+case $thinking in
+  "") thinking_env='{}' ;;
+  off) thinking_env='{"MAX_THINKING_TOKENS": "0", "CLAUDE_CODE_EFFORT_LEVEL": "auto"}' ;;
+  low | high | xhigh) thinking_env="{\"CLAUDE_CODE_EFFORT_LEVEL\": \"$thinking\"}" ;;
+  *) echo "unknown thinking level '$thinking'; use off, low, high or xhigh" >&2; exit 2 ;;
+esac
+settings=$(jq --arg default "$default_model" --arg model "$model" --argjson thinking_env "$thinking_env" \
+  'walk(if . == $default then $model else . end) | .env += $thinking_env' "$repository/claude-code/settings.json")
 exec claude --settings "$settings" ${claude_arguments[@]+"${claude_arguments[@]}"}

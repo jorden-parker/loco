@@ -1,0 +1,9 @@
+#compdef qwen-local claude-qwen pi-qwen load-model
+(( $+functions[_local_qwen_candidates] )) || source ${functions_source[_local_qwen]:h}/local-qwen.zsh
+local -a reply
+_local_qwen_candidates $service "${(@)words[2,CURRENT]}"
+if (( ${#reply} )); then
+  compadd -a reply
+else
+  _files
+fi

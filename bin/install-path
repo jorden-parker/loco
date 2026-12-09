@@ -3,9 +3,13 @@ set -euo pipefail
 repository=$(cd "$(dirname "$0")/.." && pwd)
 zshrc=${ZDOTDIR:-$HOME}/.zshrc
 path_line="export PATH=\"$repository/bin:\$PATH\""
-if grep -qxF "$path_line" "$zshrc" 2>/dev/null; then
-  echo "$zshrc already has $repository/bin"
-  exit 0
-fi
-printf '%s\n' "$path_line" >>"$zshrc"
-echo "added $repository/bin to $zshrc; open a new terminal to use it"
+completion_line="source \"$repository/completions/local-qwen.zsh\""
+for line in "$path_line" "$completion_line"; do
+  if grep -qxF "$line" "$zshrc" 2>/dev/null; then
+    echo "$zshrc already has: $line"
+  else
+    printf '%s\n' "$line" >>"$zshrc"
+    echo "added to $zshrc: $line"
+  fi
+done
+echo "open a new terminal to use the commands and their completions"
