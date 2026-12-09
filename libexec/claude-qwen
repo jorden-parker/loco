@@ -17,8 +17,15 @@ while (($#)); do
 done
 case $thinking in
   "") thinking_env='{}' ;;
-  off) thinking_env='{"MAX_THINKING_TOKENS": "0", "CLAUDE_CODE_EFFORT_LEVEL": "auto"}' ;;
-  low | high | xhigh) thinking_env="{\"CLAUDE_CODE_EFFORT_LEVEL\": \"$thinking\"}" ;;
+  off)
+    thinking_env='{"MAX_THINKING_TOKENS": "0", "CLAUDE_CODE_EFFORT_LEVEL": "auto"}'
+    export MAX_THINKING_TOKENS=0 CLAUDE_CODE_EFFORT_LEVEL=auto
+    ;;
+  low | high | xhigh)
+    thinking_env="{\"CLAUDE_CODE_EFFORT_LEVEL\": \"$thinking\"}"
+    export CLAUDE_CODE_EFFORT_LEVEL=$thinking
+    claude_arguments=(--effort "$thinking" ${claude_arguments[@]+"${claude_arguments[@]}"})
+    ;;
   *) echo "unknown thinking level '$thinking'; use off, low, high or xhigh" >&2; exit 2 ;;
 esac
 settings=$(jq --arg default "$default_model" --arg model "$model" --argjson thinking_env "$thinking_env" \

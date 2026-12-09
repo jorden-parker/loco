@@ -80,6 +80,22 @@ done
 ! CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/claude-qwen" --thinking medium -p "hello" </dev/null >/dev/null 2>&1 || { echo "FAIL: claude code rejects an unknown thinking level" >&2; exit 1; }
 echo "ok: claude code rejects an unknown thinking level"
 
+mkdir "$workspace/claude-stub"
+cat >"$workspace/claude-stub/claude" <<STUB
+#!/bin/sh
+env | grep -E '^(CLAUDE_CODE_EFFORT_LEVEL|MAX_THINKING_TOKENS)=' | sort >"$workspace/claude-launch.log"
+while [ \$# -gt 0 ]; do [ "\$1" = --effort ] && echo "--effort \$2" >>"$workspace/claude-launch.log"; shift; done
+STUB
+chmod +x "$workspace/claude-stub/claude"
+claude_launch() {
+  PATH="$workspace/claude-stub:$PATH" CLAUDE_CODE_EFFORT_LEVEL=high MAX_THINKING_TOKENS=31999 "$repository/libexec/claude-qwen" --thinking "$1"
+  tr '\n' ' ' <"$workspace/claude-launch.log"
+}
+[[ $(claude_launch low) == "CLAUDE_CODE_EFFORT_LEVEL=low MAX_THINKING_TOKENS=31999 --effort low " ]] || { echo "FAIL: claude code gets the effort in its environment and flags: $(claude_launch low)" >&2; exit 1; }
+echo "ok: claude code gets the effort in its environment and flags"
+[[ $(claude_launch off) == "CLAUDE_CODE_EFFORT_LEVEL=auto MAX_THINKING_TOKENS=0 " ]] || { echo "FAIL: claude code gets thinking off in its environment: $(claude_launch off)" >&2; exit 1; }
+echo "ok: claude code gets thinking off in its environment"
+
 export PI_CODING_AGENT_DIR="$workspace/pi"
 "$repository/libexec/install-pi-config"
 ! "$repository/libexec/install-pi-config" 2>/dev/null
