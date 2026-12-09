@@ -8,9 +8,28 @@ update() {
   exec "$libexec_directory/install-path"
 }
 
+claude_plugin() {
+  local loco_claude_project=${XDG_CONFIG_HOME:-$HOME/.config}/loco/claude-code
+  mkdir -p "$loco_claude_project"
+  cd "$loco_claude_project"
+  exec claude plugin "$@" --scope local
+}
+
 case ${1:-} in
   install) exec "$libexec_directory/install-path" ;;
   update) update ;;
+  plugin)
+    case ${2:-} in
+      install | uninstall | enable | disable) claude_plugin "${@:2}" ;;
+      *) echo "usage: loco plugin install|uninstall|enable|disable <plugin>[@<marketplace>]" >&2; exit 2 ;;
+    esac
+    ;;
+  marketplace)
+    case ${2:-} in
+      add | remove) claude_plugin marketplace "${@:2}" ;;
+      *) echo "usage: loco marketplace add <source> | loco marketplace remove <name>" >&2; exit 2 ;;
+    esac
+    ;;
 esac
 
 harness=claude

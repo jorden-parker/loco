@@ -40,10 +40,31 @@ Thinking levels are `off`, `low`, `high` and `xhigh`, for example `libexec/run-c
 
 The settings also adapt Claude Code to LM Studio:
 
-- An `ANTHROPIC_API_KEY` exported in your shell is not sent to the local server.
+- An `ANTHROPIC_API_KEY` exported in your shell is not sent to the local server, and neither are other Anthropic, Bedrock, telemetry and package-registry variables exported there.
 - Claude Code waits up to 30 minutes for a silent server instead of 5, because LM Studio sends nothing while it reads a long prompt.
 - Every tool is sent with each request. LM Studio rejects the tools Claude Code would otherwise load on demand.
 - Web search is off, because it runs on Anthropic's servers.
+
+### Your Claude Code settings
+
+`loco` doesn't read `~/.claude/settings.json`, so the env vars, plugins and hooks set there stay with plain `claude`. Project settings still apply. To keep some of your user settings, list their top-level keys in `~/.config/loco/kept-user-settings.json`:
+
+```json
+["permissions", "statusLine"]
+```
+
+`env` is never kept. Where a kept setting overlaps with loco's own, loco's wins; lists such as `permissions.allow` are combined.
+
+### Plugins
+
+Plugins installed for plain `claude` are off in `loco`. To give `loco` its own:
+
+```sh
+loco marketplace add <source>
+loco plugin install <plugin>@<marketplace>
+```
+
+`loco plugin` also takes `uninstall`, `enable` and `disable`, and `loco marketplace` takes `remove`. They record the plugin in `~/.config/loco/claude-code/.claude/settings.local.json`, so plain `claude` doesn't load it. Plugins your organization sets in managed settings load in both.
 
 ## Pi
 

@@ -99,6 +99,34 @@ expect 'map(select(.body.tools | length > 0)) | length > 0 and all(.body.context
 expect 'map(select(.body.tools | length > 0)) | all([.body.tools[].name] | index("WebSearch") == null)' "claude code offers no web search"
 expect 'map(select(.path == "/v1/messages")) | length > 0 and all(tostring | contains("workplace-skill") | not)' "claude code leaves out plugins installed for claude code"
 
+export XDG_CONFIG_HOME="$workspace/xdg"
+jq '.env.NODE_AUTH_TOKEN = "from-user-settings"' "$workspace/claude/settings.json" >"$workspace/user-settings.json"
+mv "$workspace/user-settings.json" "$workspace/claude/settings.json"
+mkdir -p "$workspace/project/.claude"
+echo "{\"hooks\":{\"SessionStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"env > $workspace/hook-env.log\"}]}]}}" >"$workspace/project/.claude/settings.json"
+(cd "$workspace/project" && CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" -p "hello" </dev/null >/dev/null)
+grep -q '^PATH=' "$workspace/hook-env.log" || { echo "FAIL: project hook ran" >&2; exit 1; }
+! grep -q '^NODE_AUTH_TOKEN=' "$workspace/hook-env.log" || { echo "FAIL: claude code ignores env vars in user settings" >&2; exit 1; }
+echo "ok: claude code ignores env vars in user settings"
+
+loco_marketplace="$workspace/loco-marketplace"
+mkdir -p "$loco_marketplace/.claude-plugin" "$loco_marketplace/loco-tool/.claude-plugin" "$loco_marketplace/loco-tool/skills/loco-skill"
+echo '{"name":"loco-market","owner":{"name":"test"},"plugins":[{"name":"loco-tool","source":"./loco-tool","description":"test"}]}' >"$loco_marketplace/.claude-plugin/marketplace.json"
+echo '{"name":"loco-tool","version":"1.0.0","description":"test"}' >"$loco_marketplace/loco-tool/.claude-plugin/plugin.json"
+printf -- '---\nname: loco-skill\ndescription: A loco-only skill.\n---\nDo loco things.\n' >"$loco_marketplace/loco-tool/skills/loco-skill/SKILL.md"
+CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/loco" marketplace add "$loco_marketplace" >/dev/null
+CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/loco" plugin install loco-tool@loco-market >/dev/null
+! grep -q loco-market "$workspace/claude/settings.json" || { echo "FAIL: loco plugins stay out of claude code's user settings" >&2; exit 1; }
+echo "ok: loco plugins stay out of claude code's user settings"
+: >"$requests"
+CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" -p "hello" </dev/null >/dev/null
+expect 'map(select(.path == "/v1/messages")) | length > 0 and all(tostring | contains("loco-skill")) and all(tostring | contains("workplace-skill") | not)' "claude code loads plugins installed with loco"
+CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/loco" plugin uninstall loco-tool@loco-market >/dev/null
+CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/loco" marketplace remove loco-market >/dev/null
+: >"$requests"
+CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" -p "hello" </dev/null >/dev/null
+expect 'map(select(.path == "/v1/messages")) | length > 0 and all(tostring | contains("loco-skill") | not)' "loco plugin uninstall removes the plugin"
+
 : >"$requests"
 reply=$(CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" --thinking off -p "hello" </dev/null)
 grep -q stub-reply <<<"$reply"
@@ -119,6 +147,7 @@ cat >"$workspace/claude-stub/claude" <<STUB
 #!/bin/sh
 env | grep -E '^(CLAUDE_CODE_EFFORT_LEVEL|MAX_THINKING_TOKENS)=' | sort >"$workspace/claude-launch.log"
 env >"$workspace/claude-env.log"
+printf '%s\n' "\$@" >"$workspace/claude-args.log"
 for argument in "\$@"; do [ "\$previous_argument" = --settings ] && printf '%s' "\$argument" >"$workspace/claude-settings.json"; previous_argument=\$argument; done
 while [ \$# -gt 0 ]; do [ "\$1" = --effort ] && echo "--effort \$2" >>"$workspace/claude-launch.log"; shift; done
 STUB
@@ -154,6 +183,15 @@ assumed_context_length() {
 echo "ok: claude code assumes the loaded context length"
 [[ $(assumed_context_length --model other/not-loaded) == 131072 ]] || { echo "FAIL: claude code falls back to the configured context length: $(assumed_context_length --model other/not-loaded)" >&2; exit 1; }
 echo "ok: claude code falls back to the configured context length"
+
+mkdir -p "$workspace/kept/claude" "$workspace/kept/xdg/loco"
+echo '{"env":{"NODE_AUTH_TOKEN":"from-user-settings"},"statusLine":{"type":"command","command":"echo status"},"permissions":{"allow":["Bash(ls)"],"deny":["Read(secret)"]},"hooks":{"Stop":[]}}' >"$workspace/kept/claude/settings.json"
+echo '["statusLine","permissions","env"]' >"$workspace/kept/xdg/loco/kept-user-settings.json"
+PATH="$workspace/claude-stub:$PATH" CLAUDE_CONFIG_DIR="$workspace/kept/claude" XDG_CONFIG_HOME="$workspace/kept/xdg" "$repository/libexec/run-claude"
+grep -A1 -xF -- --setting-sources "$workspace/claude-args.log" | tail -1 | grep -qxF project,local || { echo "FAIL: claude code skips user settings:" $(cat "$workspace/claude-args.log") >&2; exit 1; }
+echo "ok: claude code skips user settings"
+jq -e '.statusLine.command == "echo status" and .permissions.allow == ["Bash(ls)"] and (.permissions.deny | index("WebSearch") and index("Read(secret)")) and .env.NODE_AUTH_TOKEN == null and .hooks == null and .env.ANTHROPIC_BASE_URL == "http://localhost:1234"' "$workspace/claude-settings.json" >/dev/null || { echo "FAIL: claude code keeps the chosen user settings but no env vars:" >&2; cat "$workspace/claude-settings.json" >&2; exit 1; }
+echo "ok: claude code keeps the chosen user settings but no env vars"
 
 export PI_CODING_AGENT_DIR="$workspace/pi"
 "$repository/libexec/install-pi-config"
@@ -264,7 +302,10 @@ check_completion() {
   [[ $actual == "$expected" ]] || { echo "FAIL: completing '$*' gave '$actual', expected '$expected'" >&2; exit 1; }
   echo "ok: completes '$*'"
 }
-check_completion "model= harness= thinking=|install update" loco ""
+check_completion "model= harness= thinking=|install update plugin marketplace" loco ""
+check_completion "|install uninstall enable disable" loco plugin ""
+check_completion "|add remove" loco marketplace ""
+check_completion "|" loco plugin install ""
 check_completion "harness= thinking=|" loco model=first/model ""
 check_completion "model=|" loco harness=pi thinking=off ""
 check_completion "|" loco model=first/model harness=pi thinking=off ""

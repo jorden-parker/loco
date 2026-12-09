@@ -48,8 +48,24 @@ for plugin_list in "$claude_config_directory/plugins/installed_plugins.json" "$c
   [[ -f $plugin_list ]] || continue
   claude_code_plugins=$(jq --argjson known "$claude_code_plugins" '$known + (.plugins // .enabledPlugins // {} | with_entries(.value = false))' "$plugin_list" 2>/dev/null || echo "$claude_code_plugins")
 done
+loco_config_directory=${XDG_CONFIG_HOME:-$HOME/.config}/loco
+kept_user_setting_names='[]'
+if [[ -f $loco_config_directory/kept-user-settings.json ]]; then
+  kept_user_setting_names=$(jq -c 'map(select(. != "env"))' "$loco_config_directory/kept-user-settings.json")
+fi
+kept_user_settings=$(jq --argjson names "$kept_user_setting_names" 'with_entries(select(.key as $name | $names | index($name)))' \
+  "$claude_config_directory/settings.json" 2>/dev/null || echo '{}')
+loco_plugin_settings=$(jq '{enabledPlugins, extraKnownMarketplaces} | with_entries(select(.value != null))' \
+  "$loco_config_directory/claude-code/.claude/settings.local.json" 2>/dev/null || echo '{}')
 settings=$(jq --arg default "$default_model" --arg model "$model" --argjson thinking_env "$thinking_env" --argjson context_env "$context_env" \
-  --argjson claude_code_plugins "$claude_code_plugins" \
-  'walk(if . == $default then $model else . end) | .env += $thinking_env + $context_env | .enabledPlugins = $claude_code_plugins + (.enabledPlugins // {})' \
+  --argjson claude_code_plugins "$claude_code_plugins" --argjson kept_user_settings "$kept_user_settings" --argjson loco_plugin_settings "$loco_plugin_settings" '
+  def merge($base; $override):
+    if ($base | type) == "object" and ($override | type) == "object" then
+      reduce ($override | keys_unsorted[]) as $key ($base; .[$key] = merge($base[$key]; $override[$key]))
+    elif ($base | type) == "array" and ($override | type) == "array" then $base + ($override - $base)
+    elif $override == null then $base
+    else $override end;
+  (walk(if . == $default then $model else . end) | .env += $thinking_env + $context_env) as $loco_settings
+  | merge(merge(merge($kept_user_settings; {enabledPlugins: $claude_code_plugins}); $loco_settings); $loco_plugin_settings)' \
   "$repository/claude-code/settings.json")
-exec claude --settings "$settings" ${claude_arguments[@]+"${claude_arguments[@]}"}
+exec claude --setting-sources project,local --settings "$settings" ${claude_arguments[@]+"${claude_arguments[@]}"}

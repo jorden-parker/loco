@@ -9,12 +9,16 @@ _loco_candidates() {
     harness=*) values=(claude pi) ;;
     thinking=*) values=(off low high xhigh) ;;
     *)
-      [[ ${before[1]:-} == (install|update) ]] && return
+      case ${before[1]:-} in
+        install | update) return ;;
+        plugin) (( ${#before} == 1 )) && reply=(install uninstall enable disable); return ;;
+        marketplace) (( ${#before} == 1 )) && reply=(add remove); return ;;
+      esac
       local key
       for key in model harness thinking; do
         (( ${before[(I)$key=*]} )) || key_reply+=($key=)
       done
-      (( ${#before} )) || reply=(install update)
+      (( ${#before} )) || reply=(install update plugin marketplace)
       return
       ;;
   esac
