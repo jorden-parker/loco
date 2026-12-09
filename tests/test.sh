@@ -213,6 +213,13 @@ echo "ok: claude code skips user settings"
 jq -e '.statusLine.command == "echo status" and .permissions.allow == ["Bash(ls)"] and (.permissions.deny | index("WebSearch") and index("Read(secret)")) and .env.NODE_AUTH_TOKEN == null and .hooks == null and .env.ANTHROPIC_BASE_URL == "http://localhost:1234"' "$workspace/claude-settings.json" >/dev/null || { echo "FAIL: claude code keeps the chosen user settings but no env vars:" >&2; cat "$workspace/claude-settings.json" >&2; exit 1; }
 echo "ok: claude code keeps the chosen user settings but no env vars"
 
+mkdir -p "$workspace/own/claude" "$workspace/own/xdg/loco"
+echo '{"statusLine":{"type":"command","command":"echo claude status"}}' >"$workspace/own/claude/settings.json"
+echo '{"statusLine":{"type":"command","command":"echo loco status"},"env":{"API_TIMEOUT_MS":"5"},"permissions":{"allow":["Bash(ls)"]}}' >"$workspace/own/xdg/loco/settings.json"
+PATH="$workspace/claude-stub:$PATH" CLAUDE_CONFIG_DIR="$workspace/own/claude" XDG_CONFIG_HOME="$workspace/own/xdg" "$repository/libexec/run-claude"
+jq -e '.statusLine.command == "echo loco status" and .env.API_TIMEOUT_MS == "5" and .permissions.allow == ["Bash(ls)"] and (.permissions.deny | index("WebSearch")) and .env.ANTHROPIC_BASE_URL == "http://localhost:1234"' "$workspace/claude-settings.json" >/dev/null || { echo "FAIL: claude code applies loco's own user settings over loco's defaults:" >&2; cat "$workspace/claude-settings.json" >&2; exit 1; }
+echo "ok: claude code applies loco's own user settings over loco's defaults"
+
 export PI_CODING_AGENT_DIR="$workspace/pi"
 "$repository/libexec/install-pi-config"
 ! "$repository/libexec/install-pi-config" 2>/dev/null

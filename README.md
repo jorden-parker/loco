@@ -28,7 +28,7 @@ Only `loco` goes on your PATH; the helper scripts stay in `libexec/`. To get the
 loco update
 ```
 
-It keeps your local edits, such as a status line added to `claude-code/settings.json`, and puts them back on top of the new version.
+It keeps any local edits to the repository and puts them back on top of the new version.
 
 To take `loco` off your PATH and remove its completions:
 
@@ -66,6 +66,14 @@ The settings also adapt Claude Code to LM Studio:
 ```
 
 `env` is never kept. Where a kept setting overlaps with loco's own, loco's wins; lists such as `permissions.allow` are combined.
+
+For settings that only `loco` should use, such as its own status line, put them in `~/.config/loco/settings.json`. Plain `claude` never reads that file, and `loco update` doesn't touch it:
+
+```json
+{"statusLine": {"type": "command", "command": "~/.config/loco/statusline.sh"}}
+```
+
+They override loco's defaults, `env` included; lists are combined. `thinking=` and the context length LM Studio reports still win.
 
 ### Plugins
 
