@@ -28,6 +28,11 @@ case $thinking in
     ;;
   *) echo "unknown thinking level '$thinking'; use off, low, high or xhigh" >&2; exit 2 ;;
 esac
-settings=$(jq --arg default "$default_model" --arg model "$model" --argjson thinking_env "$thinking_env" \
-  'walk(if . == $default then $model else . end) | .env += $thinking_env' "$repository/claude-code/settings.json")
+loaded_context_length=$(lms ps --json 2>/dev/null | jq -r --arg model "$model" 'first(.[] | select(.identifier == $model) | .contextLength) // empty' 2>/dev/null || true)
+context_env='{}'
+if [[ $loaded_context_length =~ ^[0-9]+$ ]]; then
+  context_env="{\"CLAUDE_CODE_MAX_CONTEXT_TOKENS\": \"$loaded_context_length\"}"
+fi
+settings=$(jq --arg default "$default_model" --arg model "$model" --argjson thinking_env "$thinking_env" --argjson context_env "$context_env" \
+  'walk(if . == $default then $model else . end) | .env += $thinking_env + $context_env' "$repository/claude-code/settings.json")
 exec claude --settings "$settings" ${claude_arguments[@]+"${claude_arguments[@]}"}

@@ -38,6 +38,13 @@ The settings apply to that session only, so plain `claude` is unchanged. Every m
 
 Thinking levels are `off`, `low`, `high` and `xhigh`, for example `libexec/run-claude --thinking off`. They set Claude Code's effort level, and `off` turns Claude Code's thinking off too. Without `--thinking`, Claude Code's own settings apply.
 
+The settings also adapt Claude Code to LM Studio:
+
+- An `ANTHROPIC_API_KEY` exported in your shell is not sent to the local server.
+- Claude Code waits up to 30 minutes for a silent server instead of 5, because LM Studio sends nothing while it reads a long prompt.
+- Every tool is sent with each request. LM Studio rejects the tools Claude Code would otherwise load on demand.
+- Web search is off, because it runs on Anthropic's servers.
+
 ## Pi
 
 ```sh
@@ -47,7 +54,9 @@ libexec/run-pi
 
 If you already have `~/.pi/agent/models.json`, the installer leaves it alone; add the `lmstudio` provider from `pi/models.json` yourself.
 
-Thinking levels are `off`, `low`, `high` and `xhigh`, for example `libexec/run-pi --thinking low`.
+Thinking levels are `off`, `low`, `high` and `xhigh`, for example `libexec/run-pi --thinking low`. Without `--thinking`, Pi asks for `high`.
+
+Pi gives up on a server that stays silent for 5 minutes, and LM Studio sends nothing while it reads a long prompt. To wait longer, set `httpIdleTimeoutMs` in `~/.pi/agent/settings.json`, for example to `1800000`. That file applies to every Pi session, so the installer doesn't change it.
 
 ## Using another model
 
@@ -71,7 +80,7 @@ libexec/run-claude --model <model-id>
 libexec/run-pi --model <model-id>
 ```
 
-The context length and Pi's thinking levels stay as configured for Qwen, so they may not suit every model.
+Pi's context length and thinking levels stay as configured for Qwen, so they may not suit every model.
 
 ## Changing the context length
 
@@ -80,6 +89,8 @@ The default is 131072. Change it in all three places:
 - `libexec/load-model`
 - `claude-code/settings.json` (`CLAUDE_CODE_MAX_CONTEXT_TOKENS`)
 - `pi/models.json` (`contextWindow`)
+
+Claude Code uses the context length LM Studio reports for the loaded model (`lms ps`), and falls back to the value in `claude-code/settings.json` when the model isn't loaded. Pi always uses `contextWindow`, so check `lms ps` if LM Studio loaded the model with a different length.
 
 ## LM Studio authentication
 
@@ -91,4 +102,4 @@ If "Require Authentication" is on, replace the `lmstudio` placeholder token in y
 tests/test.sh
 ```
 
-This needs `zsh`, `claude`, `pi`, `jq`, `python3` and a free port 1234. It checks the requests both tools send to a stand-in server. It does not run the model, and these configurations have not been run against the real model yet.
+This needs `zsh`, `claude`, `pi`, `jq`, `python3` and a free port 1234. It checks the requests both tools send to a stand-in server. It does not run the model. The Claude Code settings have been run against `qwen/qwen3.5-9b` on LM Studio 0.4.20, but not against `qwen/qwen4-35b-a3b` yet.

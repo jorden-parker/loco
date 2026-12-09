@@ -28,7 +28,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["content-length"])))
         with open(sys.argv[1], "a") as log:
-            log.write(json.dumps({"path": self.path.split("?")[0], "body": body}) + "\n")
+            header_names = sorted(name.lower() for name in self.headers)
+            log.write(json.dumps({"path": self.path.split("?")[0], "header_names": header_names, "body": body}) + "\n")
         is_anthropic = self.path.startswith("/v1/messages")
         events = (anthropic_events if is_anthropic else openai_chunks)(body["model"])
         self.send_response(200)

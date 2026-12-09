@@ -25,6 +25,8 @@ jq -e --arg model "$model" '.apiKeyHelper == "" and .availableModels == [$model]
 echo "ok: claude code key helper and available models"
 jq -e '.attribution == {"commit": "", "pr": ""}' "$repository/claude-code/settings.json" >/dev/null || { echo "FAIL: claude code attribution disabled" >&2; exit 1; }
 echo "ok: claude code attribution disabled"
+jq -e '.env.CLAUDE_STREAM_IDLE_TIMEOUT_MS == "1800000"' "$repository/claude-code/settings.json" >/dev/null || { echo "FAIL: claude code waits thirty minutes for a silent server" >&2; exit 1; }
+echo "ok: claude code waits thirty minutes for a silent server"
 
 mkdir "$workspace/zsh"
 ZDOTDIR="$workspace/zsh" "$repository/bin/loco" install >/dev/null
@@ -79,10 +81,13 @@ echo "ok: loco update pulls and installs"
 
 cd "$workspace"
 
-reply=$(CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" -p "hello" </dev/null)
+reply=$(ANTHROPIC_API_KEY=exported-anthropic-key CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" -p "hello" </dev/null)
 grep -q stub-reply <<<"$reply"
 expect 'map(select(.path == "/v1/messages")) | length > 0 and all(.body.model == $model)' "claude code sends only the local model"
 expect 'any(.body.max_tokens == 32768)' "claude code caps output tokens"
+expect 'map(select(.path == "/v1/messages")) | all(.header_names | index("x-api-key") == null)' "claude code keeps an exported anthropic key from the local server"
+expect 'map(select(.body.tools | length > 0)) | length > 0 and all(.body.context_management == null and ([.body.tools[] | select(.defer_loading != null)] | length == 0) and ([.body.tools[].name] | index("WebFetch") != null))' "claude code sends every tool upfront"
+expect 'map(select(.body.tools | length > 0)) | all([.body.tools[].name] | index("WebSearch") == null)' "claude code offers no web search"
 
 : >"$requests"
 reply=$(CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" --thinking off -p "hello" </dev/null)
@@ -103,6 +108,7 @@ mkdir "$workspace/claude-stub"
 cat >"$workspace/claude-stub/claude" <<STUB
 #!/bin/sh
 env | grep -E '^(CLAUDE_CODE_EFFORT_LEVEL|MAX_THINKING_TOKENS)=' | sort >"$workspace/claude-launch.log"
+for argument in "\$@"; do [ "\$previous_argument" = --settings ] && printf '%s' "\$argument" >"$workspace/claude-settings.json"; previous_argument=\$argument; done
 while [ \$# -gt 0 ]; do [ "\$1" = --effort ] && echo "--effort \$2" >>"$workspace/claude-launch.log"; shift; done
 STUB
 chmod +x "$workspace/claude-stub/claude"
@@ -114,6 +120,21 @@ claude_launch() {
 echo "ok: claude code gets the effort in its environment and flags"
 [[ $(claude_launch off) == "CLAUDE_CODE_EFFORT_LEVEL=auto MAX_THINKING_TOKENS=0 " ]] || { echo "FAIL: claude code gets thinking off in its environment: $(claude_launch off)" >&2; exit 1; }
 echo "ok: claude code gets thinking off in its environment"
+
+mkdir "$workspace/lms-loaded"
+cat >"$workspace/lms-loaded/lms" <<STUB
+#!/bin/sh
+echo '[{"type":"llm","identifier":"$model","contextLength":60928}]'
+STUB
+chmod +x "$workspace/lms-loaded/lms"
+assumed_context_length() {
+  PATH="$workspace/lms-loaded:$workspace/claude-stub:$PATH" "$repository/libexec/run-claude" "$@"
+  jq -r '.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS' "$workspace/claude-settings.json"
+}
+[[ $(assumed_context_length) == 60928 ]] || { echo "FAIL: claude code assumes the loaded context length: $(assumed_context_length)" >&2; exit 1; }
+echo "ok: claude code assumes the loaded context length"
+[[ $(assumed_context_length --model other/not-loaded) == 131072 ]] || { echo "FAIL: claude code falls back to the configured context length: $(assumed_context_length --model other/not-loaded)" >&2; exit 1; }
+echo "ok: claude code falls back to the configured context length"
 
 export PI_CODING_AGENT_DIR="$workspace/pi"
 "$repository/libexec/install-pi-config"
