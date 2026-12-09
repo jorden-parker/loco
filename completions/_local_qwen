@@ -1,9 +1,7 @@
 #compdef qwen-local
 (( $+functions[_local_qwen_candidates] )) || source ${functions_source[_local_qwen]:h}/local-qwen.zsh
-local -a reply
+local -a reply key_reply
 _local_qwen_candidates $service "${(@)words[2,CURRENT]}"
-if (( ${#reply} )); then
-  compadd -a reply
-else
-  _files
-fi
+(( ${#key_reply} )) && compadd -V keys -S '' -a key_reply
+(( ${#reply} )) && compadd -V values -a reply
+(( ${#key_reply} + ${#reply} )) || _files

@@ -123,38 +123,64 @@ STUB
 printf '#!/bin/sh\ngrep gemma\n' >"$workspace/stubs/fzf"
 chmod +x "$workspace/stubs/fzf"
 
-for tool in claude pi; do
+qwen_local() {
+  PATH="$workspace/stubs:$PATH" CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/qwen-local" "$@" </dev/null
+}
+
+for harness in claude pi; do
   : >"$requests"
   : >"$workspace/lms.log"
   echo '[]' >"$workspace/loaded.json"
-  reply=$(PATH="$workspace/stubs:$PATH" CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/qwen-local" "$tool" -p "hello" </dev/null)
+  reply=$(qwen_local harness="$harness" -p "hello")
   grep -q stub-reply <<<"$reply"
-  grep -q "^load $other_model " "$workspace/lms.log" || { echo "FAIL: qwen-local loads the model for $tool" >&2; exit 1; }
-  model=$other_model expect 'map(select(.body.model)) | length > 0 and all(.body.model == $model)' "qwen-local runs $tool with the picked model"
+  grep -q "^load $other_model " "$workspace/lms.log" || { echo "FAIL: qwen-local loads the model for $harness" >&2; exit 1; }
+  model=$other_model expect 'map(select(.body.model)) | length > 0 and all(.body.model == $model)' "qwen-local harness=$harness runs with the picked model"
 done
+
+printf '#!/bin/sh\nexit 1\n' >"$workspace/stubs/fzf"
 
 : >"$requests"
 : >"$workspace/lms.log"
 echo "[{\"type\":\"embedding\",\"identifier\":\"text/embed\"},{\"type\":\"llm\",\"identifier\":\"$other_model\"}]" >"$workspace/loaded.json"
-printf '#!/bin/sh\nexit 1\n' >"$workspace/stubs/fzf"
-PATH="$workspace/stubs:$PATH" "$repository/bin/qwen-local" pi -p "hello" </dev/null >/dev/null
+qwen_local harness=pi -p "hello" >/dev/null
 ! grep -q '^load ' "$workspace/lms.log" || { echo "FAIL: qwen-local reloads a loaded model" >&2; exit 1; }
 model=$other_model expect 'length > 0 and all(.body.model == $model)' "qwen-local uses the loaded model without asking"
 
 : >"$requests"
-PATH="$workspace/stubs:$PATH" CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/qwen-local" claude off -p "hello" </dev/null >/dev/null
-expect 'map(select(.path == "/v1/messages")) | length > 0 and all(.body.thinking == null and .body.output_config.effort == null)' "qwen-local claude off turns thinking off"
+: >"$workspace/lms.log"
+echo '[]' >"$workspace/loaded.json"
+qwen_local model=first/model harness=pi -p "hello" >/dev/null
+grep -q "^load first/model " "$workspace/lms.log" || { echo "FAIL: qwen-local model= loads that model" >&2; exit 1; }
+model=first/model expect 'length > 0 and all(.body.model == $model)' "qwen-local model= loads and uses that model without asking"
 
 : >"$requests"
-PATH="$workspace/stubs:$PATH" "$repository/bin/qwen-local" pi off -p "hello" </dev/null >/dev/null
-expect 'length > 0 and all(.body.reasoning_effort == "none")' "qwen-local pi off turns thinking off"
+: >"$workspace/lms.log"
+echo "[{\"type\":\"llm\",\"identifier\":\"$other_model\"},{\"type\":\"llm\",\"identifier\":\"first/model\"}]" >"$workspace/loaded.json"
+qwen_local harness=pi model=first/model -p "hello" >/dev/null
+! grep -q '^load ' "$workspace/lms.log" || { echo "FAIL: qwen-local model= reloads a loaded model" >&2; exit 1; }
+model=first/model expect 'length > 0 and all(.body.model == $model)' "qwen-local model= uses a loaded model without reloading"
+
+echo "[{\"type\":\"llm\",\"identifier\":\"$other_model\"}]" >"$workspace/loaded.json"
 
 : >"$requests"
-PATH="$workspace/stubs:$PATH" CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/qwen-local" low -p "hello" </dev/null >/dev/null
-expect 'map(select(.path == "/v1/messages")) | length > 0 and all(.body.output_config.effort == "low")' "qwen-local takes a level without a tool"
+qwen_local harness=claude thinking=off -p "hello" >/dev/null
+expect 'map(select(.path == "/v1/messages")) | length > 0 and all(.body.thinking == null and .body.output_config.effort == null)' "qwen-local harness=claude thinking=off turns thinking off"
+
+: >"$requests"
+qwen_local thinking=off harness=pi -p "hello" >/dev/null
+expect 'length > 0 and all(.body.reasoning_effort == "none")' "qwen-local harness=pi thinking=off turns thinking off"
+
+: >"$requests"
+qwen_local thinking=low -p "hello" >/dev/null
+expect 'map(select(.path == "/v1/messages")) | length > 0 and all(.body.output_config.effort == "low")' "qwen-local defaults to claude code"
+
+for bad_argument in harness=vim thinking=medium; do
+  ! qwen_local "$bad_argument" -p "hello" >/dev/null 2>&1 || { echo "FAIL: qwen-local rejects $bad_argument" >&2; exit 1; }
+  echo "ok: qwen-local rejects $bad_argument"
+done
 
 completion_candidates() {
-  PATH="$workspace/stubs:$PATH" zsh -fc 'source "$1/completions/local-qwen.zsh"; shift; _local_qwen_candidates "$@"; print -r -- "${reply[*]}"' _ "$repository" "$@"
+  PATH="$workspace/stubs:$PATH" zsh -fc 'source "$1/completions/local-qwen.zsh"; shift; _local_qwen_candidates "$@"; print -r -- "${key_reply[*]}|${reply[*]}"' _ "$repository" "$@"
 }
 check_completion() {
   local expected=$1; shift
@@ -163,8 +189,11 @@ check_completion() {
   [[ $actual == "$expected" ]] || { echo "FAIL: completing '$*' gave '$actual', expected '$expected'" >&2; exit 1; }
   echo "ok: completes '$*'"
 }
-check_completion "claude pi off low high xhigh install update" qwen-local ""
-check_completion "off low high xhigh" qwen-local claude ""
-check_completion "off low high xhigh" qwen-local pi ""
-check_completion "" qwen-local pi off ""
-check_completion "" qwen-local update ""
+check_completion "model= harness= thinking=|install update" qwen-local ""
+check_completion "harness= thinking=|" qwen-local model=first/model ""
+check_completion "model=|" qwen-local harness=pi thinking=off ""
+check_completion "|" qwen-local model=first/model harness=pi thinking=off ""
+check_completion "|model=first/model model=$other_model" qwen-local model=
+check_completion "|harness=claude harness=pi" qwen-local harness=
+check_completion "|thinking=off thinking=low thinking=high thinking=xhigh" qwen-local thinking=x
+check_completion "|" qwen-local update ""

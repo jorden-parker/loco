@@ -51,20 +51,17 @@ Thinking levels are `off`, `low`, `high` and `xhigh`, for example `libexec/pi-qw
 
 ## Using another model
 
-`qwen-local` starts on the model loaded in LM Studio. If several are loaded you choose one, and if none are you choose a downloaded model to load. Choosing needs [fzf](https://github.com/junegunn/fzf).
-
 ```sh
-qwen-local       # Claude Code
-qwen-local pi    # Pi
+qwen-local model=<model-id> harness=claude|pi thinking=off|low|high|xhigh
 ```
 
-A thinking level after the tool sets thinking for both the model and the tool:
+Every setting is optional and they can come in any order; press Tab to see them, and Tab after `model=` to list your LM Studio models.
 
-```sh
-qwen-local claude off
-qwen-local pi high
-qwen-local low   # Claude Code
-```
+- `model=` loads that model if it isn't loaded yet. Without it, `qwen-local` uses the model loaded in LM Studio. If several are loaded you choose one, and if none are you choose a downloaded model to load. Choosing needs [fzf](https://github.com/junegunn/fzf).
+- `harness=` is `claude` (Claude Code, the default) or `pi`.
+- `thinking=` sets thinking for both the model and the harness. Without it, the harness's own settings apply.
+
+Anything else is passed to the harness, for example `qwen-local harness=pi thinking=off -p "hello"`.
 
 Or do it by hand. Pass the model id shown by `lms ls`:
 

@@ -13,29 +13,38 @@ case ${1:-} in
   update) update ;;
 esac
 
-tool=claude
-thinking_arguments=()
-case ${1:-} in
-  claude | pi) tool=$1; shift ;;
-esac
-case ${1:-} in
-  off | low | high | xhigh) thinking_arguments=(--thinking "$1"); shift ;;
-esac
+harness=claude
+model=
+harness_arguments=()
+while (($#)); do
+  case $1 in
+    harness=claude | harness=pi) harness=${1#harness=} ;;
+    harness=*) echo "unknown harness '${1#harness=}'; use claude or pi" >&2; exit 2 ;;
+    model=?*) model=${1#model=} ;;
+    thinking=off | thinking=low | thinking=high | thinking=xhigh) harness_arguments+=(--thinking "${1#thinking=}") ;;
+    thinking=*) echo "unknown thinking level '${1#thinking=}'; use off, low, high or xhigh" >&2; exit 2 ;;
+    *) harness_arguments+=("$1") ;;
+  esac
+  shift
+done
 
 choose() {
-  fzf --prompt="model for $tool> " --height=40% --reverse --select-1
+  fzf --prompt="model for $harness> " --height=40% --reverse --select-1
 }
 
 loaded_models=$(lms ps --json | jq -r '.[] | select(.type != "embedding") | .identifier')
-if [[ -z $loaded_models ]]; then
-  model=$(lms ls --llm --json | jq -r '.[].modelKey' | choose)
-  "$libexec_directory/load-model" "$model"
-else
-  if [[ $loaded_models == *$'\n'* ]]; then
+if [[ -z $model ]]; then
+  if [[ -z $loaded_models ]]; then
+    model=$(lms ls --llm --json | jq -r '.[].modelKey' | choose)
+  elif [[ $loaded_models == *$'\n'* ]]; then
     model=$(choose <<<"$loaded_models")
   else
     model=$loaded_models
   fi
-  lms server start
 fi
-exec "$libexec_directory/$tool-qwen" --model "$model" ${thinking_arguments[@]+"${thinking_arguments[@]}"} "$@"
+if grep -qxF "$model" <<<"$loaded_models"; then
+  lms server start
+else
+  "$libexec_directory/load-model" "$model"
+fi
+exec "$libexec_directory/$harness-qwen" --model "$model" ${harness_arguments[@]+"${harness_arguments[@]}"}
