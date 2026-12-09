@@ -11,7 +11,7 @@ Runs Claude Code or Pi on a model served by LM Studio. It comes configured for `
 ## Setup
 
 ```sh
-git clone https://github.com/jorden-parker/local-qwen.git && cd local-qwen
+git clone https://github.com/jorden-parker/loco.git && cd loco
 lms get qwen/qwen4-35b-a3b
 libexec/load-model
 ```
