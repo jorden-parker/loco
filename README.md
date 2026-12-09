@@ -65,14 +65,14 @@ The settings also adapt Claude Code to LM Studio:
 
 ### Plugins
 
-Plugins installed for plain `claude` are off in `loco`. To give `loco` its own:
+`loco` keeps its own marketplaces and plugins in `~/.config/loco/claude-code/plugins`, so the ones registered for plain `claude` don't appear in it. To give `loco` its own:
 
 ```sh
 loco marketplace add <source>
 loco plugin install <plugin>@<marketplace>
 ```
 
-`loco plugin` also takes `uninstall`, `enable` and `disable`, and `loco marketplace` takes `remove`. They record the plugin in `~/.config/loco/claude-code/.claude/settings.local.json`, so plain `claude` doesn't load it. Plugins your organization sets in managed settings load in both.
+`loco plugin` also takes `uninstall`, `enable` and `disable`, and `loco marketplace` takes `remove`. They record the plugin in `~/.config/loco/claude-code/.claude/settings.local.json`, so plain `claude` doesn't load it. Marketplaces and plugins your organization sets in managed settings still appear in both.
 
 ## Pi
 

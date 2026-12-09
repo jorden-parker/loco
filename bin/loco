@@ -12,6 +12,7 @@ claude_plugin() {
   local loco_claude_project=${XDG_CONFIG_HOME:-$HOME/.config}/loco/claude-code
   mkdir -p "$loco_claude_project"
   cd "$loco_claude_project"
+  export CLAUDE_CODE_PLUGIN_CACHE_DIR=$loco_claude_project/plugins
   exec claude plugin "$@" --scope local
 }
 

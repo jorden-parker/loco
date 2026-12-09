@@ -111,11 +111,14 @@ export XDG_CONFIG_HOME="$workspace/xdg"
 jq '.env.NODE_AUTH_TOKEN = "from-user-settings"' "$workspace/claude/settings.json" >"$workspace/user-settings.json"
 mv "$workspace/user-settings.json" "$workspace/claude/settings.json"
 mkdir -p "$workspace/project/.claude"
-echo "{\"hooks\":{\"SessionStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"env > $workspace/hook-env.log\"}]}]}}" >"$workspace/project/.claude/settings.json"
+echo "{\"hooks\":{\"SessionStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"env > $workspace/hook-env.log; claude plugin marketplace list > $workspace/hook-marketplaces.log 2>&1\"}]}]}}" >"$workspace/project/.claude/settings.json"
 (cd "$workspace/project" && CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" -p "hello" </dev/null >/dev/null)
 grep -q '^PATH=' "$workspace/hook-env.log" || { echo "FAIL: project hook ran" >&2; exit 1; }
 ! grep -q '^NODE_AUTH_TOKEN=' "$workspace/hook-env.log" || { echo "FAIL: claude code ignores env vars in user settings" >&2; exit 1; }
 echo "ok: claude code ignores env vars in user settings"
+grep -q anthropic-plugin-directory "$workspace/hook-marketplaces.log" || { echo "FAIL: marketplace list ran:" >&2; cat "$workspace/hook-marketplaces.log" >&2; exit 1; }
+! grep -q workplace "$workspace/hook-marketplaces.log" || { echo "FAIL: claude code's marketplaces stay out of loco" >&2; exit 1; }
+echo "ok: claude code's marketplaces stay out of loco"
 
 loco_marketplace="$workspace/loco-marketplace"
 mkdir -p "$loco_marketplace/.claude-plugin" "$loco_marketplace/loco-tool/.claude-plugin" "$loco_marketplace/loco-tool/skills/loco-skill"
@@ -125,6 +128,7 @@ printf -- '---\nname: loco-skill\ndescription: A loco-only skill.\n---\nDo loco 
 CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/loco" marketplace add "$loco_marketplace" >/dev/null
 CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/loco" plugin install loco-tool@loco-market >/dev/null
 ! grep -q loco-market "$workspace/claude/settings.json" || { echo "FAIL: loco plugins stay out of claude code's user settings" >&2; exit 1; }
+! grep -q loco-market "$workspace/claude/plugins/known_marketplaces.json" || { echo "FAIL: loco marketplaces stay out of claude code's plugin registry" >&2; exit 1; }
 echo "ok: loco plugins stay out of claude code's user settings"
 : >"$requests"
 CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" -p "hello" </dev/null >/dev/null
