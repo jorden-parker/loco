@@ -64,7 +64,7 @@ The settings also adapt Claude Code to LM Studio:
 
 You can edit the file yourself. When an update changes one of loco's settings, the new value replaces the old one only if you never changed it, and your additions to lists such as `permissions.deny` stay. The model you pick, `thinking=` and the context length LM Studio reports are set for each session and win over the file. Project settings win over it, as they do over `~/.claude/settings.json` for plain `claude`.
 
-Your `CLAUDE.md`, skills, agents and commands in `~/.claude` are linked into loco's home the first time you run it. To give `loco` its own, delete the link and put your own file or folder there. Sessions, history and folder trust are kept apart, so `loco` asks to trust each folder once.
+Your `CLAUDE.md`, skills, agents and commands in `~/.claude` are linked into loco's home the first time you run it. To give `loco` its own, delete the link and put your own file or folder there. `loco` also shares Claude Code's auto memory: it reads and writes the same `~/.claude/projects/<project>/memory` folder, or the `autoMemoryDirectory` set in `~/.claude/settings.json`. Sessions, history and folder trust are kept apart, so `loco` asks to trust each folder once.
 
 `loco` doesn't read `~/.claude/settings.json`, so the env vars, plugins and hooks set there stay with plain `claude`. To keep some of them, list their top-level keys in `~/.config/loco/kept-user-settings.json`:
 

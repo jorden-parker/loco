@@ -262,6 +262,23 @@ echo "ok: loco keeps your settings over loco's defaults"
 echo "ok: loco shares claude code's instructions and skills"
 [[ $(cat "$workspace/own/xdg/loco/claude-code/agents/reviewer.md") == "loco agent" ]] || { echo "FAIL: loco's own agents win over claude code's" >&2; exit 1; }
 echo "ok: loco's own agents win over claude code's"
+
+mkdir -p "$workspace/memory/claude" "$workspace/memory/repo/sub" "$workspace/memory/plain"
+git -C "$workspace/memory/repo" init -q
+memory_launch() {
+  (cd "$1" && PATH="$workspace/claude-stub:$PATH" CLAUDE_CONFIG_DIR="$workspace/memory/claude" XDG_CONFIG_HOME="$workspace/memory/xdg" "$repository/libexec/run-claude")
+  jq -r '.autoMemoryDirectory' "$workspace/claude-settings.json"
+}
+project_memory() {
+  echo "$workspace/memory/claude/projects/$(cd "$1" && pwd -P | sed 's/[^a-zA-Z0-9]/-/g')/memory"
+}
+[[ $(memory_launch "$workspace/memory/repo/sub") == "$(project_memory "$workspace/memory/repo")" ]] || { echo "FAIL: loco shares claude code's memory for a repository: $(memory_launch "$workspace/memory/repo/sub")" >&2; exit 1; }
+echo "ok: loco shares claude code's memory for a repository"
+[[ $(memory_launch "$workspace/memory/plain") == "$(project_memory "$workspace/memory/plain")" ]] || { echo "FAIL: loco shares claude code's memory outside a repository: $(memory_launch "$workspace/memory/plain")" >&2; exit 1; }
+echo "ok: loco shares claude code's memory outside a repository"
+echo '{"autoMemoryDirectory":"~/shared-memory"}' >"$workspace/memory/claude/settings.json"
+[[ $(memory_launch "$workspace/memory/plain") == "~/shared-memory" ]] || { echo "FAIL: loco uses claude code's own memory folder: $(memory_launch "$workspace/memory/plain")" >&2; exit 1; }
+echo "ok: loco uses claude code's own memory folder"
 echo "ok: claude code applies loco's own user settings over loco's defaults"
 
 export PI_CODING_AGENT_DIR="$workspace/pi"
