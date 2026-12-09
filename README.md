@@ -53,7 +53,7 @@ The settings also adapt Claude Code to LM Studio:
 - Every tool is sent with each request. LM Studio rejects the tools Claude Code would otherwise load on demand.
 - Web search is off, because it runs on Anthropic's servers.
 - Tools a local session rarely needs are off, because every tool takes up context: Monitor, SendMessage, Workflow, ScheduleWakeup, CronCreate, EnterWorktree, ExitWorktree, ReportFindings, ListAgents and NotebookEdit.
-- Replies are capped at 8192 tokens and file reads at 10000, so more of the context is left for the conversation before Claude Code compacts it.
+- Replies are capped at 16384 tokens and file reads at 10000, so more of the context is left for the conversation before Claude Code compacts it.
 
 ### Your Claude Code settings
 
