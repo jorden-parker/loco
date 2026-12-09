@@ -1,4 +1,4 @@
-#compdef qwen-local claude-qwen pi-qwen load-model
+#compdef qwen-local
 (( $+functions[_local_qwen_candidates] )) || source ${functions_source[_local_qwen]:h}/local-qwen.zsh
 local -a reply
 _local_qwen_candidates $service "${(@)words[2,CURRENT]}"

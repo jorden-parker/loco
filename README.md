@@ -13,59 +13,65 @@ Claude Code and Pi configurations for `qwen/qwen4-35b-a3b` served by LM Studio.
 ```sh
 git clone https://github.com/jorden-parker/local-qwen.git && cd local-qwen
 lms get qwen/qwen4-35b-a3b
-bin/load-model
+libexec/load-model
 ```
 
-To run the commands from any directory, with tab completion for their arguments (zsh):
+To run `qwen-local` from any directory, with tab completion for its arguments (zsh):
 
 ```sh
-bin/install-path
+bin/qwen-local install
+```
+
+Only `qwen-local` goes on your PATH; the helper scripts stay in `libexec/`. To get the latest version later:
+
+```sh
+qwen-local update
 ```
 
 ## Claude Code
 
 ```sh
-bin/claude-qwen
+libexec/claude-qwen
 ```
 
 The settings apply to that session only, so plain `claude` is unchanged. Every model alias and subagent points at the local model.
 
-Thinking levels are `off`, `low`, `high` and `xhigh`, for example `bin/claude-qwen --thinking off`. They set Claude Code's effort level, and `off` turns Claude Code's thinking off too. Without `--thinking`, Claude Code's own settings apply.
+Thinking levels are `off`, `low`, `high` and `xhigh`, for example `libexec/claude-qwen --thinking off`. They set Claude Code's effort level, and `off` turns Claude Code's thinking off too. Without `--thinking`, Claude Code's own settings apply.
 
 ## Pi
 
 ```sh
-bin/install-pi-config
-bin/pi-qwen
+libexec/install-pi-config
+libexec/pi-qwen
 ```
 
 If you already have `~/.pi/agent/models.json`, the installer leaves it alone; add the `lmstudio` provider from `pi/models.json` yourself.
 
-Thinking levels are `off`, `low`, `high` and `xhigh`, for example `bin/pi-qwen --thinking low`.
+Thinking levels are `off`, `low`, `high` and `xhigh`, for example `libexec/pi-qwen --thinking low`.
 
 ## Using another model
 
 `qwen-local` starts on the model loaded in LM Studio. If several are loaded you choose one, and if none are you choose a downloaded model to load. Choosing needs [fzf](https://github.com/junegunn/fzf).
 
 ```sh
-bin/qwen-local       # Claude Code
-bin/qwen-local pi    # Pi
+qwen-local       # Claude Code
+qwen-local pi    # Pi
 ```
 
 A thinking level after the tool sets thinking for both the model and the tool:
 
 ```sh
-bin/qwen-local claude off
-bin/qwen-local pi high
-bin/qwen-local low   # Claude Code
+qwen-local claude off
+qwen-local pi high
+qwen-local low   # Claude Code
 ```
 
 Or do it by hand. Pass the model id shown by `lms ls`:
 
 ```sh
-bin/load-model <model-id>
-bin/claude-qwen --model <model-id>
-bin/pi-qwen --model <model-id>
+libexec/load-model <model-id>
+libexec/claude-qwen --model <model-id>
+libexec/pi-qwen --model <model-id>
 ```
 
 The context length and Pi's thinking levels stay as configured for Qwen, so they may not suit every model.
@@ -74,7 +80,7 @@ The context length and Pi's thinking levels stay as configured for Qwen, so they
 
 The default is 131072. Change it in all three places:
 
-- `bin/load-model`
+- `libexec/load-model`
 - `claude-code/settings.json` (`CLAUDE_CODE_MAX_CONTEXT_TOKENS`)
 - `pi/models.json` (`contextWindow`)
 

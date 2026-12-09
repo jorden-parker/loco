@@ -25,46 +25,62 @@ jq -e --arg model "$model" '.apiKeyHelper == "" and .availableModels == [$model]
 echo "ok: claude code key helper and available models"
 
 mkdir "$workspace/zsh"
-ZDOTDIR="$workspace/zsh" "$repository/bin/install-path" >/dev/null
-ZDOTDIR="$workspace/zsh" "$repository/bin/install-path" >/dev/null
-found=$(ZDOTDIR="$workspace/zsh" PATH=/usr/bin:/bin zsh -ic 'command -v claude-qwen')
-[[ $found == "$repository/bin/claude-qwen" && $(wc -l <"$workspace/zsh/.zshrc") -eq 2 ]] || { echo "FAIL: path installer" >&2; exit 1; }
-echo "ok: path installer adds the commands once"
+ZDOTDIR="$workspace/zsh" "$repository/bin/qwen-local" install >/dev/null
+ZDOTDIR="$workspace/zsh" "$repository/bin/qwen-local" install >/dev/null
+found=$(ZDOTDIR="$workspace/zsh" PATH=/usr/bin:/bin zsh -ic 'command -v qwen-local; command -v claude-qwen pi-qwen load-model install-path install-pi-config || true')
+[[ $found == "$repository/bin/qwen-local" && $(wc -l <"$workspace/zsh/.zshrc") -eq 2 ]] || { echo "FAIL: qwen-local install: $found" >&2; exit 1; }
+echo "ok: qwen-local install puts only qwen-local on the path, once"
 
-registered=$(ZDOTDIR="$workspace/zsh" PATH=/usr/bin:/bin zsh -ic 'autoload -Uz compinit; compinit -u -d "$ZDOTDIR/.zcompdump"; print -r -- $_comps[qwen-local] $_comps[claude-qwen] $_comps[pi-qwen] $_comps[load-model]' 2>/dev/null)
-[[ $registered == "_local_qwen _local_qwen _local_qwen _local_qwen" ]] || { echo "FAIL: completions registered: $registered" >&2; exit 1; }
-echo "ok: path installer registers completions"
+registered=$(ZDOTDIR="$workspace/zsh" PATH=/usr/bin:/bin zsh -ic 'autoload -Uz compinit; compinit -u -d "$ZDOTDIR/.zcompdump"; print -r -- $_comps[qwen-local]' 2>/dev/null)
+[[ $registered == "_local_qwen" ]] || { echo "FAIL: completions registered: $registered" >&2; exit 1; }
+echo "ok: qwen-local install registers completions"
+
+upstream="$workspace/upstream"
+mkdir "$upstream"
+tar -C "$repository" --exclude .git -cf - . | tar -C "$upstream" -xf -
+git -C "$upstream" init -q -b main
+git -C "$upstream" -c user.name=test -c user.email=test@example.com add -A
+git -C "$upstream" -c user.name=test -c user.email=test@example.com commit -qm initial
+git clone -q "$upstream" "$workspace/clone"
+echo change >"$upstream/new-file"
+git -C "$upstream" -c user.name=test -c user.email=test@example.com add -A
+git -C "$upstream" -c user.name=test -c user.email=test@example.com commit -qm change
+mkdir "$workspace/zsh-update"
+ZDOTDIR="$workspace/zsh-update" "$workspace/clone/bin/qwen-local" update >/dev/null
+[[ $(git -C "$workspace/clone" rev-parse HEAD) == $(git -C "$upstream" rev-parse HEAD) ]] || { echo "FAIL: qwen-local update pulls" >&2; exit 1; }
+grep -qxF "export PATH=\"$workspace/clone/bin:\$PATH\"" "$workspace/zsh-update/.zshrc" || { echo "FAIL: qwen-local update installs" >&2; exit 1; }
+echo "ok: qwen-local update pulls and installs"
 
 cd "$workspace"
 
-reply=$(CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/claude-qwen" -p "hello" </dev/null)
+reply=$(CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/claude-qwen" -p "hello" </dev/null)
 grep -q stub-reply <<<"$reply"
 expect 'map(select(.path == "/v1/messages")) | length > 0 and all(.body.model == $model)' "claude code sends only the local model"
 expect 'any(.body.max_tokens == 32768)' "claude code caps output tokens"
 
 : >"$requests"
-reply=$(CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/claude-qwen" --thinking off -p "hello" </dev/null)
+reply=$(CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/claude-qwen" --thinking off -p "hello" </dev/null)
 grep -q stub-reply <<<"$reply"
 expect 'map(select(.path == "/v1/messages")) | length > 0 and all(.body.thinking == null and .body.output_config.effort == null)' "claude code thinking off sends no thinking or effort"
 
 for level in low high xhigh; do
   : >"$requests"
-  reply=$(CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/claude-qwen" --thinking="$level" -p "hello" </dev/null)
+  reply=$(CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/claude-qwen" --thinking="$level" -p "hello" </dev/null)
   grep -q stub-reply <<<"$reply"
   expect "map(select(.path == \"/v1/messages\")) | length > 0 and all(.body.thinking.type == \"adaptive\" and .body.output_config.effort == \"$level\")" "claude code thinking $level"
 done
 
-! CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/claude-qwen" --thinking medium -p "hello" </dev/null >/dev/null 2>&1 || { echo "FAIL: claude code rejects an unknown thinking level" >&2; exit 1; }
+! CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/claude-qwen" --thinking medium -p "hello" </dev/null >/dev/null 2>&1 || { echo "FAIL: claude code rejects an unknown thinking level" >&2; exit 1; }
 echo "ok: claude code rejects an unknown thinking level"
 
 export PI_CODING_AGENT_DIR="$workspace/pi"
-"$repository/bin/install-pi-config"
-! "$repository/bin/install-pi-config" 2>/dev/null
+"$repository/libexec/install-pi-config"
+! "$repository/libexec/install-pi-config" 2>/dev/null
 echo "ok: installer refuses to overwrite"
 
 for level in off:none low:low high:high xhigh:xhigh; do
   : >"$requests"
-  reply=$("$repository/bin/pi-qwen" --thinking "${level%:*}" -p "hello" </dev/null)
+  reply=$("$repository/libexec/pi-qwen" --thinking "${level%:*}" -p "hello" </dev/null)
   grep -q stub-reply <<<"$reply"
   expect "length > 0 and all(.path == \"/v1/chat/completions\" and .body.model == \$model and .body.reasoning_effort == \"${level#*:}\")" "pi thinking ${level%:*}"
   expect 'all(.body.messages[0].role == "system")' "pi uses the system role"
@@ -73,19 +89,19 @@ done
 other_model="google/gemma-other"
 
 : >"$requests"
-reply=$(CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/claude-qwen" --model "$other_model" -p "hello" </dev/null)
+reply=$(CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/claude-qwen" --model "$other_model" -p "hello" </dev/null)
 grep -q stub-reply <<<"$reply"
 model=$other_model expect 'map(select(.path == "/v1/messages")) | length > 0 and all(.body.model == $model)' "claude code sends the chosen model"
 
 : >"$requests"
-reply=$("$repository/bin/pi-qwen" --model "$other_model" -p "hello" </dev/null)
+reply=$("$repository/libexec/pi-qwen" --model "$other_model" -p "hello" </dev/null)
 grep -q stub-reply <<<"$reply"
 model=$other_model expect 'length > 0 and all(.body.model == $model)' "pi sends the chosen model"
 
 mkdir "$workspace/stubs"
 printf '#!/bin/sh\necho "$@" >>"%s"\n' "$workspace/lms.log" >"$workspace/stubs/lms"
 chmod +x "$workspace/stubs/lms"
-PATH="$workspace/stubs:$PATH" "$repository/bin/load-model" "$other_model"
+PATH="$workspace/stubs:$PATH" "$repository/libexec/load-model" "$other_model"
 grep -qx "load $other_model --context-length 131072 --identifier $other_model" "$workspace/lms.log" || { echo "FAIL: load-model loads the chosen model" >&2; exit 1; }
 echo "ok: load-model loads the chosen model"
 
@@ -140,14 +156,8 @@ check_completion() {
   [[ $actual == "$expected" ]] || { echo "FAIL: completing '$*' gave '$actual', expected '$expected'" >&2; exit 1; }
   echo "ok: completes '$*'"
 }
-check_completion "claude pi off low high xhigh" qwen-local ""
+check_completion "claude pi off low high xhigh install update" qwen-local ""
 check_completion "off low high xhigh" qwen-local claude ""
 check_completion "off low high xhigh" qwen-local pi ""
 check_completion "" qwen-local pi off ""
-check_completion "--model --thinking" claude-qwen -
-check_completion "off low high xhigh" claude-qwen --thinking ""
-check_completion "off low high xhigh" pi-qwen --thinking ""
-check_completion "first/model $other_model" claude-qwen --model ""
-check_completion "first/model $other_model" pi-qwen --model ""
-check_completion "first/model $other_model" load-model ""
-check_completion "" load-model first/model ""
+check_completion "" qwen-local update ""

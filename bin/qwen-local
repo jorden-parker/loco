@@ -1,6 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
-bin_directory=$(cd "$(dirname "$0")" && pwd)
+repository=$(cd "$(dirname "$0")/.." && pwd)
+libexec_directory="$repository/libexec"
+
+update() {
+  git -C "$repository" pull --ff-only
+  exec "$libexec_directory/install-path"
+}
+
+case ${1:-} in
+  install) exec "$libexec_directory/install-path" ;;
+  update) update ;;
+esac
+
 tool=claude
 thinking_arguments=()
 case ${1:-} in
@@ -17,7 +29,7 @@ choose() {
 loaded_models=$(lms ps --json | jq -r '.[] | select(.type != "embedding") | .identifier')
 if [[ -z $loaded_models ]]; then
   model=$(lms ls --llm --json | jq -r '.[].modelKey' | choose)
-  "$bin_directory/load-model" "$model"
+  "$libexec_directory/load-model" "$model"
 else
   if [[ $loaded_models == *$'\n'* ]]; then
     model=$(choose <<<"$loaded_models")
@@ -26,4 +38,4 @@ else
   fi
   lms server start
 fi
-exec "$bin_directory/$tool-qwen" --model "$model" ${thinking_arguments[@]+"${thinking_arguments[@]}"} "$@"
+exec "$libexec_directory/$tool-qwen" --model "$model" ${thinking_arguments[@]+"${thinking_arguments[@]}"} "$@"
