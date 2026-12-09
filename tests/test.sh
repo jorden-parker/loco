@@ -108,6 +108,7 @@ mkdir "$workspace/claude-stub"
 cat >"$workspace/claude-stub/claude" <<STUB
 #!/bin/sh
 env | grep -E '^(CLAUDE_CODE_EFFORT_LEVEL|MAX_THINKING_TOKENS)=' | sort >"$workspace/claude-launch.log"
+env >"$workspace/claude-env.log"
 for argument in "\$@"; do [ "\$previous_argument" = --settings ] && printf '%s' "\$argument" >"$workspace/claude-settings.json"; previous_argument=\$argument; done
 while [ \$# -gt 0 ]; do [ "\$1" = --effort ] && echo "--effort \$2" >>"$workspace/claude-launch.log"; shift; done
 STUB
@@ -120,6 +121,14 @@ claude_launch() {
 echo "ok: claude code gets the effort in its environment and flags"
 [[ $(claude_launch off) == "CLAUDE_CODE_EFFORT_LEVEL=auto MAX_THINKING_TOKENS=0 " ]] || { echo "FAIL: claude code gets thinking off in its environment: $(claude_launch off)" >&2; exit 1; }
 echo "ok: claude code gets thinking off in its environment"
+
+inherited_variables=(CLAUDE_AUTOCOMPACT_PCT_OVERRIDE CLAUDE_CODE_AUTO_COMPACT_WINDOW ANTHROPIC_BASE_URL ENABLE_TOOL_SEARCH _CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL CLAUDE_CODE_ENABLE_TELEMETRY CLAUDE_CODE_ENHANCED_TELEMETRY_BETA CLAUDE_CODE_PROPAGATE_TRACEPARENT OTEL_METRICS_EXPORTER OTEL_LOGS_EXPORTER OTEL_TRACES_EXPORTER OTEL_EXPORTER_OTLP_PROTOCOL OTEL_EXPORTER_OTLP_ENDPOINT OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE OTEL_METRICS_INCLUDE_VERSION OTEL_METRICS_INCLUDE_REPOSITORY OTEL_LOG_USER_PROMPTS OTEL_LOG_ASSISTANT_RESPONSES OTEL_LOG_TOOL_DETAILS OTEL_LOG_TOOL_CONTENT OTEL_LOG_RAW_API_BODIES UV_INDEX_CODEARTIFACT_USERNAME UV_INDEX_CODEARTIFACT_PASSWORD NODE_AUTH_TOKEN ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_AWS_API_KEY ANTHROPIC_AWS_BASE_URL ANTHROPIC_AWS_WORKSPACE_ID ANTHROPIC_BEDROCK_BASE_URL ANTHROPIC_BEDROCK_MANTLE_BASE_URL ANTHROPIC_BEDROCK_REGION_PREFIX ANTHROPIC_BEDROCK_SERVICE_TIER)
+inherited_assignments=()
+for name in "${inherited_variables[@]}"; do inherited_assignments+=("$name=inherited"); done
+env "${inherited_assignments[@]}" PATH="$workspace/claude-stub:$PATH" "$repository/libexec/run-claude"
+leaked=$(grep -E "^($(IFS='|'; echo "${inherited_variables[*]}"))=inherited" "$workspace/claude-env.log" | cut -d= -f1 || true)
+[[ -z $leaked ]] || { echo "FAIL: claude code starts without inherited variables:" $leaked >&2; exit 1; }
+echo "ok: claude code starts without inherited variables"
 
 mkdir "$workspace/lms-loaded"
 cat >"$workspace/lms-loaded/lms" <<STUB
