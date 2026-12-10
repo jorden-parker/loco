@@ -2,7 +2,7 @@ import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { defineRegistry, JSONUIProvider, Renderer } from "@json-render/react";
 import { shadcnComponents } from "@json-render/shadcn";
-import { catalog } from "../catalog.mjs";
+import { catalog, themeNames } from "../catalog.mjs";
 import "./style.css";
 
 const responsiveColumns = {
@@ -17,10 +17,110 @@ const gridGaps = { sm: "gap-2", md: "gap-3", lg: "gap-4", xl: "gap-6" };
 
 function ResponsiveGrid({ props, children }) {
   const columns = Math.max(1, Math.min(6, props.columns ?? 1));
-  return <div className={`grid ${responsiveColumns[columns]} ${gridGaps[props.gap] ?? gridGaps.md}`}>{children}</div>;
+  return <div className={`grid w-full ${responsiveColumns[columns]} ${gridGaps[props.gap] ?? gridGaps.md}`}>{children}</div>;
 }
 
-const { registry } = defineRegistry(catalog, { components: { ...shadcnComponents, Grid: ResponsiveGrid } });
+const ShadcnStack = shadcnComponents.Stack;
+const cardsAndFieldsShareARow = "[&>[data-slot=card]]:min-w-56 [&>[data-slot=card]]:flex-1 [&>.space-y-2]:min-w-48 [&>.space-y-2]:flex-1";
+const buttonsKeepTheirWidth = "[&>button]:self-start";
+
+function FullWidthStack({ props, ...rest }) {
+  const isRow = props.direction === "horizontal";
+  const align = isRow ? props.align : props.align === "start" ? "stretch" : (props.align ?? "stretch");
+  return <ShadcnStack {...rest} props={{ ...props, align, className: isRow ? cardsAndFieldsShareARow : buttonsKeepTheirWidth }} />;
+}
+
+function AppShell({ props, children }) {
+  const active = props.active ?? props.nav[0];
+  return (
+    <div className="flex min-h-screen flex-col md:flex-row">
+      <aside className="shrink-0 border-b bg-sidebar p-3 md:w-56 md:border-r md:border-b-0">
+        <p className="px-2 py-2 text-sm font-semibold tracking-tight">{props.appName}</p>
+        <nav className="flex gap-1 overflow-x-auto md:flex-col">
+          {props.nav.map((item) => (
+            <span
+              key={item}
+              className={`rounded-md px-2 py-1.5 text-sm whitespace-nowrap ${item === active ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground" : "text-muted-foreground"}`}
+            >
+              {item}
+            </span>
+          ))}
+        </nav>
+      </aside>
+      <div className="flex min-w-0 flex-1 flex-col gap-6 p-6">{children}</div>
+    </div>
+  );
+}
+
+const actionButton = "inline-flex h-9 items-center rounded-md px-4 text-sm font-medium whitespace-nowrap shadow-xs";
+
+function PageHeader({ props }) {
+  return (
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="min-w-0">
+        <h1 className="text-2xl font-semibold tracking-tight">{props.title}</h1>
+        {props.description && <p className="mt-1 text-sm text-muted-foreground">{props.description}</p>}
+      </div>
+      <div className="flex gap-2">
+        {props.secondaryAction && <button type="button" className={`${actionButton} border bg-background`}>{props.secondaryAction}</button>}
+        {props.action && <button type="button" className={`${actionButton} bg-primary text-primary-foreground`}>{props.action}</button>}
+      </div>
+    </div>
+  );
+}
+
+const trendColours = { up: "text-emerald-600 dark:text-emerald-400", down: "text-red-600 dark:text-red-400" };
+
+function Stat({ props }) {
+  return (
+    <div className="rounded-xl border bg-card p-5 shadow-sm">
+      <p className="text-sm text-muted-foreground">{props.label}</p>
+      <p className="mt-1 text-2xl font-semibold tracking-tight tabular-nums">{props.value}</p>
+      {props.change && <p className={`mt-1 text-xs ${trendColours[props.trend] ?? "text-muted-foreground"}`}>{props.change}</p>}
+    </div>
+  );
+}
+
+const statusBadges = [
+  [/^(paid|active|done|completed?|success|successful|approved|shipped|delivered|online|healthy|passed|published|resolved|won|confirmed|accepted|live)$/i, "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-300"],
+  [/^(overdue|failed|error|cancell?ed|rejected|blocked|offline|expired|lost|declined|critical|unpaid|late|suspended)$/i, "border-red-200 bg-red-50 text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-300"],
+  [/^(pending|in progress|processing|in review|review|scheduled|due soon|warning|trial|paused|on hold|waiting)$/i, "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-300"],
+  [/^(draft|sent|open|new|inactive|archived|invited|closed|none)$/i, "border-border bg-muted text-muted-foreground"],
+];
+
+function TableCell({ text }) {
+  const badge = statusBadges.find(([words]) => words.test(text.trim()));
+  return <td className="px-3 py-2.5 whitespace-nowrap">{badge ? <span className={`rounded-full border px-2 py-0.5 text-xs font-medium ${badge[1]}`}>{text}</span> : text}</td>;
+}
+
+function TableWithStatusBadges({ props }) {
+  return (
+    <div className="w-full overflow-x-auto rounded-md border">
+      <table className="w-full text-left text-sm">
+        {props.caption && <caption className="caption-bottom py-2 text-xs text-muted-foreground">{props.caption}</caption>}
+        <thead>
+          <tr className="border-b bg-muted/50">
+            {(props.columns ?? []).map((column) => (
+              <th key={column} className="h-10 px-3 font-medium whitespace-nowrap text-muted-foreground">{column}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {(props.rows ?? []).map((row, rowIndex) => (
+            <tr key={rowIndex} className="border-b last:border-0">
+              {row.map((cell, cellIndex) => <TableCell key={cellIndex} text={String(cell)} />)}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+const { registry } = defineRegistry(catalog, {
+  components: { ...shadcnComponents, Grid: ResponsiveGrid, Stack: FullWidthStack, Table: TableWithStatusBadges, AppShell, PageHeader, Stat },
+});
+const asDesigned = "As designed";
 const refreshMilliseconds = 1000;
 const widths = { Desktop: "100%", Tablet: "768px", Mobile: "390px" };
 const themes = ["Light", "Dark"];
@@ -80,9 +180,15 @@ function MockupFrame() {
   const path = useHashName();
   const selected = mockups.find((mockup) => pathOf(mockup) === path);
   const spec = useSpec(path, selected?.updated);
-  useTheme(new URLSearchParams(location.search).get("theme"));
+  const choices = new URLSearchParams(location.search);
+  useTheme(choices.get("theme"));
+  const colourTheme = themeNames.includes(choices.get("colour")) ? choices.get("colour") : spec?.theme;
+  useEffect(() => {
+    document.documentElement.dataset.theme = colourTheme ?? "neutral";
+  }, [colourTheme]);
+  const fillsThePage = spec?.elements?.[spec.root]?.type === "AppShell";
   return (
-    <main className="min-h-screen p-6">
+    <main className={fillsThePage ? "min-h-screen" : "min-h-screen p-6"}>
       {spec && (
         <JSONUIProvider key={`${path}-${selected?.updated}`} registry={registry} initialState={spec.state ?? {}}>
           <Renderer spec={spec} registry={registry} />
@@ -115,6 +221,7 @@ function Studio() {
   const hashName = useHashName();
   const [width, setWidth] = useStoredChoice("mockup-width", Object.keys(widths));
   const [theme, setTheme] = useStoredChoice("mockup-theme", themes);
+  const [colourTheme, setColourTheme] = useStoredChoice("mockup-colour-theme", [asDesigned, ...themeNames]);
   useTheme(theme);
   const newest = mockups[0];
   const newestPath = newest && pathOf(newest);
@@ -149,13 +256,23 @@ function Studio() {
         <header className="flex items-center gap-3 border-b px-4 py-2">
           <span className="mr-auto truncate text-sm font-medium">{selectedName}</span>
           <ChoiceGroup label="Width" choices={Object.keys(widths)} value={width} onChange={setWidth} />
-          <ChoiceGroup label="Theme" choices={themes} value={theme} onChange={setTheme} />
+          <ChoiceGroup label="Mode" choices={themes} value={theme} onChange={setTheme} />
+          <select
+            aria-label="Colour theme"
+            value={colourTheme}
+            onChange={(event) => setColourTheme(event.target.value)}
+            className="rounded-md border bg-background px-2 py-1.5 text-xs capitalize"
+          >
+            {[asDesigned, ...themeNames].map((name) => (
+              <option key={name}>{name}</option>
+            ))}
+          </select>
         </header>
         <div className="flex flex-1 justify-center overflow-auto bg-muted/30">
           {selectedName && (
             <iframe
               title={selectedName}
-              src={`/?frame=1&theme=${theme}#${selectedName}`}
+              src={`/?frame=1&theme=${theme}&colour=${colourTheme}#${selectedName}`}
               style={{ width: widths[width] }}
               className="h-full max-w-full border-x bg-background"
             />

@@ -8,6 +8,7 @@ Runs Claude Code or Pi on a model served by LM Studio. It comes configured for `
 - LM Studio 0.4.30 or later, with the `lms` command
 - Claude Code, Pi, or both
 - Node.js 18 or later, for the mockup tool
+- Optional: Chrome, Chromium, Brave or Edge, so the mockup tool can check layouts and take screenshots
 
 ## Setup
 
@@ -110,11 +111,12 @@ Pi gives up on a server that stays silent for 5 minutes, and LM Studio sends not
 
 ## Mockups
 
-Both harnesses get a `show_mockup` tool, so the model can show you a UI mockup without writing code. It describes the screen as a short JSON spec of shadcn/ui components (Card, Table, Input, Tabs and 32 more), and the tool:
+Both harnesses get a `show_mockup` tool, so the model can show you a UI mockup without writing code. It describes the screen as a short JSON tree of components: shadcn/ui ones (Card, Table, Input, Tabs and 28 more) rendered by [json-render](https://github.com/vercel-labs/json-render), plus three page pieces of loco's own (AppShell, PageHeader, Stat). The tool:
 
-1. checks the spec against [json-render](https://github.com/vercel-labs/json-render)'s component catalog. Any problems go back to the model to fix, and nothing is saved.
-2. saves it to `~/.loco/mockups/<project>/<name>.json`, so mockups stay out of your repositories. Each project gets its own folder; the model passes a project name, or the tool uses the name of the folder you started the session in. The file holds only what the model sent, one element per line, so it is short for the model to read back.
-3. serves a viewer at `http://127.0.0.1:4747` (or a free port if 4747 is taken) and returns the link, with a list of the mockups already in that project. The page lists every mockup, grouped by project, and switches to a new one as soon as the model shows it. Its toolbar shows the mockup at desktop, tablet (768 px) or phone (390 px) width, in light or dark mode. Grids collapse to one column at phone width.
+1. reads the spec forgivingly (see [Forgiving input](#forgiving-input)) and checks every element against the component catalog. It rejects a spec only when nothing in it can be shown.
+2. saves it to `~/.loco/mockups/<project>/<name>.json`, so mockups stay out of your repositories. Each project gets its own folder; the model passes a project name, or the tool uses the name of the folder you started the session in. The file holds the tree with only the props the model set, one element per line, so it is short for the model to read back.
+3. serves a viewer at `http://127.0.0.1:4747` (or a free port if 4747 is taken) and returns the link, with a list of the mockups already in that project. The page lists every mockup, grouped by project, and switches to a new one as soon as the model shows it. Its toolbar shows the mockup at desktop, tablet (768 px) or phone (390 px) width, in light or dark mode, and in any colour theme. Grids collapse to one column at phone width.
+4. checks the result in a headless browser, if you have one (see [Checking its own work](#checking-its-own-work)).
 
 Ask in plain words, or use the commands, which tell the model what to do step by step. Claude Code puts the plugin's name in front of plugin commands, so they are `/loco:mockup` and `/loco:brief` there; typing `/mockup` or `/brief` in the `/` menu finds them. In Pi they are `/mockup` and `/brief`.
 
@@ -127,15 +129,43 @@ Ask in plain words, or use the commands, which tell the model what to do step by
 | Write a clean-room brief of an existing app, to redesign it from scratch | `/loco:brief ~/src/my-app` |
 | Change a brief | `/loco:brief add to invoicing-app's brief: invoices over $10k need approval` |
 
-From a spec, the model shows each page as `page-<name>` and each key component as `component-<name>` with its main states side by side.
-
-A local model writes slowly, and the longer a JSON tool call is, the more likely it gets the JSON wrong, in which case the call never reaches the tool. So the tool asks for small calls:
-
-- A screen of more than about 20 elements is built in steps. The model shows the outline first, then adds each section with `update: true`, and the viewer shows each step as it lands.
-- With `update: true`, the model sends only the elements to add or replace, and `null` for each one to remove. The tool merges them into the saved mockup, checks the result and saves it. To change a mockup it didn't make in this session, the model reads `~/.loco/mockups/<project>/<name>.json` first for the element keys.
-- When a spec has problems, the tool keeps it in memory, so the model sends only the corrected elements with `update: true` instead of the whole spec again.
+From a spec, the model shows each page as `page-<name>` and each key component as `component-<name>` with its main states side by side. To change a mockup it didn't make in this session, it reads `~/.loco/mockups/<project>/<name>.json` first and resends the whole updated spec, so nothing you already have is lost.
 
 The tool runs its own viewer, and its description and `/loco:mockup` tell the model to pass on the link exactly as returned, start no dev server and never rewrite the link to match the project's own dev URLs.
+
+### Forgiving input
+
+A local model writes slowly, so a rejected spec costs minutes. The tool asks for the spec as a JSON string, because a slip inside an object argument makes the harness drop the whole call before the tool sees it. It then repairs what it can and shows the result, with a short note for each repair so the model can tell you or fix it:
+
+- JSON slips: trailing commas, missing or extra closing brackets, an element closed before its `children`, and children listed under several `children` keys. If the JSON breaks beyond repair, everything before the break is still shown.
+- Shape: it takes a nested tree, the older flat `{root, elements}` form, or a mix. A child that isn't defined is left out, and a missing root is replaced by the elements nothing else contains.
+- Props: props written beside `props` are moved into it, numbers are turned into text where text is expected, an optional prop with a wrong value is left out, and form fields get a `name`.
+- Components: a type in the wrong case is corrected. An unknown type is shown as a plain column if it has children, as an input if it has a label and a placeholder, and as plain text if it has other words. Otherwise it is left out.
+
+It still rejects a spec that isn't JSON at all, or where a required prop is missing, such as a Heading with no text.
+
+### Design help
+
+Small models lay out screens badly from primitives, so the tool does part of the design for them:
+
+- `AppShell` is an app frame with a sidebar, `PageHeader` a title with action buttons, and `Stat` a key number with its change. The tool's example is a whole screen built from them.
+- Status words in a table cell, such as Paid, Pending or Overdue, become coloured badges.
+- A column fills the page width, and cards and form fields in a row share it. Before, a grid inside a column was squashed to the width of its text.
+- The description carries a few short design rules, such as one primary button per screen and each section in its own titled card.
+- Dialog, Drawer, Popover and Tooltip are left out of the description, because they show nothing until clicked. A spec that uses them is still accepted.
+
+### Themes
+
+`show_mockup` takes a `theme`: `neutral`, `blue`, `green`, `orange`, `rose` or `violet`. It sets the accent colour of buttons, the sidebar and focus rings, in light and dark mode. A mockup sent without one takes the theme of the newest mockup in its project, so a project stays consistent. The viewer's toolbar has a colour menu to try any mockup in another theme; "As designed" shows the saved one. These are loco's own colour values, in the style of shadcn's themes, not copies of them.
+
+### Checking its own work
+
+After saving a mockup, the tool opens it in a headless Chrome, Chromium, Brave or Edge, if one is installed, and adds two things to its answer:
+
+- Layout problems in words, measured at desktop (1280 px) and phone (390 px) width, such as `phone width: the part showing "Outstanding" is squeezed into 58px and its content spills out by 43px`.
+- The path of a screenshot, `~/.loco/mockups/<project>/<name>.png`, at desktop width. The model reads it with its own read tool, and `/loco:mockup` tells it to improve the mockup once if it looks wrong. This needs a model that takes images, and LM Studio 0.4.20 rejects an image in a tool result, so use the version listed under Requirements or newer.
+
+The browser runs with a throwaway profile that is deleted afterwards, with every host name except 127.0.0.1 made unresolvable, and it only ever opens the tool's own viewer. Without a browser the tool skips both and says nothing about them. A check takes about 3 seconds.
 
 ### Briefs
 
@@ -159,13 +189,13 @@ Older versions saved mockups in a `mockups/` folder inside each project. Those d
 
 Claude Code sessions get `--add-dir ~/.loco/mockups`, and Pi's path guard lets the `read` tool into that folder, so the model can read an earlier mockup without asking. Writing there with other tools still asks.
 
-Claude Code asks before the first call of each tool, like any MCP tool. The two tool descriptions add about 1,900 tokens to every request. They leave out the props and advice a static mockup can't use, such as validation checks and state binding.
+Claude Code asks before the first call of each tool, like any MCP tool. The two tool descriptions add about 2,100 tokens to every request. They leave out the props and advice a static mockup can't use, such as validation checks and state binding.
 
 The tool is built to stay on your machine:
 
-- It makes no network requests. The server and the viewer are built into tree-shaken bundles in `mockup/dist/`, so library code the tool never uses isn't shipped, such as json-render's optional evaluator that calls Vercel's AI Gateway. A test fails if the bundle holds any URL beyond a short list of inert ones (schema IDs, XML namespaces, links in error messages). The viewer listens on 127.0.0.1 only and refuses requests addressed to any other host name, so a web page can't read your mockups through DNS rebinding.
+- It makes no network requests, and the headless browser it starts for the layout check can't resolve any host but 127.0.0.1. The server and the viewer are built into tree-shaken bundles in `mockup/dist/`, so library code the tool never uses isn't shipped, such as json-render's optional evaluator that calls Vercel's AI Gateway. A test fails if the bundle holds any URL beyond a short list of inert ones (schema IDs, XML namespaces, links in error messages). The viewer listens on 127.0.0.1 only and refuses requests addressed to any other host name, so a web page can't read your mockups through DNS rebinding.
 - The viewer's Content Security Policy lets the page load only its own files, and only the viewer itself can frame it (for the width preview). An image or link URL in a spec can't fetch anything from the internet, and clicking a link to another site does nothing.
-- It writes only `.json` files and `brief.md` inside project folders in `~/.loco/mockups/`, with names reduced to `a-z`, `0-9` and `-`. If that folder or a project folder is a symlink it refuses to write, and the viewer neither lists nor serves anything through a symlink, and it replaces a symlinked file rather than writing through it to the file the link points to.
+- It writes only `.json` files, `.png` screenshots and `brief.md` inside project folders in `~/.loco/mockups/`, with names reduced to `a-z`, `0-9` and `-`. If that folder or a project folder is a symlink it refuses to write, and the viewer neither lists nor serves anything through a symlink, and it replaces a symlinked file rather than writing through it to the file the link points to.
 - Using it installs nothing. The built bundles in `mockup/dist/` are committed, so `loco install` and `loco update` download no npm packages and run no build, and the tool needs only Node.js. If `node` isn't on your PATH, `run-claude` starts the session without the tool and says so. A test fails if the committed bundles don't match a fresh build of their source, and the build is reproducible.
 - The packages are only needed to change the tool, and they are pinned in `mockup/pnpm-lock.yaml`. `mockup/pnpm-workspace.yaml` makes pnpm refuse versions published less than 7 days ago, since most malicious releases are caught within days; a package whose publishing became less trusted than in earlier versions (for example, losing its provenance); subdependencies fetched from git or tarball URLs; and packages that want to run build scripts. It also leaves out `fsevents`, which only file watching needs.
 - It keeps the package count small: 121 packages, all pinned. Direct dependencies are pinned to exact versions, and the MCP server speaks the protocol itself in about 80 lines of Node.js instead of using the MCP SDK, which would add 90 packages for HTTP and OAuth features the tool doesn't use. Every package has a verified npm registry signature. Three build tools ship native binaries; two have build provenance, and `lightningcss`, which Tailwind and Vite need, has never published any. It runs only when you rebuild the bundles while changing the tool, never on a machine that just uses it.

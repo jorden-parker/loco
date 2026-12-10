@@ -1,6 +1,6 @@
 import { basename, join } from "node:path";
 import { createInterface } from "node:readline";
-import { startStudio, toolDescription } from "./studio.mjs";
+import { startStudio, themeNames, toolDescription } from "./studio.mjs";
 import { briefInputSchema, briefToolDescription, saveBrief } from "./brief.mjs";
 
 const mockupsFolder = process.argv[2] ?? join(process.cwd(), "mockups");
@@ -12,9 +12,9 @@ const showMockupTool = {
     type: "object",
     properties: {
       name: { type: "string", description: "Short name for the screen, such as settings-page" },
-      spec: { type: "object", additionalProperties: true, description: "The json-render spec: {root, elements}" },
+      spec: { description: "The screen as a JSON string: the root element {type, props, children}" },
+      theme: { type: "string", enum: themeNames, description: "Accent colour. Leave out to keep the project's" },
       project: { type: "string", description: `The project folder in ${mockupsFolder}, such as invoicing-app. Leave out to use the current folder's name` },
-      update: { type: "boolean", description: "true to change a saved mockup: spec.elements then holds only the elements to add or replace" },
     },
     required: ["name", "spec"],
   },
@@ -39,11 +39,11 @@ async function callTool({ name, arguments: input } = {}) {
     return textResult(result.text, result.isError);
   }
   if (name !== showMockupTool.name) throw new ProtocolError(-32602, `Unknown tool: ${name}`);
-  if (typeof input?.name !== "string" || typeof input?.spec !== "object" || input.spec === null || Array.isArray(input.spec) || !["string", "undefined"].includes(typeof input.project)) {
-    return textResult("show_mockup needs a string name, an object spec and, if given, a string project.", true);
+  if (typeof input?.name !== "string" || input.spec === undefined || !["string", "undefined"].includes(typeof input.project)) {
+    return textResult("show_mockup needs a string name, a spec and, if given, a string project.", true);
   }
   studio ??= await startStudio({ directory: mockupsFolder, defaultProject: basename(process.cwd()) });
-  const result = await studio.show(input.name, input.spec, input.project, input.update === true || input.update === "true");
+  const result = await studio.show(input.name, input.spec, input.project, input.theme);
   return textResult(result.text, result.isError);
 }
 

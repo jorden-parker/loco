@@ -250,7 +250,7 @@ mkdir "$workspace/claude-mockup-project"
 : >"$requests"
 (cd "$workspace/claude-mockup-project" && CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" --dangerously-skip-permissions -p "call show_mockup with {\"name\": \"claude-screen\", \"spec\": {\"root\": \"go\", \"elements\": {\"go\": {\"type\": \"Button\", \"props\": {\"label\": \"Go\"}}}}} now" </dev/null >/dev/null)
 expect 'map(select(.body.tools | length > 0)) | length > 0 and all([.body.tools[].name] | index("mcp__mockup__show_mockup") != null)' "claude code offers the mockup tool"
-jq -e '.elements.go.props.label == "Go"' "$LOCO_HOME/mockups/claude-mockup-project/claude-screen.json" >/dev/null || { echo "FAIL: claude code shows a mockup" >&2; exit 1; }
+jq -e '.root.props.label == "Go"' "$LOCO_HOME/mockups/claude-mockup-project/claude-screen.json" >/dev/null || { echo "FAIL: claude code shows a mockup" >&2; exit 1; }
 echo "ok: claude code shows a mockup"
 : >"$requests"
 (cd "$workspace/claude-mockup-project" && CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" -p "/loco:mockup a pricing page with three plans" </dev/null >/dev/null)
@@ -413,7 +413,7 @@ echo "ok: pi asks before writing outside the project"
 pi_tool bash "{\"command\": \"cat $workspace/pi-outside/notes.txt\"}" | grep -q outside-secret && { echo "FAIL: pi asks before bash touches outside the project" >&2; exit 1; }
 grep -q inside-secret <<<"$(pi_tool bash '{"command": "cat notes.txt 2>/dev/null"}')" || { echo "FAIL: pi runs bash inside the project" >&2; exit 1; }
 echo "ok: pi asks before bash touches outside the project"
-grep -q 'Showing "pi-screen"' <<<"$(pi_tool show_mockup "{\"name\": \"pi-screen\", \"spec\": {\"root\": \"go\", \"elements\": {\"go\": {\"type\": \"Button\", \"props\": {\"label\": \"Go\"}}}}}")" && jq -e '.elements.go.props.label == "Go"' "$LOCO_HOME/mockups/pi-project/pi-screen.json" >/dev/null || { echo "FAIL: pi shows a mockup" >&2; exit 1; }
+grep -q 'Showing "pi-screen"' <<<"$(pi_tool show_mockup "{\"name\": \"pi-screen\", \"spec\": {\"root\": \"go\", \"elements\": {\"go\": {\"type\": \"Button\", \"props\": {\"label\": \"Go\"}}}}}")" && jq -e '.root.props.label == "Go"' "$LOCO_HOME/mockups/pi-project/pi-screen.json" >/dev/null || { echo "FAIL: pi shows a mockup" >&2; exit 1; }
 grep -q '"Go"' <<<"$(pi_tool read "{\"path\": \"$LOCO_HOME/mockups/pi-project/pi-screen.json\"}")" || { echo "FAIL: pi reads loco's mockups folder" >&2; exit 1; }
 echo "ok: pi reads loco's mockups folder"
 pi_tool write "{\"path\": \"$LOCO_HOME/mockups/pi-project/written.json\", \"content\": \"x\"}" >/dev/null

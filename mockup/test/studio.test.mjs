@@ -4,7 +4,7 @@ import { lstat, mkdir, mkdtemp, readFile, symlink, writeFile } from "node:fs/pro
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { componentNames, prepareSpec, startStudio, toolDescription } from "../dist/studio.mjs";
+import { browserPath, componentNames, prepareSpec, startStudio, themeNames, toolDescription } from "../dist/studio.mjs";
 
 const settingsPage = {
   root: "page",
@@ -21,35 +21,151 @@ test("a spec may leave out optional props and empty children", () => {
   assert.deepEqual(spec.elements.save.children, []);
 });
 
-test("an unknown component and a missing child are reported in plain words", () => {
-  const { problems } = prepareSpec({
+test("an unknown component is reported in plain words", () => {
+  const { problems, notes } = prepareSpec({
     root: "page",
-    elements: { page: { type: "Kard", props: {}, children: ["gone"] } },
+    elements: { page: { type: "Kard", props: {}, children: [] } },
   });
-  assert.match(problems.join("\n"), /elements\.page\.type: .*Card/);
-  assert.match(problems.join("\n"), /"gone" which does not exist/);
+  assert.notDeepEqual(problems, []);
+  assert.match(notes.join("\n"), /"Kard" isn't a component, so it was left out/);
 });
 
 test("a spec that is not an object is reported", () => {
-  assert.match(prepareSpec("nope").problems.join("\n"), /root/);
+  assert.match(prepareSpec(42).problems.join("\n"), /root/);
 });
 
 test("the tool description names every component and stays short", () => {
   const description = toolDescription();
   for (const name of componentNames) assert.match(description, new RegExp(`\\b${name}\\b`));
-  assert.ok(description.length < 6500, `description is ${description.length} characters`);
+  assert.ok(description.length < 6800, `description is ${description.length} characters`);
 });
 
 test("the tool description leaves out what a static mockup can't use", () => {
   assert.doesNotMatch(toolDescription(), /\$bindState|validateOn|checks|on\.press|setState/);
 });
 
-test("the tool description asks for small calls, strict JSON and the returned link", () => {
+test("the tool description asks for strict JSON and the returned link, and gives design rules and themes", () => {
   const description = toolDescription();
-  assert.match(description, /update: true/);
-  assert.match(description, /about 20 elements/);
+  assert.doesNotMatch(description, /update: true/);
   assert.match(description, /no trailing commas/);
   assert.match(description, /link exactly as returned/);
+  assert.match(description, /Design rules/);
+  for (const theme of themeNames) assert.match(description, new RegExp(`\\b${theme}\\b`));
+});
+
+const loginForm = { type: "Card", props: { title: "Sign in" }, children: [{ type: "Input", props: { label: "Email" } }, { type: "Button", props: { label: "Continue" } }] };
+
+test("a spec sent as a string is read as JSON", () => {
+  const { spec, problems } = prepareSpec(JSON.stringify(settingsPage));
+  assert.deepEqual(problems, []);
+  assert.equal(spec.elements.save.props.label, "Save");
+});
+
+test("a spec with a trailing comma, a missing bracket or an early closing brace is repaired", () => {
+  const missingBracket = '{"root":"page","elements":{"page":{"type":"Card","props":{"title":"Settings"},"children":["save",},"save":{"type":"Button","props":{"label":"Save"}}}';
+  const earlyClose = '{"root":"page","elements":{"page":{"type":"Card","props":{"title":"Settings"},"children":["save"]}}},"save":{"type":"Button","props":{"label":"Save"}}}';
+  for (const text of [missingBracket, earlyClose]) {
+    const { spec, problems } = prepareSpec(text);
+    assert.deepEqual(problems, [], text);
+    assert.deepEqual(spec.elements.page.children, ["save"]);
+    assert.equal(spec.elements.save.props.label, "Save");
+  }
+  assert.match(prepareSpec("not json at all").problems.join("\n"), /JSON/);
+});
+
+test("a stray closing brace between children and an element closed before its children are repaired", () => {
+  const strayBrace = '{"type":"Grid","props":{"columns":2},"children":[{"type":"Card","props":{"title":"Paid"},"children":[{"type":"Text","props":{"text":"24"}}]}},{"type":"Card","props":{"title":"Pending"}}]}';
+  const closedEarly = '{"type":"Grid","props":{"columns":2},"children":[{"type":"Card","props":{"title":"Paid"}},"children":[{"type":"Text","props":{"text":"24"}}]},{"type":"Card","props":{"title":"Pending"}}]}';
+  for (const text of [strayBrace, closedEarly]) {
+    const { spec, problems } = prepareSpec(text);
+    assert.deepEqual(problems, [], text);
+    const cards = spec.elements[spec.root].children.map((key) => spec.elements[key]);
+    assert.deepEqual(cards.map((card) => card.props.title), ["Paid", "Pending"]);
+    assert.equal(spec.elements[cards[0].children[0]].props.text, "24");
+  }
+});
+
+test("an element that lists its children in several children keys keeps all of them", () => {
+  const { spec, problems } = prepareSpec('{"type":"Card","props":{"title":"Invoices"},"children":[{"type":"Heading","props":{"text":"Invoices"}}],"children":[{"type":"Button","props":{"label":"New invoice"}}]}');
+  assert.deepEqual(problems, []);
+  assert.deepEqual(spec.elements[spec.root].children.map((key) => spec.elements[key].type), ["Heading", "Button"]);
+});
+
+test("when the JSON breaks beyond repair, what came before the break is still shown", () => {
+  const { spec, problems, notes } = prepareSpec('{"type":"Stack","props":{},"children":[{"type":"Heading","props":{"text":"Danger zone"}},{"type":"Card","props":{"title":"Delete"},":"maxWidth":"none"},{"type":"Text","props":{"text":"lost"}}]}');
+  assert.deepEqual(problems, []);
+  assert.deepEqual(spec.elements[spec.root].children.map((key) => spec.elements[key].type), ["Heading", "Card"]);
+  assert.match(notes.join("\n"), /everything after that was left out/);
+});
+
+test("an unknown component with something to show becomes a plain column or text, and junk elements are dropped", () => {
+  const { spec, problems, notes } = prepareSpec({
+    root: "form",
+    elements: { form: { type: "Form", props: {}, children: ["hint", "email"] }, hint: { type: "Label", props: { text: "Your name" } }, email: { type: "email", props: { label: "Email address" } }, update: true },
+  });
+  assert.deepEqual(problems, []);
+  assert.equal(spec.elements.form.type, "Stack");
+  assert.equal(spec.elements.email.type, "Input");
+  assert.equal(spec.elements.email.props.type, "email");
+  assert.equal(spec.elements.hint.type, "Text");
+  assert.equal(spec.elements.hint.props.text, "Your name");
+  assert.equal("update" in spec.elements, false);
+  assert.match(notes.join("\n"), /"Form" isn't a component, so it is shown as a plain column; use/);
+});
+
+test("a spec written as a nested tree is accepted, and form fields get a name", () => {
+  const { spec, problems } = prepareSpec(loginForm);
+  assert.deepEqual(problems, []);
+  const root = spec.elements[spec.root];
+  assert.equal(root.type, "Card");
+  assert.deepEqual(root.children.map((key) => spec.elements[key].type), ["Input", "Button"]);
+  assert.equal(typeof spec.elements[root.children[0]].props.name, "string");
+  const mixed = prepareSpec({ root: "page", elements: { page: { type: "Card", props: {}, children: [{ type: "Button", props: { label: "Go" } }] } } });
+  assert.deepEqual(mixed.problems, []);
+  assert.equal(mixed.spec.elements[mixed.spec.elements.page.children[0]].props.label, "Go");
+});
+
+test("slips that still leave something to show are repaired and noted, not rejected", () => {
+  const { spec, problems, notes } = prepareSpec({
+    root: "missing-root",
+    elements: {
+      header: { type: "heading", text: "Invoices", level: "h1" },
+      list: { type: "Stack", props: { gap: "huge" }, children: ["row", "gone"] },
+      row: { type: "Text", props: { text: "INV-1042" } },
+    },
+  });
+  assert.deepEqual(problems, []);
+  assert.equal(spec.elements.header.type, "Heading");
+  assert.equal(spec.elements.header.props.text, "Invoices");
+  assert.deepEqual(spec.elements.list.children, ["row"]);
+  assert.equal(spec.elements.list.props.gap, null);
+  assert.deepEqual(spec.elements[spec.root].children, ["header", "list"]);
+  assert.match(notes.join("\n"), /"gone"/);
+  assert.match(notes.join("\n"), /list\.gap/);
+  assert.match(notes.join("\n"), /missing-root/);
+});
+
+test("elements that share a child or are never shown are pointed out", () => {
+  const { problems, notes } = prepareSpec({
+    root: "page",
+    elements: {
+      page: { type: "Grid", props: { columns: 2 }, children: ["first", "second"] },
+      first: { type: "Card", props: { title: "Paid" }, children: ["value"] },
+      second: { type: "Card", props: { title: "Overdue" }, children: ["value"] },
+      value: { type: "Text", props: { text: "$1,200" } },
+      lost: { type: "Text", props: { text: "$300" } },
+    },
+  });
+  assert.deepEqual(problems, []);
+  assert.match(notes.join("\n"), /"value" is inside 2 elements/);
+  assert.match(notes.join("\n"), /lost/);
+});
+
+test("a missing required prop is still a problem, and a number where text belongs is not", () => {
+  assert.match(prepareSpec({ type: "Heading", props: {} }).problems.join("\n"), /heading-1\.props\.text/);
+  const { spec, problems } = prepareSpec({ type: "Table", props: { columns: ["Number", "Amount"], rows: [["INV-1042", 1200]] } });
+  assert.deepEqual(problems, []);
+  assert.deepEqual(spec.elements[spec.root].props.rows, [["INV-1042", "1200"]]);
 });
 
 async function withStudio(run) {
@@ -68,14 +184,15 @@ test("showing a mockup saves it in its project's folder and serves it to the vie
     assert.equal(result.isError, false);
     assert.match(result.text, new RegExp(`${studio.url}/#invoicing-app/settings-page`));
     const savedText = await readFile(join(directory, "mockups", "invoicing-app", "settings-page.json"), "utf8");
-    assert.deepEqual(JSON.parse(savedText), settingsPage);
-    assert.ok(savedText.split("\n").includes('"save":{"type":"Button","props":{"label":"Save"}}'), savedText);
+    assert.deepEqual(JSON.parse(savedText), { theme: "neutral", root: { type: "Card", props: { title: "Settings" }, children: [{ type: "Button", props: { label: "Save" } }] } });
+    assert.ok(savedText.split("\n").includes(' {"type":"Button","props":{"label":"Save"}}'), savedText);
     const list = await (await fetch(`${studio.url}/mockups`)).json();
     assert.deepEqual(list.map(({ project, name }) => `${project}/${name}`), ["invoicing-app/settings-page"]);
     const served = await (await fetch(`${studio.url}/mockups/invoicing-app/settings-page.json`)).json();
-    assert.equal(served.elements.page.props.title, "Settings");
-    assert.equal(served.elements.page.props.description, null);
-    assert.deepEqual(served.elements.save.children, []);
+    const servedPage = served.elements[served.root];
+    assert.equal(servedPage.props.title, "Settings");
+    assert.equal(servedPage.props.description, null);
+    assert.deepEqual(served.elements[servedPage.children[0]].children, []);
   }));
 
 const savedMockup = async (directory, project, name) => JSON.parse(await readFile(join(directory, "mockups", project, `${name}.json`), "utf8"));
@@ -83,51 +200,15 @@ const savedMockup = async (directory, project, name) => JSON.parse(await readFil
 test("a saved mockup leaves out empty props and empty children, so it is short to read back", () =>
   withStudio(async (studio, directory) => {
     await studio.show("padded", { root: "save", elements: { save: { type: "Button", props: { label: "Save", variant: null, disabled: null }, children: [] } } }, "shop");
-    assert.deepEqual(await savedMockup(directory, "shop", "padded"), { root: "save", elements: { save: { type: "Button", props: { label: "Save" } } } });
+    assert.deepEqual((await savedMockup(directory, "shop", "padded")).root, { type: "Button", props: { label: "Save" } });
   }));
 
-test("an update sends only the elements that change and keeps the rest", () =>
-  withStudio(async (studio, directory) => {
-    await studio.show("settings", settingsPage, "shop");
-    const result = await studio.show(
-      "settings",
-      { elements: { page: { type: "Card", props: { title: "Settings" }, children: ["cancel"] }, cancel: { type: "Button", props: { label: "Cancel" } }, save: null } },
-      "shop",
-      true,
-    );
-    assert.equal(result.isError, false, result.text);
-    assert.deepEqual(await savedMockup(directory, "shop", "settings"), {
-      root: "page",
-      elements: { page: { type: "Card", props: { title: "Settings" }, children: ["cancel"] }, cancel: { type: "Button", props: { label: "Cancel" } } },
-    });
-  }));
-
-test("an update that breaks the mockup is not saved", () =>
-  withStudio(async (studio, directory) => {
-    await studio.show("settings", settingsPage, "shop");
-    const result = await studio.show("settings", { elements: { save: null } }, "shop", true);
-    assert.equal(result.isError, true);
-    assert.match(result.text, /"save" which does not exist/);
-    assert.deepEqual(await savedMockup(directory, "shop", "settings"), settingsPage);
-  }));
-
-test("an update of a mockup that doesn't exist asks for the whole spec", () =>
+test("repairs are reported with the link, so the model can tell the user", () =>
   withStudio(async (studio) => {
-    const result = await studio.show("nowhere", { elements: { save: { type: "Button", props: { label: "Save" } } } }, "shop", true);
-    assert.equal(result.isError, true);
-    assert.match(result.text, /whole spec/);
-    const withoutElements = await studio.show("nowhere", "nope", "shop", true);
-    assert.equal(withoutElements.isError, true);
-  }));
-
-test("a rejected mockup is fixed by sending only the corrected elements", () =>
-  withStudio(async (studio, directory) => {
-    const rejected = await studio.show("settings", { ...settingsPage, elements: { ...settingsPage.elements, save: { type: "Buton", props: { label: "Save" } } } }, "shop");
-    assert.equal(rejected.isError, true);
-    assert.match(rejected.text, /update: true/);
-    const fixed = await studio.show("settings", { elements: { save: settingsPage.elements.save } }, "shop", true);
-    assert.equal(fixed.isError, false, fixed.text);
-    assert.deepEqual(await savedMockup(directory, "shop", "settings"), settingsPage);
+    const result = await studio.show("settings", { root: "page", elements: { page: { type: "Card", props: { title: "Settings" }, children: ["gone"] } } }, "shop");
+    assert.equal(result.isError, false, result.text);
+    assert.match(result.text, /Repaired/);
+    assert.match(result.text, /"gone"/);
   }));
 
 test("the viewer still shows a mockup saved by an older version, with every prop filled in", () =>
@@ -135,10 +216,42 @@ test("the viewer still shows a mockup saved by an older version, with every prop
     await mkdir(join(directory, "mockups", "shop"), { recursive: true });
     await writeFile(join(directory, "mockups", "shop", "old.json"), JSON.stringify(prepareSpec(settingsPage).spec, null, 2));
     const served = await (await fetch(`${studio.url}/mockups/shop/old.json`)).json();
-    assert.deepEqual(served, prepareSpec(settingsPage).spec);
-    const result = await studio.show("old", { elements: { save: { type: "Button", props: { label: "Apply" } } } }, "shop", true);
-    assert.equal(result.isError, false, result.text);
-    assert.deepEqual((await savedMockup(directory, "shop", "old")).elements.page, settingsPage.elements.page);
+    assert.deepEqual(served, { ...prepareSpec(settingsPage).spec, theme: "neutral" });
+  }));
+
+test("a mockup keeps its theme, and a mockup without one takes the project's", () =>
+  withStudio(async (studio, directory) => {
+    await studio.show("home", settingsPage, "shop", "blue");
+    assert.equal((await savedMockup(directory, "shop", "home")).theme, "blue");
+    await studio.show("about", settingsPage, "shop");
+    assert.equal((await savedMockup(directory, "shop", "about")).theme, "blue");
+    await studio.show("other", settingsPage, "blog", "no-such-theme");
+    assert.equal((await savedMockup(directory, "blog", "other")).theme, "neutral");
+    const served = await (await fetch(`${studio.url}/mockups/shop/home.json`)).json();
+    assert.equal(served.theme, "blue");
+  }));
+
+const hasBrowser = browserPath() !== null;
+
+test("showing a mockup saves a screenshot and reports layout problems in words", { skip: !hasBrowser && "no Chrome-family browser installed" }, () =>
+  withStudio(async (studio, directory) => {
+    const fine = await studio.show("fine", settingsPage, "shop");
+    assert.match(fine.text, /Layout check: no problems/);
+    const screenshotPath = join(directory, "mockups", "shop", "fine.png");
+    assert.ok(fine.text.includes(screenshotPath), fine.text);
+    assert.equal((await readFile(screenshotPath)).subarray(1, 4).toString(), "PNG");
+    const list = await (await fetch(`${studio.url}/mockups`)).json();
+    assert.deepEqual(list.map(({ name }) => name), ["fine"]);
+    const tooWide = await studio.show("wide", { type: "Heading", props: { text: "Supercalifragilisticexpialidocious".repeat(3) } }, "shop");
+    assert.equal(tooWide.isError, false);
+    assert.match(tooWide.text, /phone width: the part showing "Supercali.*spills out/);
+  }));
+
+test("a column of sections fills the width instead of squashing its cards", { skip: !hasBrowser && "no Chrome-family browser installed" }, () =>
+  withStudio(async (studio) => {
+    const stats = ["Outstanding", "Overdue", "Paid this month", "Drafts"].map((title) => ({ type: "Card", props: { title, description: "$12,480" } }));
+    const result = await studio.show("stats", { type: "Stack", props: {}, children: [{ type: "Grid", props: { columns: 4 }, children: stats }] }, "shop");
+    assert.match(result.text, /Layout check: no problems/);
   }));
 
 test("a mockup without a project goes in the session folder's project", () =>
@@ -166,7 +279,7 @@ test("an invalid mockup is not saved and the problems go back to the model", () 
   withStudio(async (studio) => {
     const result = await studio.show("broken", { root: "x", elements: { x: { type: "Nope", props: {} } } });
     assert.equal(result.isError, true);
-    assert.match(result.text, /elements\.x\.type/);
+    assert.match(result.text, /"Nope" isn't a component/);
     const list = await (await fetch(`${studio.url}/mockups`)).json();
     assert.deepEqual(list, []);
   }));

@@ -51,7 +51,8 @@ test("the mcp server speaks the protocol and offers show_mockup", async () => {
     assert.match(tools[0].description, /Card/);
     assert.deepEqual(tools[0].inputSchema.required, ["name", "spec"]);
     assert.equal(tools[0].inputSchema.properties.project.type, "string");
-    assert.equal(tools[0].inputSchema.properties.update.type, "boolean");
+    assert.equal(tools[0].inputSchema.properties.update, undefined);
+    assert.ok(tools[0].inputSchema.properties.theme.enum.includes("blue"));
 
     const shown = (await client.request("tools/call", {
       name: "show_mockup",
@@ -62,15 +63,16 @@ test("the mcp server speaks the protocol and offers show_mockup", async () => {
     await lstat(join(client.mockupsFolder, basename(client.project).toLowerCase(), "login.json"));
     assert.ok(tools[0].description.includes(client.mockupsFolder));
 
-    const updated = (await client.request("tools/call", {
+    const sentAsText = (await client.request("tools/call", {
       name: "show_mockup",
-      arguments: { name: "login", update: true, spec: { elements: { a: { type: "Button", props: { label: "Log in" } } } } },
+      arguments: { name: "login", theme: "green", spec: JSON.stringify({ type: "Button", props: { label: "Log in" } }) },
     })).result;
-    assert.equal(updated.isError, false, updated.content[0].text);
+    assert.equal(sentAsText.isError, false, sentAsText.content[0].text);
     const savedLogin = JSON.parse(await readFile(join(client.mockupsFolder, basename(client.project).toLowerCase(), "login.json"), "utf8"));
-    assert.deepEqual(savedLogin, { root: "a", elements: { a: { type: "Button", props: { label: "Log in" } } } });
+    assert.equal(savedLogin.theme, "green");
+    assert.equal(savedLogin.root.props.label, "Log in");
 
-    const broken = (await client.request("tools/call", { name: "show_mockup", arguments: { name: "x", spec: { root: "a", elements: {} } } })).result;
+    const broken = (await client.request("tools/call", { name: "show_mockup", arguments: { name: "x", spec: { root: "a", elements: { a: { type: "Nope" } } } } })).result;
     assert.equal(broken.isError, true);
 
     const missingArguments = (await client.request("tools/call", { name: "show_mockup", arguments: {} })).result;
