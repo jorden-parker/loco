@@ -236,6 +236,31 @@ test("a missing required prop is still a problem, and a number where text belong
   assert.deepEqual(spec.elements[spec.root].props.rows, [["INV-1042", "1200"]]);
 });
 
+test("a required text given under another name is used, with a note naming the right prop", () => {
+  const { spec, problems, notes } = prepareSpec(
+    card("Security", { type: "Badge", props: { label: "SSL encrypted", variant: "secondary" } }, { type: "Badge", props: { label: "Secure" } }, { type: "Heading", props: { title: "Sign in" } }, { type: "Button", props: { text: "Continue" } }),
+  );
+  assert.deepEqual(problems, []);
+  const shown = Object.values(spec.elements);
+  assert.deepEqual(shown.filter((element) => element.type === "Badge").map((element) => element.props.text), ["SSL encrypted", "Secure"]);
+  assert.equal(shown.find((element) => element.type === "Heading").props.text, "Sign in");
+  assert.equal(shown.find((element) => element.type === "Button").props.label, "Continue");
+  assert.equal(notes.filter((note) => /Badge has no "label", so it was used as its "text"/.test(note)).length, 1, notes.join("\n"));
+});
+
+test("an element that still lacks a required prop is left out, and the rest of the page is shown", () => {
+  const { spec, problems, notes } = prepareSpec(card("Profile", { type: "Heading", props: {} }, { type: "Input", props: { label: "Full name" } }));
+  assert.deepEqual(problems, []);
+  assert.deepEqual(Object.values(spec.elements).map((element) => element.type), ["Card", "Input"]);
+  assert.equal(spec.elements[spec.root].children.length, 1);
+  assert.match(notes.join("\n"), /Heading with no text was left out/);
+});
+
+test("an element with children that lacks a required prop is still a problem", () => {
+  const { problems } = prepareSpec({ type: "AppShell", props: { appName: "Ledger" }, children: [{ type: "Heading", props: { text: "Invoices" } }] });
+  assert.match(problems.join("\n"), /appshell-1\.props\.nav/);
+});
+
 async function withStudio(run) {
   const directory = await mkdtemp(join(tmpdir(), "mockups-"));
   const studio = await startStudio({ directory: join(directory, "mockups"), defaultProject: "My App", port: 0 });

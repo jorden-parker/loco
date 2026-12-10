@@ -148,10 +148,10 @@ A local model writes slowly, so a rejected spec costs minutes. The tool asks for
 
 - JSON slips: trailing commas, missing or extra closing brackets, an element closed before its `children`, and children listed under several `children` keys. If the JSON breaks beyond repair, everything before the break is still shown.
 - Shape: it takes a nested tree, the older flat `{root, elements}` form, or a mix. A child that isn't defined is left out, and a missing root is replaced by the elements nothing else contains.
-- Props: props written beside `props` are moved into it, numbers are turned into text where text is expected, an optional prop with a wrong value is left out, and form fields get a `name`.
+- Props: props written beside `props` are moved into it, numbers are turned into text where text is expected, an optional prop with a wrong value is left out, and form fields get a `name`. A required text given under another name is used, such as a Badge's `label` for its `text`. An element that still lacks a required prop is left out, and the rest of the page is shown.
 - Components: a type in the wrong case is corrected. An unknown type is shown as a plain column if it has children, as an input if it has a label and a placeholder, and as plain text if it has other words. Otherwise it is left out.
 
-It still rejects a spec that isn't JSON at all, or where a required prop is missing, such as a Heading with no text.
+It still rejects a spec that isn't JSON at all, or where the page itself or an element with children lacks a required prop, such as an AppShell with no nav.
 
 ### Design help
 

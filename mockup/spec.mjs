@@ -263,26 +263,48 @@ function withMissingPropsAsNull(spec) {
   return { ...spec, elements };
 }
 
+const otherNamesForText = ["text", "label", "title", "name", "content", "value"];
+
 function propProblems(spec, notes) {
   const problems = [];
+  const leftOut = new Map();
+  const noteOnce = (note) => {
+    if (!notes.includes(note)) notes.push(note);
+  };
   for (const [key, element] of Object.entries(spec.elements)) {
     const propsSchema = componentDefinitions[element?.type]?.props;
     if (!propsSchema) continue;
     for (const issue of propsSchema.safeParse(element.props).error?.issues ?? []) {
       const holder = issue.path.slice(0, -1).reduce((value, step) => value?.[step], element.props);
       const given = holder?.[issue.path.at(-1)];
-      if (issue.code === "invalid_type" && issue.expected === "string" && ["number", "boolean"].includes(typeof given)) holder[issue.path.at(-1)] = String(given);
+      const wantsText = issue.code === "invalid_type" && issue.expected === "string";
+      if (wantsText && ["number", "boolean"].includes(typeof given)) holder[issue.path.at(-1)] = String(given);
+      const otherName = wantsText && issue.path.length === 1 && given == null && otherNamesForText.find((name) => !(name in propsSchema.shape) && typeof element.props[name] === "string");
+      if (otherName) {
+        element.props[issue.path[0]] = element.props[otherName];
+        noteOnce(`${element.type} has no "${otherName}", so it was used as its "${issue.path[0]}"`);
+      }
     }
     for (const issue of propsSchema.safeParse(element.props).error?.issues ?? []) {
       const [propName] = issue.path;
       const isOptional = propsSchema.shape[propName]?.safeParse(null).success;
+      const isLeaf = element.children.length === 0 && key !== spec.root;
       if (isOptional && element.props[propName] !== null) {
         notes.push(`${key}.${propName}: ${issue.message}, so it was left out`);
         element.props[propName] = null;
+      } else if (!isOptional && isLeaf) {
+        leftOut.set(key, `the ${element.type} with no ${propName} was left out; give it ${propName}`);
       } else if (!isOptional) {
         problems.push(`elements.${key}.props.${issue.path.join(".")}: ${issue.message}`);
       }
     }
+  }
+  for (const [key, note] of leftOut) {
+    delete spec.elements[key];
+    noteOnce(note);
+  }
+  for (const element of Object.values(spec.elements)) {
+    if (Array.isArray(element?.children)) element.children = element.children.filter((child) => !leftOut.has(child));
   }
   return problems;
 }
