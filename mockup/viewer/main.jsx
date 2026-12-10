@@ -24,6 +24,7 @@ const { registry } = defineRegistry(catalog, { components: { ...shadcnComponents
 const refreshMilliseconds = 1000;
 const widths = { Desktop: "100%", Tablet: "768px", Mobile: "390px" };
 const themes = ["Light", "Dark"];
+const pathOf = (mockup) => `${mockup.project}/${mockup.name}`;
 
 function useMockupList() {
   const [mockups, setMockups] = useState([]);
@@ -53,14 +54,14 @@ function useHashName() {
   return hashName;
 }
 
-function useSpec(name, updated) {
+function useSpec(path, updated) {
   const [spec, setSpec] = useState(null);
   useEffect(() => {
-    if (!name) return;
-    fetch(`/mockups/${name}.json`)
+    if (!path) return;
+    fetch(`/mockups/${path}.json`)
       .then((response) => (response.ok ? response.json() : null))
       .then(setSpec, () => setSpec(null));
-  }, [name, updated]);
+  }, [path, updated]);
   return spec;
 }
 
@@ -76,14 +77,14 @@ function useTheme(theme) {
 
 function MockupFrame() {
   const mockups = useMockupList();
-  const name = useHashName();
-  const selected = mockups.find((mockup) => mockup.name === name);
-  const spec = useSpec(name, selected?.updated);
+  const path = useHashName();
+  const selected = mockups.find((mockup) => pathOf(mockup) === path);
+  const spec = useSpec(path, selected?.updated);
   useTheme(new URLSearchParams(location.search).get("theme"));
   return (
     <main className="min-h-screen p-6">
       {spec && (
-        <JSONUIProvider key={`${name}-${selected?.updated}`} registry={registry} initialState={spec.state ?? {}}>
+        <JSONUIProvider key={`${path}-${selected?.updated}`} registry={registry} initialState={spec.state ?? {}}>
           <Renderer spec={spec} registry={registry} />
         </JSONUIProvider>
       )}
@@ -116,23 +117,32 @@ function Studio() {
   const [theme, setTheme] = useStoredChoice("mockup-theme", themes);
   useTheme(theme);
   const newest = mockups[0];
+  const newestPath = newest && pathOf(newest);
   useEffect(() => {
-    if (newest && newest.updated > performance.timeOrigin) location.hash = newest.name;
-  }, [newest?.name, newest?.updated]);
-  const selectedName = hashName || newest?.name;
+    if (newest && newest.updated > performance.timeOrigin) location.hash = newestPath;
+  }, [newestPath, newest?.updated]);
+  const selectedName = hashName || newestPath;
+  const projects = [...new Set(mockups.map((mockup) => mockup.project))].sort();
   return (
     <div className="flex h-screen">
       <nav className="w-56 shrink-0 overflow-y-auto border-r bg-muted/40 p-3 text-sm">
         <p className="px-2 pb-2 font-medium text-muted-foreground">Mockups</p>
         {mockups.length === 0 && <p className="px-2 text-muted-foreground">None yet. Ask the model for one.</p>}
-        {mockups.map((mockup) => (
-          <a
-            key={mockup.name}
-            href={`#${mockup.name}`}
-            className={`block rounded-md px-2 py-1.5 ${mockup.name === selectedName ? "bg-accent font-medium" : "hover:bg-accent/60"}`}
-          >
-            {mockup.name}
-          </a>
+        {projects.map((project) => (
+          <section key={project} className="pb-3">
+            <p className="px-2 pb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{project}</p>
+            {mockups
+              .filter((mockup) => mockup.project === project)
+              .map((mockup) => (
+                <a
+                  key={mockup.name}
+                  href={`#${pathOf(mockup)}`}
+                  className={`block rounded-md px-2 py-1.5 ${pathOf(mockup) === selectedName ? "bg-accent font-medium" : "hover:bg-accent/60"}`}
+                >
+                  {mockup.name}
+                </a>
+              ))}
+          </section>
         ))}
       </nav>
       <div className="flex min-w-0 flex-1 flex-col">

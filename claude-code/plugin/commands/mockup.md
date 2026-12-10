@@ -5,8 +5,9 @@ disable-model-invocation: true
 ---
 Use the show_mockup tool to show me this as a UI mockup: $ARGUMENTS
 
+- If that names a brief at mockups/<project>/brief.md, pass that <project> as project on every call, so the mockups sit beside the brief.
 - If that names a file, such as a spec, product doc or brief, read it first. List every page and every key component it needs, then show each as its own mockup: pages named page-<name>, and components named component-<name> showing their main states side by side. Design from what the file says the product must do, not from any existing app.
-- If it asks to change an existing mockup, read mockups/<name>.json first, then call show_mockup with the same name and the whole updated spec.
+- If it asks to change an existing mockup, read mockups/<project>/<name>.json first, then call show_mockup with the same name and the whole updated spec.
 - Otherwise it's a new idea: show it as one mockup with a short kebab-case name.
 
 Use realistic sample data. If the tool reports problems, fix them and call it again. Finish with a list of the links it returned.

@@ -1,4 +1,4 @@
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { createInterface } from "node:readline";
 import { startStudio, toolDescription } from "./studio.mjs";
 import { briefInputSchema, briefToolDescription, saveBrief } from "./brief.mjs";
@@ -12,6 +12,7 @@ const showMockupTool = {
     properties: {
       name: { type: "string", description: "Short name for the screen, such as settings-page" },
       spec: { type: "object", additionalProperties: true, description: "The json-render spec: {root, elements}" },
+      project: { type: "string", description: "The project folder in mockups/, such as invoicing-app. Leave out to use the current folder's name" },
     },
     required: ["name", "spec"],
   },
@@ -32,15 +33,15 @@ function textResult(text, isError) {
 
 async function callTool({ name, arguments: input } = {}) {
   if (name === saveBriefTool.name) {
-    const result = await saveBrief({ directory: join(process.cwd(), "briefs"), input });
+    const result = await saveBrief({ directory: join(process.cwd(), "mockups"), input });
     return textResult(result.text, result.isError);
   }
   if (name !== showMockupTool.name) throw new ProtocolError(-32602, `Unknown tool: ${name}`);
-  if (typeof input?.name !== "string" || typeof input?.spec !== "object" || input.spec === null || Array.isArray(input.spec)) {
-    return textResult("show_mockup needs a string name and an object spec.", true);
+  if (typeof input?.name !== "string" || typeof input?.spec !== "object" || input.spec === null || Array.isArray(input.spec) || !["string", "undefined"].includes(typeof input.project)) {
+    return textResult("show_mockup needs a string name, an object spec and, if given, a string project.", true);
   }
-  studio ??= await startStudio({ directory: join(process.cwd(), "mockups") });
-  const result = await studio.show(input.name, input.spec);
+  studio ??= await startStudio({ directory: join(process.cwd(), "mockups"), defaultProject: basename(process.cwd()) });
+  const result = await studio.show(input.name, input.spec, input.project);
   return textResult(result.text, result.isError);
 }
 

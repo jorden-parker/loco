@@ -6,12 +6,13 @@ import { z } from "zod";
 import { validateSpec } from "@json-render/core";
 import { shadcnComponentDefinitions } from "@json-render/shadcn/catalog";
 import { catalog } from "./catalog.mjs";
-import { slugFor, writeInsideFolder } from "./safe-write.mjs";
+import { projectFolderName, slugFor, writeInsideProject } from "./safe-write.mjs";
 
 export const componentNames = Object.keys(shadcnComponentDefinitions);
 
 const viewerDirectory = fileURLToPath(new URL("./public/", import.meta.url));
 const mockupFileName = /^[a-z0-9-]+\.json$/;
+const mockupPath = /^\/mockups\/([a-z0-9-]+)\/([a-z0-9-]+\.json)$/;
 const assetPath = /^\/assets\/[\w.-]+$/;
 const contentTypes = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".woff2": "font/woff2", ".svg": "image/svg+xml" };
 const contentSecurityPolicy = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
@@ -42,11 +43,12 @@ export function toolDescription() {
     return `- ${name}(${props.join("; ")}): ${definition.description}`;
   });
   return [
-    "Show a UI mockup to the user in their browser, built from shadcn/ui components. You write no code: describe the screen as a JSON spec and this tool renders it, saves it to mockups/<name>.json and returns the link to give the user.",
+    "Show a UI mockup to the user in their browser, built from shadcn/ui components. You write no code: describe the screen as a JSON spec and this tool renders it, saves it to mockups/<project>/<name>.json and returns the link to give the user.",
     "Spec format: {root: <key>, elements: {<key>: {type, props, children: [<keys>]}}}. Every element is listed flat in elements; children lists the keys of the elements inside it, in order. Props marked ? may be left out.",
     'Example: {"root":"page","elements":{"page":{"type":"Card","props":{"title":"Sign in"},"children":["email","go"]},"email":{"type":"Input","props":{"label":"Email","name":"email","type":"email"}},"go":{"type":"Button","props":{"label":"Continue"}}}}',
     "The viewer shows each mockup at desktop, tablet and phone widths, and in light and dark mode. Grid columns collapse to one at phone width, so one spec works at every width. Use realistic sample data. To show sample text in an empty field, use placeholder: value is ignored unless bound to state. If the tool reports problems, fix them and call it again.",
-    "Showing the same name again replaces that mockup, so to change one, send its whole updated spec under the same name. If you didn't create it in this conversation, read mockups/<name>.json first and change that, so nothing the user already has is lost. The result lists the mockups that already exist.",
+    "Each project has its own folder. Leave project out to use the one named after the current folder. When designing from a brief at mockups/<project>/brief.md, pass that <project>.",
+    "Showing the same name in the same project replaces that mockup, so to change one, send its whole updated spec under the same name. If you didn't create it in this conversation, read mockups/<project>/<name>.json first and change that, so nothing the user already has is lost. The result lists the mockups already in the project.",
     "Components:",
     ...components,
   ].join("\n");
@@ -78,18 +80,32 @@ export function prepareSpec(input) {
   return { spec, problems };
 }
 
-async function listMockups(directory) {
-  const fileNames = await readdir(directory).catch(() => []);
-  const mockups = await Promise.all(
-    fileNames.filter((fileName) => mockupFileName.test(fileName)).map(async (fileName) => {
-      const stats = await lstat(join(directory, fileName));
-      return stats.isFile() ? { name: fileName.slice(0, -".json".length), updated: stats.mtimeMs } : null;
-    }),
-  );
-  return mockups.filter(Boolean).sort((first, second) => second.updated - first.updated);
+async function isRealFolder(path) {
+  return (await lstat(path).catch(() => null))?.isDirectory() ?? false;
 }
 
-async function readRegularFile(path) {
+async function listProject(directory, project) {
+  if (!(await isRealFolder(join(directory, project)))) return [];
+  const fileNames = await readdir(join(directory, project)).catch(() => []);
+  const mockups = await Promise.all(
+    fileNames.filter((fileName) => mockupFileName.test(fileName)).map(async (fileName) => {
+      const stats = await lstat(join(directory, project, fileName));
+      return stats.isFile() ? { project, name: fileName.slice(0, -".json".length), updated: stats.mtimeMs } : null;
+    }),
+  );
+  return mockups.filter(Boolean);
+}
+
+async function listMockups(directory) {
+  if (!(await isRealFolder(directory))) return [];
+  const projects = (await readdir(directory)).filter((project) => projectFolderName.test(project));
+  const mockups = (await Promise.all(projects.map((project) => listProject(directory, project)))).flat();
+  return mockups.sort((first, second) => second.updated - first.updated);
+}
+
+async function readMockup(directory, project, fileName) {
+  if (!(await isRealFolder(directory)) || !(await isRealFolder(join(directory, project)))) return null;
+  const path = join(directory, project, fileName);
   const stats = await lstat(path).catch(() => null);
   return stats?.isFile() ? readFile(path) : null;
 }
@@ -104,9 +120,8 @@ async function respond(request, response, directory) {
   const path = decodeURIComponent(new URL(request.url, "http://localhost").pathname);
   if (path === "/mockups") return send(200, JSON.stringify(await listMockups(directory)), "application/json");
   if (path.startsWith("/mockups/")) {
-    const fileName = path.slice("/mockups/".length);
-    if (!mockupFileName.test(fileName)) return send(404, "not found");
-    const body = await readRegularFile(join(directory, fileName));
+    const [, project, fileName] = path.match(mockupPath) ?? [];
+    const body = project && (await readMockup(directory, project, fileName));
     return body ? send(200, body, "application/json") : send(404, "not found");
   }
   const viewerFile = path === "/" ? "index.html" : assetPath.test(path) ? path.slice(1) : null;
@@ -126,7 +141,7 @@ function listen(server, port) {
   });
 }
 
-export async function startStudio({ directory, port = 4747 }) {
+export async function startStudio({ directory, defaultProject, port = 4747 }) {
   const server = createServer((request, response) => {
     respond(request, response, directory).catch(() => {
       if (!response.headersSent) response.writeHead(500);
@@ -139,18 +154,19 @@ export async function startStudio({ directory, port = 4747 }) {
   });
   const url = `http://127.0.0.1:${server.address().port}`;
 
-  async function show(name, input) {
+  async function show(name, input, project = defaultProject) {
     const { spec, problems } = prepareSpec(input);
     if (problems.length > 0) {
       return { isError: true, text: `The mockup was not shown. Fix these problems and call show_mockup again:\n${problems.map((problem) => `- ${problem}`).join("\n")}` };
     }
     const slug = slugFor(name, "mockup");
-    const refusal = await writeInsideFolder(directory, `${slug}.json`, `${JSON.stringify(spec, null, 2)}\n`);
+    const projectSlug = slugFor(project ?? "", "mockups");
+    const refusal = await writeInsideProject(directory, projectSlug, `${slug}.json`, `${JSON.stringify(spec, null, 2)}\n`);
     if (refusal) return { isError: true, text: `The mockup was not saved: ${refusal}` };
-    const names = (await listMockups(directory)).map((mockup) => mockup.name);
+    const names = (await listProject(directory, projectSlug)).sort((first, second) => second.updated - first.updated).map((mockup) => mockup.name);
     return {
       isError: false,
-      text: `Showing "${slug}" at ${url}/#${slug} (saved to ${join(directory, `${slug}.json`)}). Give the user this link.\nMockups in this project: ${names.join(", ")}`,
+      text: `Showing "${slug}" at ${url}/#${projectSlug}/${slug} (saved to ${join(directory, projectSlug, `${slug}.json`)}). Give the user this link.\nMockups in project "${projectSlug}": ${names.join(", ")}`,
     };
   }
 

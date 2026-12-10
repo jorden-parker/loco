@@ -18,20 +18,20 @@ const invoicingBrief = {
 };
 
 async function briefsFolder() {
-  return join(await mkdtemp(join(tmpdir(), "briefs-")), "briefs");
+  return join(await mkdtemp(join(tmpdir(), "briefs-")), "mockups");
 }
 
 test("a brief is saved as markdown with every section and the next step", async () => {
   const directory = await briefsFolder();
   const result = await saveBrief({ directory, input: invoicingBrief });
   assert.equal(result.isError, false, result.text);
-  const markdown = await readFile(join(directory, "invoicing-app.md"), "utf8");
+  const markdown = await readFile(join(directory, "invoicing-app", "brief.md"), "utf8");
   assert.match(markdown, /^# Invoicing App brief\n/);
   for (const heading of ["Purpose", "People", "Jobs", "Data", "Rules", "States", "Constraints", "Left out on purpose"]) {
     assert.match(markdown, new RegExp(`\\n## ${heading}\\n`));
   }
   assert.match(markdown, /- Know which invoices are overdue and by how much\n/);
-  assert.match(result.text, /briefs\/invoicing-app\.md/);
+  assert.match(result.text, /mockups\/invoicing-app\/brief\.md/);
   assert.match(result.text, /new session/);
   assert.match(result.text, /\/loco:mockup/);
   assert.match(result.text, /\/mockup/);
@@ -42,7 +42,7 @@ test("a brief for a new project may leave out the optional sections", async () =
   const { name, purpose, people, jobs, data } = invoicingBrief;
   const result = await saveBrief({ directory, input: { name, purpose, people, jobs, data } });
   assert.equal(result.isError, false, result.text);
-  const markdown = await readFile(join(directory, "invoicing-app.md"), "utf8");
+  const markdown = await readFile(join(directory, "invoicing-app", "brief.md"), "utf8");
   assert.doesNotMatch(markdown, /## Left out on purpose/);
 });
 
@@ -51,7 +51,7 @@ test("missing or empty required sections are reported and nothing is saved", asy
   const result = await saveBrief({ directory, input: { name: "x", purpose: "", people: [], data: "not a list" } });
   assert.equal(result.isError, true);
   for (const field of ["purpose", "people", "jobs", "data"]) assert.match(result.text, new RegExp(`\\b${field}\\b`));
-  await assert.rejects(lstat(join(directory, "x.md")));
+  await assert.rejects(lstat(join(directory, "x", "brief.md")));
 });
 
 test("interface words in what the app does are reported, with where they are", async () => {
@@ -73,22 +73,23 @@ test("constraints and left-out notes may name interface parts, and credit card i
   assert.equal(result.isError, false, result.text);
 });
 
-test("a briefs folder that is a symlink is refused, and a symlinked brief is replaced", async () => {
+test("a project folder that is a symlink is refused, and a symlinked brief is replaced", async () => {
   const root = await mkdtemp(join(tmpdir(), "briefs-"));
+  await mkdir(join(root, "mockups"));
   await mkdir(join(root, "elsewhere"));
-  await symlink(join(root, "elsewhere"), join(root, "briefs"));
-  const refused = await saveBrief({ directory: join(root, "briefs"), input: invoicingBrief });
+  await symlink(join(root, "elsewhere"), join(root, "mockups", "invoicing-app"));
+  const refused = await saveBrief({ directory: join(root, "mockups"), input: invoicingBrief });
   assert.equal(refused.isError, true);
   assert.match(refused.text, /symlink/);
 
   const directory = await briefsFolder();
-  await mkdir(directory);
+  await mkdir(join(directory, "invoicing-app"), { recursive: true });
   await writeFile(join(directory, "..", "outside.txt"), "keep me");
-  await symlink(join(directory, "..", "outside.txt"), join(directory, "invoicing-app.md"));
+  await symlink(join(directory, "..", "outside.txt"), join(directory, "invoicing-app", "brief.md"));
   const saved = await saveBrief({ directory, input: invoicingBrief });
   assert.equal(saved.isError, false, saved.text);
   assert.equal(await readFile(join(directory, "..", "outside.txt"), "utf8"), "keep me");
-  assert.ok((await lstat(join(directory, "invoicing-app.md"))).isFile());
+  assert.ok((await lstat(join(directory, "invoicing-app", "brief.md"))).isFile());
 });
 
 test("the brief tool description names the sections and the words to avoid", () => {

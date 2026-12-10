@@ -42,7 +42,7 @@ test("the tool description names every component and stays short", () => {
 
 async function withStudio(run) {
   const directory = await mkdtemp(join(tmpdir(), "mockups-"));
-  const studio = await startStudio({ directory: join(directory, "mockups"), port: 0 });
+  const studio = await startStudio({ directory: join(directory, "mockups"), defaultProject: "My App", port: 0 });
   try {
     await run(studio, directory);
   } finally {
@@ -50,33 +50,41 @@ async function withStudio(run) {
   }
 }
 
-test("showing a mockup saves it and serves it to the viewer", () =>
+test("showing a mockup saves it in its project's folder and serves it to the viewer", () =>
   withStudio(async (studio, directory) => {
-    const result = await studio.show("Settings Page", settingsPage);
+    const result = await studio.show("Settings Page", settingsPage, "Invoicing App");
     assert.equal(result.isError, false);
-    assert.match(result.text, new RegExp(`${studio.url}/#settings-page`));
-    const saved = JSON.parse(await readFile(join(directory, "mockups", "settings-page.json"), "utf8"));
+    assert.match(result.text, new RegExp(`${studio.url}/#invoicing-app/settings-page`));
+    const saved = JSON.parse(await readFile(join(directory, "mockups", "invoicing-app", "settings-page.json"), "utf8"));
     assert.equal(saved.elements.page.props.title, "Settings");
     const list = await (await fetch(`${studio.url}/mockups`)).json();
-    assert.deepEqual(list.map((mockup) => mockup.name), ["settings-page"]);
-    const served = await (await fetch(`${studio.url}/mockups/settings-page.json`)).json();
+    assert.deepEqual(list.map(({ project, name }) => `${project}/${name}`), ["invoicing-app/settings-page"]);
+    const served = await (await fetch(`${studio.url}/mockups/invoicing-app/settings-page.json`)).json();
     assert.deepEqual(served, saved);
   }));
 
-test("showing a mockup lists the other mockups in the project, newest first", () =>
+test("a mockup without a project goes in the session folder's project", () =>
+  withStudio(async (studio, directory) => {
+    await studio.show("home", settingsPage);
+    await lstat(join(directory, "mockups", "my-app", "home.json"));
+  }));
+
+test("showing a mockup lists the other mockups in the same project, newest first", () =>
   withStudio(async (studio) => {
-    await studio.show("first", settingsPage);
+    await studio.show("first", settingsPage, "shop");
+    await studio.show("elsewhere", settingsPage, "blog");
     await new Promise((resolve) => setTimeout(resolve, 20));
-    const result = await studio.show("second", settingsPage);
-    assert.match(result.text, /Mockups in this project: second, first/);
+    const result = await studio.show("second", settingsPage, "shop");
+    assert.match(result.text, /Mockups in project "shop": second, first$/);
   }));
 
 test("the tool description says how to change a mockup from an earlier session", () => {
-  assert.match(toolDescription(), /read mockups\/<name>\.json/);
+  assert.match(toolDescription(), /read mockups\/<project>\/<name>\.json/);
+  assert.match(toolDescription(), /brief\.md/);
 });
 
 test("an invalid mockup is not saved and the problems go back to the model", () =>
-  withStudio(async (studio, directory) => {
+  withStudio(async (studio) => {
     const result = await studio.show("broken", { root: "x", elements: { x: { type: "Nope", props: {} } } });
     assert.equal(result.isError, true);
     assert.match(result.text, /elements\.x\.type/);
@@ -87,7 +95,9 @@ test("an invalid mockup is not saved and the problems go back to the model", () 
 test("the viewer serves only mockup files", () =>
   withStudio(async (studio, directory) => {
     await writeFile(join(directory, "secret.json"), "{}");
-    for (const path of ["/mockups/..%2Fsecret.json", "/mockups/../secret.json", "/../secret.json"]) {
+    await studio.show("page", settingsPage, "shop");
+    await writeFile(join(directory, "mockups", "shop", "brief.md"), "# brief");
+    for (const path of ["/mockups/..%2Fsecret.json", "/mockups/../secret.json", "/../secret.json", "/mockups/shop/..%2F..%2Fsecret.json", "/mockups/shop/brief.md", "/mockups/shop/page.json/x"]) {
       const response = await fetch(`${studio.url}${path}`);
       assert.notEqual(response.status, 200, path);
     }
@@ -126,19 +136,19 @@ test("the viewer refuses requests addressed to another host name", () =>
 test("showing a mockup replaces a symlink instead of writing through it", () =>
   withStudio(async (studio, directory) => {
     await writeFile(join(directory, "outside.txt"), "keep me");
-    await mkdir(join(directory, "mockups"));
-    await symlink(join(directory, "outside.txt"), join(directory, "mockups", "page.json"));
-    const result = await studio.show("page", settingsPage);
+    await mkdir(join(directory, "mockups", "shop"), { recursive: true });
+    await symlink(join(directory, "outside.txt"), join(directory, "mockups", "shop", "page.json"));
+    const result = await studio.show("page", settingsPage, "shop");
     assert.equal(result.isError, false);
     assert.equal(await readFile(join(directory, "outside.txt"), "utf8"), "keep me");
-    assert.ok((await lstat(join(directory, "mockups", "page.json"))).isFile());
+    assert.ok((await lstat(join(directory, "mockups", "shop", "page.json"))).isFile());
   }));
 
-test("a mockups folder that is a symlink is refused", async () => {
+test("a mockups folder or project folder that is a symlink is refused", async () => {
   const directory = await mkdtemp(join(tmpdir(), "mockups-"));
   await mkdir(join(directory, "elsewhere"));
   await symlink(join(directory, "elsewhere"), join(directory, "mockups"));
-  const studio = await startStudio({ directory: join(directory, "mockups"), port: 0 });
+  const studio = await startStudio({ directory: join(directory, "mockups"), defaultProject: "x", port: 0 });
   try {
     const result = await studio.show("page", settingsPage);
     assert.equal(result.isError, true);
@@ -146,14 +156,26 @@ test("a mockups folder that is a symlink is refused", async () => {
   } finally {
     await studio.close();
   }
+  await withStudio(async (studioWithLinkedProject, root) => {
+    await mkdir(join(root, "mockups"));
+    await mkdir(join(root, "other"));
+    await symlink(join(root, "other"), join(root, "mockups", "shop"));
+    const result = await studioWithLinkedProject.show("page", settingsPage, "shop");
+    assert.equal(result.isError, true);
+    assert.match(result.text, /symlink/);
+  });
 });
 
-test("the viewer does not serve a mockup file that is a symlink", () =>
+test("the viewer does not list or serve a mockup file or project folder that is a symlink", () =>
   withStudio(async (studio, directory) => {
     await writeFile(join(directory, "secret.json"), '{"secret": true}');
-    await mkdir(join(directory, "mockups"));
-    await symlink(join(directory, "secret.json"), join(directory, "mockups", "leak.json"));
-    assert.equal((await fetch(`${studio.url}/mockups/leak.json`)).status, 404);
+    await mkdir(join(directory, "mockups", "shop"), { recursive: true });
+    await symlink(join(directory, "secret.json"), join(directory, "mockups", "shop", "leak.json"));
+    await mkdir(join(directory, "private"));
+    await writeFile(join(directory, "private", "data.json"), '{"secret": true}');
+    await symlink(join(directory, "private"), join(directory, "mockups", "linked"));
+    assert.equal((await fetch(`${studio.url}/mockups/shop/leak.json`)).status, 404);
+    assert.equal((await fetch(`${studio.url}/mockups/linked/data.json`)).status, 404);
     const list = await (await fetch(`${studio.url}/mockups`)).json();
     assert.deepEqual(list, []);
   }));

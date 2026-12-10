@@ -49,13 +49,14 @@ test("the mcp server speaks the protocol and offers show_mockup", async () => {
     assert.deepEqual(tools[1].inputSchema.required, ["name", "purpose", "people", "jobs", "data"]);
     assert.match(tools[0].description, /Card/);
     assert.deepEqual(tools[0].inputSchema.required, ["name", "spec"]);
+    assert.equal(tools[0].inputSchema.properties.project.type, "string");
 
     const shown = (await client.request("tools/call", {
       name: "show_mockup",
       arguments: { name: "login", spec: { root: "a", elements: { a: { type: "Button", props: { label: "Sign in" } } } } },
     })).result;
     assert.equal(shown.isError, false, shown.content[0].text);
-    assert.match(shown.content[0].text, /http:\/\/127\.0\.0\.1:\d+\/#login/);
+    assert.match(shown.content[0].text, /http:\/\/127\.0\.0\.1:\d+\/#mcp-project-[a-z0-9]+\/login/);
 
     const broken = (await client.request("tools/call", { name: "show_mockup", arguments: { name: "x", spec: { root: "a", elements: {} } } })).result;
     assert.equal(broken.isError, true);
@@ -68,7 +69,7 @@ test("the mcp server speaks the protocol and offers show_mockup", async () => {
       arguments: { name: "notes", purpose: "Keep notes", people: ["Students"], jobs: ["Find last week's notes"], data: ["Note: title, body, date"] },
     })).result;
     assert.equal(brief.isError, false, brief.content[0].text);
-    assert.match(brief.content[0].text, /briefs\/notes\.md/);
+    assert.match(brief.content[0].text, /mockups\/notes\/brief\.md/);
 
     const unknownTool = await client.request("tools/call", { name: "nope", arguments: {} });
     assert.equal(unknownTool.error.code, -32602);

@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { slugFor, writeInsideFolder } from "./safe-write.mjs";
+import { slugFor, writeInsideProject } from "./safe-write.mjs";
 
 const sections = [
   { field: "purpose", heading: "Purpose", required: true, isList: false, guidance: "the problem the product solves, in one short paragraph" },
@@ -29,7 +29,7 @@ export const briefInputSchema = {
 
 export function briefToolDescription() {
   return [
-    "Save a clean-room design brief to briefs/<name>.md: what a product is for, with nothing about how it looks, so a designer can design it from scratch.",
+    "Save a clean-room design brief to mockups/<name>/brief.md, the folder its mockups go in: what a product is for, with nothing about how it looks, so a designer can design it from scratch.",
     `Fields: ${sections.map(({ field, required, guidance }) => `${field}${required ? "" : "?"} (${guidance})`).join("; ")}. Fields marked ? may be left out.`,
     `In ${[...checkedForInterfaceWords].join(", ")}, describe tasks and data, never interface parts: words such as ${interfaceWords.join(", ")} are rejected. Constraints and left_out may name them.`,
     "If the tool reports problems, fix them and call it again.",
@@ -75,12 +75,12 @@ export async function saveBrief({ directory, input }) {
   if (problems.length > 0) {
     return { isError: true, text: `The brief was not saved. Fix these problems and call save_brief again:\n${problems.map((problem) => `- ${problem}`).join("\n")}` };
   }
-  const fileName = `${slugFor(input.name, "brief")}.md`;
-  const refusal = await writeInsideFolder(directory, fileName, toMarkdown(input));
+  const project = slugFor(input.name, "brief");
+  const refusal = await writeInsideProject(directory, project, "brief.md", toMarkdown(input));
   if (refusal) return { isError: true, text: `The brief was not saved: ${refusal}` };
-  const relativePath = `briefs/${fileName}`;
+  const relativePath = `mockups/${project}/brief.md`;
   return {
     isError: false,
-    text: `Saved the brief to ${join(directory, fileName)}. Tell the user the next step: start a new session, so the design isn't influenced by anything seen here, and run /loco:mockup ${relativePath} in Claude Code or /mockup ${relativePath} in Pi.`,
+    text: `Saved the brief to ${join(directory, project, "brief.md")}. Tell the user the next step: start a new session, so the design isn't influenced by anything seen here, and run /loco:mockup ${relativePath} in Claude Code or /mockup ${relativePath} in Pi.`,
   };
 }
