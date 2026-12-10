@@ -241,6 +241,27 @@ Claude Code starts the tool as an MCP server over stdin and stdout (`mockup/dist
 
 To audit the packages again, run these in `mockup/`: `pnpm audit` (known vulnerabilities), `npm audit signatures` (registry signatures and provenance) and `pnpm install --frozen-lockfile` (checks the lockfile against the settings above). To update a package, change its exact version in `mockup/package.json` to one that is at least 7 days old, run `pnpm install` there, then `pnpm --dir mockup test`.
 
+### Sample run
+
+To judge a change to the tool, its rules or its components, run the same prompts before and after the change and compare the two results:
+
+```sh
+node mockup/sample.mjs
+```
+
+It runs 8 fixed prompts through `/loco:mockup`, one after another: a dashboard, a list, a detail page, settings, a sign-in page, a phone home screen, a pricing page and a short product spec that needs several pages. It then writes a sheet, `index.html`, and prints its path. The sheet shows a screenshot of every mockup with the design and layout problems the tool still found in it, and these counts for each prompt and for the whole run: mockups, calls to `show_mockup`, calls that showed nothing, calls that needed repairs, problems left and seconds.
+
+| Setting | What it does |
+| --- | --- |
+| `only=dashboard,pricing` | Runs only those samples |
+| `out=<folder>` | Puts the run in that folder. The default is `~/.loco/samples/<date and time>` |
+| `samples=<file.json>` | Runs your own prompts: a JSON list of `{"name": "...", "prompt": "..."}` |
+| anything else | Is passed to `loco`, such as `model=` and `thinking=` |
+
+A run's folder holds the sheet, `summary.json` with the same counts, the transcript of each prompt (`<name>.jsonl`) and the mockups (`home/mockups/`). The run uses that folder as loco's home and an empty Claude Code config folder, so your own mockups, settings and `CLAUDE.md` play no part, and runs on two machines can be compared.
+
+It reads Claude Code's transcript, so it doesn't work with `harness=pi`. The screenshots need a Chrome-family browser. A prompt that takes more than 30 minutes is stopped and marked "did not finish". The sheet is rewritten after each prompt, so you can open it while the run is still going.
+
 ## Using another model
 
 ```sh

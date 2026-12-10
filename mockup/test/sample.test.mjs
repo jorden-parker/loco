@@ -1,0 +1,76 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { sheetFor, summaryOf } from "../sample.mjs";
+
+const shown = (project, name, ...sections) => [`Showing "${name}" at http://127.0.0.1:4747/#${project}/${name} (saved to /mockups/${project}/${name}.json). Give the user this link exactly as written.`, ...sections, `Mockups in project "${project}": ${name}`].join("\n");
+const toolCall = (id, name) => ({ type: "assistant", message: { content: [{ type: "text", text: "Here it is." }, { type: "tool_use", id, name, input: {} }] } });
+const toolResult = (id, text, isError) => ({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, content: [{ type: "text", text }], is_error: isError }] } });
+const transcriptOf = (events) => events.map((event) => JSON.stringify(event)).join("\n");
+
+const designProblems = 'Design problems to fix, by showing an improved spec once:\n- 2 primary buttons ("Buy", "Sell") compete for attention; keep the main one and give the rest variant secondary\n- the Table has only 2 rows; show 5 to 8 realistic rows';
+const layoutProblems = 'Layout problems to fix, by showing an improved spec once:\n- phone width: the part showing "Outstanding" runs 20px past the right edge of the screen';
+const repairs = 'Repaired while showing it:\n- "page" lists the child "gone", which isn\'t defined, so it was left out';
+
+test("a transcript is summed up as calls, mockups not shown, repairs and the problems left in each mockup", () => {
+  const summary = summaryOf(
+    transcriptOf([
+      { type: "system", subtype: "init", model: "qwen/qwen3.5-9b" },
+      toolCall("first", "mcp__mockup__show_mockup"),
+      toolResult("first", "The mockup was not shown. Fix these problems and call show_mockup again:\n- elements.heading-1.props.text: Invalid input", true),
+      toolCall("second", "mcp__mockup__show_mockup"),
+      toolResult("second", shown("shop", "plans", repairs, designProblems, layoutProblems)),
+      toolCall("reading", "Read"),
+      toolResult("reading", shown("shop", "not-a-mockup-call", designProblems)),
+      toolCall("third", "mcp__mockup__show_mockup"),
+      toolResult("third", shown("shop", "plans", "Layout check: no problems at desktop or phone width.")),
+      toolCall("fourth", "mcp__mockup__show_mockup"),
+      toolResult("fourth", shown("shop", "checkout", layoutProblems)),
+      { type: "result", subtype: "success", is_error: false, duration_ms: 61400 },
+    ]),
+  );
+  assert.deepEqual(summary, {
+    model: "qwen/qwen3.5-9b",
+    finished: true,
+    seconds: 61,
+    calls: 4,
+    notShown: 1,
+    repaired: 1,
+    mockups: [
+      { project: "shop", name: "plans", design: [], layout: [] },
+      { project: "shop", name: "checkout", design: [], layout: ['phone width: the part showing "Outstanding" runs 20px past the right edge of the screen'] },
+    ],
+  });
+});
+
+test("a run that stopped early is not finished, and lines that are not JSON are skipped", () => {
+  const summary = summaryOf(`not json\n${transcriptOf([toolCall("only", "mcp__mockup__show_mockup"), toolResult("only", shown("shop", "plans", designProblems))])}\n`);
+  assert.equal(summary.finished, false);
+  assert.equal(summary.calls, 1);
+  assert.equal(summary.mockups[0].design.length, 2);
+});
+
+test("the sheet shows each mockup's screenshot and problems, totals for the run, and no markup from the model", () => {
+  const sheet = sheetFor({
+    model: "qwen/qwen3.5-9b",
+    started: "2026-12-10T22:00:00.000Z",
+    samples: [
+      { name: "pricing", prompt: "a pricing page with <b>three</b> plans", finished: true, seconds: 61, calls: 3, notShown: 1, repaired: 1, mockups: [{ project: "pricing", name: "plans", design: ['"<script>" is filler'], layout: [] }] },
+      { name: "sign-in", prompt: "a sign-in page", finished: false, seconds: 30, calls: 1, notShown: 0, repaired: 0, mockups: [{ project: "sign-in", name: "sign-in", design: [], layout: ["phone width: too wide"] }] },
+    ],
+  });
+  assert.match(sheet, /<img src="home\/mockups\/pricing\/plans\.png"/);
+  assert.match(sheet, /<a href="pricing\.jsonl"/);
+  assert.match(sheet, /2 mockups, 4 calls, 1 not shown, 1 repaired, 2 problems left, 91 s/);
+  assert.match(sheet, /did not finish/);
+  assert.doesNotMatch(sheet, /<b>|<script>/);
+  assert.match(sheet, /&#60;b&#62;three/);
+});
+
+test("--help says how to run it and names the samples, without running any", async () => {
+  const { stdout } = await promisify(execFile)(process.execPath, [fileURLToPath(new URL("../sample.mjs", import.meta.url)), "--help"]);
+  assert.match(stdout, /^usage: node mockup\/sample\.mjs/);
+  assert.match(stdout, /dashboard, list, detail, settings, sign-in, phone-home, pricing, from-a-spec/);
+});

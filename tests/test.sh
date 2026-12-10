@@ -498,6 +498,15 @@ model=first/model expect 'length > 0 and all(.body.model == $model)' "loco model
 
 echo "[{\"type\":\"llm\",\"identifier\":\"$other_model\"}]" >"$workspace/loaded.json"
 
+cat >"$workspace/samples.json" <<'JSON'
+[{"name": "plans", "prompt": "call show_mockup with {\"name\": \"plans\", \"spec\": {\"type\": \"Card\", \"props\": {\"title\": \"Plans\"}, \"children\": [{\"type\": \"Button\", \"props\": {\"label\": \"Buy\"}}, {\"type\": \"Button\", \"props\": {\"label\": \"Sell\"}}]}} now"}]
+JSON
+PATH="$workspace/stubs:$PATH" node "$repository/mockup/sample.mjs" samples="$workspace/samples.json" out="$workspace/sample-run" >/dev/null
+jq -e --arg model "$other_model" '.model == $model and (.samples | length == 1) and (.samples[0] | .name == "plans" and .finished and .calls == 1 and .notShown == 0 and (.mockups | map(.project + "/" + .name) == ["plans/plans"]) and (.mockups[0].design | length == 2))' "$workspace/sample-run/summary.json" >/dev/null || { echo "FAIL: a sample run sums up what the mockup tool answered: $(cat "$workspace/sample-run/summary.json")" >&2; exit 1; }
+grep -q 'src="home/mockups/plans/plans.png"' "$workspace/sample-run/index.html" || { echo "FAIL: a sample run makes a sheet of its mockups" >&2; exit 1; }
+[[ -s $workspace/sample-run/plans.jsonl && -s $workspace/sample-run/home/mockups/plans/plans.json && ! -e $LOCO_HOME/mockups/plans ]] || { echo "FAIL: a sample run keeps its transcript and mockups in its own folder" >&2; exit 1; }
+echo "ok: a sample run makes a sheet of its mockups and keeps them out of loco's home"
+
 : >"$requests"
 loco harness=claude thinking=off -p "hello" >/dev/null
 expect 'map(select(.path == "/v1/messages")) | length > 0 and all(.body.thinking == null and .body.output_config.effort == null)' "loco harness=claude thinking=off turns thinking off"
