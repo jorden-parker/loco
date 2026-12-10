@@ -261,7 +261,7 @@ grep -q '^## Jobs' "$LOCO_HOME/mockups/notes/brief.md" || { echo "FAIL: claude c
 echo "ok: claude code saves a brief"
 : >"$requests"
 (cd "$workspace/claude-mockup-project" && CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" -p "/loco:brief a recipe app for busy parents" </dev/null >/dev/null)
-expect 'map(select(.path == "/v1/messages")) | length > 0 and any(tostring | contains("Write a clean-room design brief for this, and save it with the save_brief tool: a recipe app for busy parents"))' "claude code has a /loco:brief command"
+expect 'map(select(.path == "/v1/messages")) | length > 0 and any(tostring | contains("Write a clean-room design brief for this, and save it with the save_brief tool: a recipe app for busy parents")) and any(tostring | contains("change an existing brief"))' "claude code has a /loco:brief command"
 
 : >"$requests"
 reply=$(CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" --thinking off -p "hello" </dev/null)

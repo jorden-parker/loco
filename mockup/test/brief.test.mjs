@@ -95,6 +95,7 @@ test("a project folder that is a symlink is refused, and a symlinked brief is re
 test("the brief tool description names the sections and the words to avoid", () => {
   const description = briefToolDescription("/home/me/.loco/mockups");
   assert.match(description, /\/home\/me\/\.loco\/mockups\/<name>\/brief\.md/);
+  assert.match(description, /read \/home\/me\/\.loco\/mockups\/<name>\/brief\.md first/);
   for (const field of ["purpose", "people", "jobs", "data", "rules", "states", "constraints", "left_out"]) assert.match(description, new RegExp(field));
   assert.match(description, /dashboard/);
 });

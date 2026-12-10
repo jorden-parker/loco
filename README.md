@@ -125,6 +125,7 @@ Ask in plain words, or use the commands, which tell the model what to do step by
 | Change a mockup, even from an earlier session | `/loco:mockup add a cancel button to page-billing` |
 | Write a brief for a new project | `/loco:brief a recipe app for busy parents` |
 | Write a clean-room brief of an existing app, to redesign it from scratch | `/loco:brief ~/src/my-app` |
+| Change a brief | `/loco:brief add to invoicing-app's brief: invoices over $10k need approval` |
 
 From a spec, the model shows each page as `page-<name>` and each key component as `component-<name>` with its main states side by side. To change a mockup it didn't make in this session, it reads `~/.loco/mockups/<project>/<name>.json` first and resends the whole updated spec, so nothing you already have is lost.
 

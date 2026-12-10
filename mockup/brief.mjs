@@ -32,6 +32,7 @@ export function briefToolDescription(directory) {
     `Save a clean-room design brief to ${directory}/<name>/brief.md, the folder its mockups go in: what a product is for, with nothing about how it looks, so a designer can design it from scratch.`,
     `Fields: ${sections.map(({ field, required, guidance }) => `${field}${required ? "" : "?"} (${guidance})`).join("; ")}. Fields marked ? may be left out.`,
     `In ${[...checkedForInterfaceWords].join(", ")}, describe tasks and data, never interface parts: words such as ${interfaceWords.join(", ")} are rejected. Constraints and left_out may name them.`,
+    `Saving under the same name replaces that brief, so to change one, read ${directory}/<name>/brief.md first and send every section again with your changes, so nothing already in it is lost.`,
     "If the tool reports problems, fix them and call it again.",
   ].join("\n");
 }
