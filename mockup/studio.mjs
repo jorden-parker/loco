@@ -34,7 +34,7 @@ function isNullable(jsonSchema) {
   return jsonSchema.anyOf?.some((variant) => variant.type === "null") || jsonSchema.type?.includes?.("null");
 }
 
-export function toolDescription() {
+export function toolDescription(directory) {
   const components = Object.entries(shadcnComponentDefinitions).map(([name, definition]) => {
     const properties = z.toJSONSchema(definition.props, { io: "input", unrepresentable: "any" }).properties ?? {};
     const props = Object.entries(properties)
@@ -43,12 +43,12 @@ export function toolDescription() {
     return `- ${name}(${props.join("; ")}): ${definition.description}`;
   });
   return [
-    "Show a UI mockup to the user in their browser, built from shadcn/ui components. You write no code: describe the screen as a JSON spec and this tool renders it, saves it to mockups/<project>/<name>.json and returns the link to give the user.",
+    `Show a UI mockup to the user in their browser, built from shadcn/ui components. You write no code: describe the screen as a JSON spec and this tool renders it, saves it to ${directory}/<project>/<name>.json and returns the link to give the user.`,
     "Spec format: {root: <key>, elements: {<key>: {type, props, children: [<keys>]}}}. Every element is listed flat in elements; children lists the keys of the elements inside it, in order. Props marked ? may be left out.",
     'Example: {"root":"page","elements":{"page":{"type":"Card","props":{"title":"Sign in"},"children":["email","go"]},"email":{"type":"Input","props":{"label":"Email","name":"email","type":"email"}},"go":{"type":"Button","props":{"label":"Continue"}}}}',
     "The viewer shows each mockup at desktop, tablet and phone widths, and in light and dark mode. Grid columns collapse to one at phone width, so one spec works at every width. Use realistic sample data. To show sample text in an empty field, use placeholder: value is ignored unless bound to state. If the tool reports problems, fix them and call it again.",
-    "Each project has its own folder. Leave project out to use the one named after the current folder. When designing from a brief at mockups/<project>/brief.md, pass that <project>.",
-    "Showing the same name in the same project replaces that mockup, so to change one, send its whole updated spec under the same name. If you didn't create it in this conversation, read mockups/<project>/<name>.json first and change that, so nothing the user already has is lost. The result lists the mockups already in the project.",
+    `Each project has its own folder. Leave project out to use the one named after the current folder. When designing from a brief at ${directory}/<project>/brief.md, pass that <project>.`,
+    `Showing the same name in the same project replaces that mockup, so to change one, send its whole updated spec under the same name. If you didn't create it in this conversation, read ${directory}/<project>/<name>.json first and change that, so nothing the user already has is lost. The result lists the mockups already in the project.`,
     "Components:",
     ...components,
   ].join("\n");

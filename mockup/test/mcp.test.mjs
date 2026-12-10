@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtemp } from "node:fs/promises";
+import { lstat, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 
@@ -11,7 +11,8 @@ const serverPath = fileURLToPath(new URL("../dist/mcp.mjs", import.meta.url));
 
 async function connect() {
   const project = await mkdtemp(join(tmpdir(), "mcp-project-"));
-  const server = spawn(process.execPath, [serverPath], { cwd: project, stdio: ["pipe", "pipe", "inherit"] });
+  const mockupsFolder = join(project, "loco-home", "mockups");
+  const server = spawn(process.execPath, [serverPath, mockupsFolder], { cwd: project, stdio: ["pipe", "pipe", "inherit"] });
   const replies = new Map();
   createInterface({ input: server.stdout }).on("line", (line) => {
     const message = JSON.parse(line);
@@ -27,7 +28,7 @@ async function connect() {
     send({ id, method, params });
     return reply;
   };
-  return { request, replyTo, writeLine, notify: (method) => send({ method }), close: () => server.kill() };
+  return { project, mockupsFolder, request, replyTo, writeLine, notify: (method) => send({ method }), close: () => server.kill() };
 }
 
 test("the mcp server speaks the protocol and offers show_mockup", async () => {
@@ -57,6 +58,8 @@ test("the mcp server speaks the protocol and offers show_mockup", async () => {
     })).result;
     assert.equal(shown.isError, false, shown.content[0].text);
     assert.match(shown.content[0].text, /http:\/\/127\.0\.0\.1:\d+\/#mcp-project-[a-z0-9]+\/login/);
+    await lstat(join(client.mockupsFolder, basename(client.project).toLowerCase(), "login.json"));
+    assert.ok(tools[0].description.includes(client.mockupsFolder));
 
     const broken = (await client.request("tools/call", { name: "show_mockup", arguments: { name: "x", spec: { root: "a", elements: {} } } })).result;
     assert.equal(broken.isError, true);
@@ -69,7 +72,7 @@ test("the mcp server speaks the protocol and offers show_mockup", async () => {
       arguments: { name: "notes", purpose: "Keep notes", people: ["Students"], jobs: ["Find last week's notes"], data: ["Note: title, body, date"] },
     })).result;
     assert.equal(brief.isError, false, brief.content[0].text);
-    assert.match(brief.content[0].text, /mockups\/notes\/brief\.md/);
+    await lstat(join(client.mockupsFolder, "notes", "brief.md"));
 
     const unknownTool = await client.request("tools/call", { name: "nope", arguments: {} });
     assert.equal(unknownTool.error.code, -32602);

@@ -79,8 +79,9 @@ test("showing a mockup lists the other mockups in the same project, newest first
   }));
 
 test("the tool description says how to change a mockup from an earlier session", () => {
-  assert.match(toolDescription(), /read mockups\/<project>\/<name>\.json/);
-  assert.match(toolDescription(), /brief\.md/);
+  const description = toolDescription("/home/me/.loco/mockups");
+  assert.match(description, /read \/home\/me\/\.loco\/mockups\/<project>\/<name>\.json/);
+  assert.match(description, /\/home\/me\/\.loco\/mockups\/<project>\/brief\.md/);
 });
 
 test("an invalid mockup is not saved and the problems go back to the model", () =>

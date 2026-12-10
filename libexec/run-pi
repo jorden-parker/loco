@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
 set -euo pipefail
 repository=$(cd "$(dirname "$0")/.." && pwd)
+export LOCO_HOME=${LOCO_HOME:-$HOME/.loco}
 exec pi --provider lmstudio --model qwen/qwen4-35b-a3b --extension "$repository/pi/safe-settings.ts" --extension "$repository/pi/mockup.ts" --prompt-template "$repository/claude-code/plugin/commands/mockup.md" --prompt-template "$repository/claude-code/plugin/commands/brief.md" "$@"

@@ -95,7 +95,9 @@ settings=$(jq --arg default "$default_model" --arg model "$model" --argjson thin
   "$repository/claude-code/settings.json")
 mockup_arguments=()
 if node_path=$(command -v node); then
-  mockup_arguments=(--mcp-config "$(jq -cn --arg node "$node_path" --arg server "$repository/mockup/dist/mcp.mjs" '{mcpServers: {mockup: {command: $node, args: [$server]}}}')")
+  mockups_folder=$loco_config_directory/mockups
+  mkdir -p "$mockups_folder"
+  mockup_arguments=(--mcp-config "$(jq -cn --arg node "$node_path" --arg server "$repository/mockup/dist/mcp.mjs" --arg mockups "$mockups_folder" '{mcpServers: {mockup: {command: $node, args: [$server, $mockups]}}}')" --add-dir "$mockups_folder")
 else
   echo "loco: node not found, so this session has no show_mockup tool; install Node.js to get it" >&2
 fi

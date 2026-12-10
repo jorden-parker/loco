@@ -33,7 +33,7 @@ test("a brief is saved as markdown with every section and the next step", async 
   assert.match(markdown, /- Know which invoices are overdue and by how much\n/);
   assert.match(result.text, /mockups\/invoicing-app\/brief\.md/);
   assert.match(result.text, /new session/);
-  assert.match(result.text, /\/loco:mockup/);
+  assert.ok(result.text.includes(`/loco:mockup ${join(directory, "invoicing-app", "brief.md")}`), result.text);
   assert.match(result.text, /\/mockup/);
 });
 
@@ -93,7 +93,8 @@ test("a project folder that is a symlink is refused, and a symlinked brief is re
 });
 
 test("the brief tool description names the sections and the words to avoid", () => {
-  const description = briefToolDescription();
+  const description = briefToolDescription("/home/me/.loco/mockups");
+  assert.match(description, /\/home\/me\/\.loco\/mockups\/<name>\/brief\.md/);
   for (const field of ["purpose", "people", "jobs", "data", "rules", "states", "constraints", "left_out"]) assert.match(description, new RegExp(field));
   assert.match(description, /dashboard/);
 });

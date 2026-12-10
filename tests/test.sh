@@ -250,14 +250,14 @@ mkdir "$workspace/claude-mockup-project"
 : >"$requests"
 (cd "$workspace/claude-mockup-project" && CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" --dangerously-skip-permissions -p "call show_mockup with {\"name\": \"claude-screen\", \"spec\": {\"root\": \"go\", \"elements\": {\"go\": {\"type\": \"Button\", \"props\": {\"label\": \"Go\"}}}}} now" </dev/null >/dev/null)
 expect 'map(select(.body.tools | length > 0)) | length > 0 and all([.body.tools[].name] | index("mcp__mockup__show_mockup") != null)' "claude code offers the mockup tool"
-jq -e '.elements.go.props.label == "Go"' "$workspace/claude-mockup-project/mockups/claude-mockup-project/claude-screen.json" >/dev/null || { echo "FAIL: claude code shows a mockup" >&2; exit 1; }
+jq -e '.elements.go.props.label == "Go"' "$LOCO_HOME/mockups/claude-mockup-project/claude-screen.json" >/dev/null || { echo "FAIL: claude code shows a mockup" >&2; exit 1; }
 echo "ok: claude code shows a mockup"
 : >"$requests"
 (cd "$workspace/claude-mockup-project" && CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" -p "/loco:mockup a pricing page with three plans" </dev/null >/dev/null)
 expect 'map(select(.path == "/v1/messages")) | length > 0 and any(tostring | contains("Use the show_mockup tool to show me this as a UI mockup: a pricing page with three plans"))' "claude code has a /loco:mockup command"
 : >"$requests"
 (cd "$workspace/claude-mockup-project" && CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" --dangerously-skip-permissions -p "call save_brief with {\"name\": \"Notes\", \"purpose\": \"Keep class notes\", \"people\": [\"Students\"], \"jobs\": [\"Find last week's notes\"], \"data\": [\"Note: title, body, date\"]} now" </dev/null >/dev/null)
-grep -q '^## Jobs' "$workspace/claude-mockup-project/mockups/notes/brief.md" || { echo "FAIL: claude code saves a brief" >&2; exit 1; }
+grep -q '^## Jobs' "$LOCO_HOME/mockups/notes/brief.md" || { echo "FAIL: claude code saves a brief" >&2; exit 1; }
 echo "ok: claude code saves a brief"
 : >"$requests"
 (cd "$workspace/claude-mockup-project" && CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" -p "/loco:brief a recipe app for busy parents" </dev/null >/dev/null)
@@ -307,7 +307,9 @@ echo "ok: claude code starts without inherited variables"
 
 PATH="$workspace/claude-stub:$PATH" "$repository/libexec/run-claude"
 mockup_server_config=$(grep -A1 -xF -- --mcp-config "$workspace/claude-args.log" | tail -1)
-jq -e --arg node "$(command -v node)" --arg server "$repository/mockup/dist/mcp.mjs" '.mcpServers.mockup == {command: $node, args: [$server]}' <<<"$mockup_server_config" >/dev/null || { echo "FAIL: claude code starts the mockup server with node's full path: $mockup_server_config" >&2; exit 1; }
+jq -e --arg node "$(command -v node)" --arg server "$repository/mockup/dist/mcp.mjs" --arg mockups "$LOCO_HOME/mockups" '.mcpServers.mockup == {command: $node, args: [$server, $mockups]}' <<<"$mockup_server_config" >/dev/null || { echo "FAIL: claude code starts the mockup server with node's full path: $mockup_server_config" >&2; exit 1; }
+[[ $(grep -A1 -xF -- --add-dir "$workspace/claude-args.log" | tail -1) == "$LOCO_HOME/mockups" ]] || { echo "FAIL: claude code can read loco's mockups folder" >&2; exit 1; }
+echo "ok: claude code can read loco's mockups folder"
 echo "ok: claude code starts the mockup server with node's full path"
 mkdir "$workspace/no-node-bin"
 ln -s "$(command -v jq)" "$workspace/no-node-bin/jq"
@@ -411,12 +413,17 @@ echo "ok: pi asks before writing outside the project"
 pi_tool bash "{\"command\": \"cat $workspace/pi-outside/notes.txt\"}" | grep -q outside-secret && { echo "FAIL: pi asks before bash touches outside the project" >&2; exit 1; }
 grep -q inside-secret <<<"$(pi_tool bash '{"command": "cat notes.txt 2>/dev/null"}')" || { echo "FAIL: pi runs bash inside the project" >&2; exit 1; }
 echo "ok: pi asks before bash touches outside the project"
-grep -q 'Showing "pi-screen"' <<<"$(pi_tool show_mockup "{\"name\": \"pi-screen\", \"spec\": {\"root\": \"go\", \"elements\": {\"go\": {\"type\": \"Button\", \"props\": {\"label\": \"Go\"}}}}}")" && jq -e '.elements.go.props.label == "Go"' "$workspace/pi-project/mockups/pi-project/pi-screen.json" >/dev/null || { echo "FAIL: pi shows a mockup" >&2; exit 1; }
+grep -q 'Showing "pi-screen"' <<<"$(pi_tool show_mockup "{\"name\": \"pi-screen\", \"spec\": {\"root\": \"go\", \"elements\": {\"go\": {\"type\": \"Button\", \"props\": {\"label\": \"Go\"}}}}}")" && jq -e '.elements.go.props.label == "Go"' "$LOCO_HOME/mockups/pi-project/pi-screen.json" >/dev/null || { echo "FAIL: pi shows a mockup" >&2; exit 1; }
+grep -q '"Go"' <<<"$(pi_tool read "{\"path\": \"$LOCO_HOME/mockups/pi-project/pi-screen.json\"}")" || { echo "FAIL: pi reads loco's mockups folder" >&2; exit 1; }
+echo "ok: pi reads loco's mockups folder"
+pi_tool write "{\"path\": \"$LOCO_HOME/mockups/pi-project/written.json\", \"content\": \"x\"}" >/dev/null
+[[ ! -e $LOCO_HOME/mockups/pi-project/written.json ]] || { echo "FAIL: pi asks before writing to loco's mockups folder" >&2; exit 1; }
+echo "ok: pi asks before writing to loco's mockups folder"
 echo "ok: pi shows a mockup"
 : >"$requests"
 (cd "$workspace/pi-project" && "$repository/libexec/run-pi" -p "/mockup a pricing page with three plans" </dev/null >/dev/null)
 expect 'length > 0 and any(tostring | contains("Use the show_mockup tool to show me this as a UI mockup: a pricing page with three plans"))' "pi has a /mockup command"
-grep -q 'Saved the brief' <<<"$(pi_tool save_brief "{\"name\": \"Notes\", \"purpose\": \"Keep class notes\", \"people\": [\"Students\"], \"jobs\": [\"Find last week's notes\"], \"data\": [\"Note: title, body, date\"]}")" && grep -q '^## Jobs' "$workspace/pi-project/mockups/notes/brief.md" || { echo "FAIL: pi saves a brief" >&2; exit 1; }
+grep -q 'Saved the brief' <<<"$(pi_tool save_brief "{\"name\": \"Pi Notes\", \"purpose\": \"Keep class notes\", \"people\": [\"Students\"], \"jobs\": [\"Find last week's notes\"], \"data\": [\"Note: title, body, date\"]}")" && grep -q '^## Jobs' "$LOCO_HOME/mockups/pi-notes/brief.md" || { echo "FAIL: pi saves a brief" >&2; exit 1; }
 echo "ok: pi saves a brief"
 : >"$requests"
 (cd "$workspace/pi-project" && "$repository/libexec/run-pi" -p "/brief a recipe app for busy parents" </dev/null >/dev/null)
