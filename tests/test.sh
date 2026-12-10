@@ -241,6 +241,13 @@ echo "ok: claude code shows a mockup"
 : >"$requests"
 (cd "$workspace/claude-mockup-project" && CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" -p "/loco:mockup a pricing page with three plans" </dev/null >/dev/null)
 expect 'map(select(.path == "/v1/messages")) | length > 0 and any(tostring | contains("Use the show_mockup tool to show me this as a UI mockup: a pricing page with three plans"))' "claude code has a /loco:mockup command"
+: >"$requests"
+(cd "$workspace/claude-mockup-project" && CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" --dangerously-skip-permissions -p "call save_brief with {\"name\": \"Notes\", \"purpose\": \"Keep class notes\", \"people\": [\"Students\"], \"jobs\": [\"Find last week's notes\"], \"data\": [\"Note: title, body, date\"]} now" </dev/null >/dev/null)
+grep -q '^## Jobs' "$workspace/claude-mockup-project/briefs/notes.md" || { echo "FAIL: claude code saves a brief" >&2; exit 1; }
+echo "ok: claude code saves a brief"
+: >"$requests"
+(cd "$workspace/claude-mockup-project" && CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" -p "/loco:brief a recipe app for busy parents" </dev/null >/dev/null)
+expect 'map(select(.path == "/v1/messages")) | length > 0 and any(tostring | contains("Write a clean-room design brief for this, and save it with the save_brief tool: a recipe app for busy parents"))' "claude code has a /loco:brief command"
 
 : >"$requests"
 reply=$(CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" --thinking off -p "hello" </dev/null)
@@ -395,6 +402,11 @@ echo "ok: pi shows a mockup"
 : >"$requests"
 (cd "$workspace/pi-project" && "$repository/libexec/run-pi" -p "/mockup a pricing page with three plans" </dev/null >/dev/null)
 expect 'length > 0 and any(tostring | contains("Use the show_mockup tool to show me this as a UI mockup: a pricing page with three plans"))' "pi has a /mockup command"
+grep -q 'Saved the brief' <<<"$(pi_tool save_brief "{\"name\": \"Notes\", \"purpose\": \"Keep class notes\", \"people\": [\"Students\"], \"jobs\": [\"Find last week's notes\"], \"data\": [\"Note: title, body, date\"]}")" && grep -q '^## Jobs' "$workspace/pi-project/briefs/notes.md" || { echo "FAIL: pi saves a brief" >&2; exit 1; }
+echo "ok: pi saves a brief"
+: >"$requests"
+(cd "$workspace/pi-project" && "$repository/libexec/run-pi" -p "/brief a recipe app for busy parents" </dev/null >/dev/null)
+expect 'length > 0 and any(tostring | contains("Write a clean-room design brief for this, and save it with the save_brief tool: a recipe app for busy parents"))' "pi has a /brief command"
 
 other_model="google/gemma-other"
 

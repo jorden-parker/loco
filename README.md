@@ -112,27 +112,42 @@ Both harnesses get a `show_mockup` tool, so the model can show you a UI mockup w
 
 1. checks the spec against [json-render](https://github.com/vercel-labs/json-render)'s component catalog. Any problems go back to the model to fix, and nothing is saved.
 2. saves it to `mockups/<name>.json` in the folder you started the session in.
-3. serves a viewer at `http://127.0.0.1:4747` (or a free port if 4747 is taken) and returns the link. The page lists every mockup in the folder and switches to a new one as soon as the model shows it.
+3. serves a viewer at `http://127.0.0.1:4747` (or a free port if 4747 is taken) and returns the link, with a list of the mockups already in the folder. The page lists every mockup and switches to a new one as soon as the model shows it. Its toolbar shows the mockup at desktop, tablet (768 px) or phone (390 px) width, in light or dark mode. Grids collapse to one column at phone width.
 
-Ask for one in plain words (`show me a mockup of a settings page with a profile form and a billing table`), or use the command, which tells the model to use the tool:
+Ask in plain words, or use the commands, which tell the model what to do step by step. Claude Code puts the plugin's name in front of plugin commands, so they are `/loco:mockup` and `/loco:brief` there; typing `/mockup` or `/brief` in the `/` menu finds them. In Pi they are `/mockup` and `/brief`.
 
-- Claude Code: `/loco:mockup a settings page with a profile form and a billing table`. Typing `/mockup` in the `/` menu finds it. Claude Code puts the plugin's name in front of plugin commands, and loco loads it as a plugin (`claude-code/plugin/`) for its own sessions only, so plain `claude` doesn't get it.
-- Pi: `/mockup a settings page with a profile form and a billing table`. `run-pi` loads the same file, `claude-code/plugin/commands/mockup.md`, as a prompt template.
+| To | Run |
+| --- | --- |
+| Mock up a new idea | `/loco:mockup a habit tracker home screen` |
+| Mock up every page and component in a spec or brief | `/loco:mockup docs/spec.md` |
+| Change a mockup, even from an earlier session | `/loco:mockup add a cancel button to page-billing` |
+| Write a brief for a new project | `/loco:brief a recipe app for busy parents` |
+| Write a clean-room brief of an existing app, to redesign it from scratch | `/loco:brief ~/src/my-app` |
 
-Claude Code asks before the first call, like any MCP tool. The tool description adds about 1,600 tokens to every request.
+From a spec, the model shows each page as `page-<name>` and each key component as `component-<name>` with its main states side by side. To change a mockup it didn't make in this session, it reads `mockups/<name>.json` first and resends the whole updated spec, so nothing you already have is lost.
+
+### Briefs
+
+`/loco:brief` writes a brief with the `save_brief` tool: what a product is for, with nothing about how it looks. For an existing app, the model reads its code, routes, data models and fixtures. It describes the jobs people do and the data the app holds, with real sample values, and lists the current screens, navigation and layout under "Left out on purpose" without describing them. For a new idea, it asks you up to 5 questions first.
+
+The tool saves `briefs/<name>.md` with these sections: purpose, people, jobs, data (all required), then rules, states, constraints, left out on purpose and open questions. It rejects interface words (page, screen, sidebar, modal, dialog, popup, tab, button, dropdown, dashboard, navbar, toolbar, layout, widget, wizard, click) in everything except constraints and the left-out list, and sends them back to the model as problems to fix. That keeps the brief about the product, not the old design.
+
+Then start a **new session** and run `/loco:mockup briefs/<name>.md`, so the model that designs never saw the old app.
+
+Claude Code asks before the first call of each tool, like any MCP tool. The two tool descriptions add about 2,400 tokens to every request.
 
 The tool is built to stay on your machine:
 
 - It makes no network requests. The server and the viewer are built into tree-shaken bundles in `mockup/dist/`, so library code the tool never uses isn't shipped, such as json-render's optional evaluator that calls Vercel's AI Gateway. A test fails if the bundle holds any URL beyond a short list of inert ones (schema IDs, XML namespaces, links in error messages). The viewer listens on 127.0.0.1 only and refuses requests addressed to any other host name, so a web page can't read your mockups through DNS rebinding.
-- The viewer's Content Security Policy lets the page load only its own files. An image or link URL in a spec can't fetch anything from the internet, and clicking a link to another site does nothing.
-- It writes only `.json` files inside `mockups/`, with names reduced to `a-z`, `0-9` and `-`. If `mockups/` is a symlink it refuses to write, and it replaces a symlinked mockup file rather than writing through it to the file the link points to.
+- The viewer's Content Security Policy lets the page load only its own files, and only the viewer itself can frame it (for the width preview). An image or link URL in a spec can't fetch anything from the internet, and clicking a link to another site does nothing.
+- It writes only `.json` files inside `mockups/` and `.md` files inside `briefs/`, with names reduced to `a-z`, `0-9` and `-`. If either folder is a symlink it refuses to write, and it replaces a symlinked file rather than writing through it to the file the link points to.
 - Using it installs nothing. The built bundles in `mockup/dist/` are committed, so `loco install` and `loco update` download no npm packages and run no build, and the tool needs only Node.js. If `node` isn't on your PATH, `run-claude` starts the session without the tool and says so. A test fails if the committed bundles don't match a fresh build of their source, and the build is reproducible.
 - The packages are only needed to change the tool, and they are pinned in `mockup/pnpm-lock.yaml`. `mockup/pnpm-workspace.yaml` makes pnpm refuse versions published less than 7 days ago, since most malicious releases are caught within days; a package whose publishing became less trusted than in earlier versions (for example, losing its provenance); subdependencies fetched from git or tarball URLs; and packages that want to run build scripts. It also leaves out `fsevents`, which only file watching needs.
 - It keeps the package count small: 121 packages, all pinned. Direct dependencies are pinned to exact versions, and the MCP server speaks the protocol itself in about 80 lines of Node.js instead of using the MCP SDK, which would add 90 packages for HTTP and OAuth features the tool doesn't use. Every package has a verified npm registry signature. Three build tools ship native binaries; two have build provenance, and `lightningcss`, which Tailwind and Vite need, has never published any. It runs only when you rebuild the bundles while changing the tool, never on a machine that just uses it.
 
-Claude Code starts the tool as an MCP server over stdin and stdout (`mockup/dist/mcp.mjs`, built from `mockup/mcp.mjs`). It exits when Claude Code closes the connection, so the viewer doesn't outlive the session. Pi has no MCP support, so `run-pi` loads it as an extension (`pi/mockup.ts`). Both use the bundled `mockup/studio.mjs`. To change the tool you need pnpm 10.26 or later, since older versions ignore the settings above. Run `pnpm install` in `mockup/`, make the change, then run `pnpm --dir mockup test`: it rebuilds the bundles and tests them. Commit `mockup/dist/` with the change.
+Claude Code starts the tool as an MCP server over stdin and stdout (`mockup/dist/mcp.mjs`, built from `mockup/mcp.mjs`). It exits when Claude Code closes the connection, so the viewer doesn't outlive the session. Pi has no MCP support, so `run-pi` loads both tools as an extension (`pi/mockup.ts`) and both commands as prompt templates from `claude-code/plugin/commands/`. Both harnesses use the bundled `mockup/studio.mjs` and `mockup/brief.mjs`. To change the tool you need pnpm 10.26 or later, since older versions ignore the settings above. Run `pnpm install` in `mockup/`, make the change, then run `pnpm --dir mockup test`: it rebuilds the bundles and tests them. Commit `mockup/dist/` with the change.
 
-To audit the packages again, run these in `mockup/`: `pnpm audit` (known vulnerabilities), `npm audit signatures` (registry signatures and provenance) and `pnpm install --frozen-lockfile` (checks the lockfile against the settings above). To update a package, change its exact version in `mockup/package.json` to one that is at least 7 days old, run `pnpm install` there, then `pnpm --dir mockup test`. Add `mockups/` to a project's `.gitignore` if you don't want to commit them.
+To audit the packages again, run these in `mockup/`: `pnpm audit` (known vulnerabilities), `npm audit signatures` (registry signatures and provenance) and `pnpm install --frozen-lockfile` (checks the lockfile against the settings above). To update a package, change its exact version in `mockup/package.json` to one that is at least 7 days old, run `pnpm install` there, then `pnpm --dir mockup test`. Add `mockups/` and `briefs/` to a project's `.gitignore` if you don't want to commit them.
 
 ## Using another model
 

@@ -1,4 +1,4 @@
 #!/usr/bin/env bash
 set -euo pipefail
 repository=$(cd "$(dirname "$0")/.." && pwd)
-exec pi --provider lmstudio --model qwen/qwen4-35b-a3b --extension "$repository/pi/safe-settings.ts" --extension "$repository/pi/mockup.ts" --prompt-template "$repository/claude-code/plugin/commands/mockup.md" "$@"
+exec pi --provider lmstudio --model qwen/qwen4-35b-a3b --extension "$repository/pi/safe-settings.ts" --extension "$repository/pi/mockup.ts" --prompt-template "$repository/claude-code/plugin/commands/mockup.md" --prompt-template "$repository/claude-code/plugin/commands/brief.md" "$@"

@@ -5,8 +5,25 @@ import { shadcnComponents } from "@json-render/shadcn";
 import { catalog } from "../catalog.mjs";
 import "./style.css";
 
-const { registry } = defineRegistry(catalog, { components: shadcnComponents });
+const responsiveColumns = {
+  1: "grid-cols-1",
+  2: "grid-cols-1 sm:grid-cols-2",
+  3: "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3",
+  4: "grid-cols-1 sm:grid-cols-2 lg:grid-cols-4",
+  5: "grid-cols-1 sm:grid-cols-2 lg:grid-cols-5",
+  6: "grid-cols-1 sm:grid-cols-3 lg:grid-cols-6",
+};
+const gridGaps = { sm: "gap-2", md: "gap-3", lg: "gap-4", xl: "gap-6" };
+
+function ResponsiveGrid({ props, children }) {
+  const columns = Math.max(1, Math.min(6, props.columns ?? 1));
+  return <div className={`grid ${responsiveColumns[columns]} ${gridGaps[props.gap] ?? gridGaps.md}`}>{children}</div>;
+}
+
+const { registry } = defineRegistry(catalog, { components: { ...shadcnComponents, Grid: ResponsiveGrid } });
 const refreshMilliseconds = 1000;
+const widths = { Desktop: "100%", Tablet: "768px", Mobile: "390px" };
+const themes = ["Light", "Dark"];
 
 function useMockupList() {
   const [mockups, setMockups] = useState([]);
@@ -26,18 +43,14 @@ function useMockupList() {
   return mockups;
 }
 
-function useSelectedName(mockups) {
+function useHashName() {
   const [hashName, setHashName] = useState(() => location.hash.slice(1));
-  const newest = mockups[0];
   useEffect(() => {
     const followHash = () => setHashName(location.hash.slice(1));
     addEventListener("hashchange", followHash);
     return () => removeEventListener("hashchange", followHash);
   }, []);
-  useEffect(() => {
-    if (newest && newest.updated > performance.timeOrigin) location.hash = newest.name;
-  }, [newest?.name, newest?.updated]);
-  return hashName || newest?.name;
+  return hashName;
 }
 
 function useSpec(name, updated) {
@@ -51,14 +64,65 @@ function useSpec(name, updated) {
   return spec;
 }
 
-function App() {
+function useStoredChoice(key, choices) {
+  const [choice, setChoice] = useState(() => (choices.includes(localStorage.getItem(key)) ? localStorage.getItem(key) : choices[0]));
+  useEffect(() => localStorage.setItem(key, choice), [key, choice]);
+  return [choice, setChoice];
+}
+
+function useTheme(theme) {
+  useEffect(() => document.documentElement.classList.toggle("dark", theme === "Dark"), [theme]);
+}
+
+function MockupFrame() {
   const mockups = useMockupList();
-  const selectedName = useSelectedName(mockups);
-  const selected = mockups.find((mockup) => mockup.name === selectedName);
-  const spec = useSpec(selectedName, selected?.updated);
+  const name = useHashName();
+  const selected = mockups.find((mockup) => mockup.name === name);
+  const spec = useSpec(name, selected?.updated);
+  useTheme(new URLSearchParams(location.search).get("theme"));
   return (
-    <div className="flex min-h-screen">
-      <nav className="w-56 shrink-0 border-r bg-muted/40 p-3 text-sm">
+    <main className="min-h-screen p-6">
+      {spec && (
+        <JSONUIProvider key={`${name}-${selected?.updated}`} registry={registry} initialState={spec.state ?? {}}>
+          <Renderer spec={spec} registry={registry} />
+        </JSONUIProvider>
+      )}
+    </main>
+  );
+}
+
+function ChoiceGroup({ label, choices, value, onChange }) {
+  return (
+    <div role="group" aria-label={label} className="flex rounded-md border p-0.5">
+      {choices.map((choice) => (
+        <button
+          key={choice}
+          type="button"
+          aria-pressed={choice === value}
+          onClick={() => onChange(choice)}
+          className={`rounded px-2.5 py-1 text-xs ${choice === value ? "bg-accent font-medium" : "text-muted-foreground hover:text-foreground"}`}
+        >
+          {choice}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function Studio() {
+  const mockups = useMockupList();
+  const hashName = useHashName();
+  const [width, setWidth] = useStoredChoice("mockup-width", Object.keys(widths));
+  const [theme, setTheme] = useStoredChoice("mockup-theme", themes);
+  useTheme(theme);
+  const newest = mockups[0];
+  useEffect(() => {
+    if (newest && newest.updated > performance.timeOrigin) location.hash = newest.name;
+  }, [newest?.name, newest?.updated]);
+  const selectedName = hashName || newest?.name;
+  return (
+    <div className="flex h-screen">
+      <nav className="w-56 shrink-0 overflow-y-auto border-r bg-muted/40 p-3 text-sm">
         <p className="px-2 pb-2 font-medium text-muted-foreground">Mockups</p>
         {mockups.length === 0 && <p className="px-2 text-muted-foreground">None yet. Ask the model for one.</p>}
         {mockups.map((mockup) => (
@@ -71,13 +135,23 @@ function App() {
           </a>
         ))}
       </nav>
-      <main className="flex-1 p-8">
-        {spec && (
-          <JSONUIProvider key={`${selectedName}-${selected?.updated}`} registry={registry} initialState={spec.state ?? {}}>
-            <Renderer spec={spec} registry={registry} />
-          </JSONUIProvider>
-        )}
-      </main>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="flex items-center gap-3 border-b px-4 py-2">
+          <span className="mr-auto truncate text-sm font-medium">{selectedName}</span>
+          <ChoiceGroup label="Width" choices={Object.keys(widths)} value={width} onChange={setWidth} />
+          <ChoiceGroup label="Theme" choices={themes} value={theme} onChange={setTheme} />
+        </header>
+        <div className="flex flex-1 justify-center overflow-auto bg-muted/30">
+          {selectedName && (
+            <iframe
+              title={selectedName}
+              src={`/?frame=1&theme=${theme}#${selectedName}`}
+              style={{ width: widths[width] }}
+              className="h-full max-w-full border-x bg-background"
+            />
+          )}
+        </div>
+      </div>
     </div>
   );
 }
@@ -91,8 +165,5 @@ addEventListener(
   true,
 );
 
-createRoot(document.getElementById("root")).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-);
+const isFrame = new URLSearchParams(location.search).has("frame");
+createRoot(document.getElementById("root")).render(<StrictMode>{isFrame ? <MockupFrame /> : <Studio />}</StrictMode>);

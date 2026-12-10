@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { startStudio, toolDescription } from "./studio.mjs";
+import { briefInputSchema, briefToolDescription, saveBrief } from "./brief.mjs";
 
 const supportedProtocolVersions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const showMockupTool = {
@@ -15,6 +16,7 @@ const showMockupTool = {
     required: ["name", "spec"],
   },
 };
+const saveBriefTool = { name: "save_brief", description: briefToolDescription(), inputSchema: briefInputSchema };
 let studio;
 
 class ProtocolError extends Error {
@@ -29,6 +31,10 @@ function textResult(text, isError) {
 }
 
 async function callTool({ name, arguments: input } = {}) {
+  if (name === saveBriefTool.name) {
+    const result = await saveBrief({ directory: join(process.cwd(), "briefs"), input });
+    return textResult(result.text, result.isError);
+  }
   if (name !== showMockupTool.name) throw new ProtocolError(-32602, `Unknown tool: ${name}`);
   if (typeof input?.name !== "string" || typeof input?.spec !== "object" || input.spec === null || Array.isArray(input.spec)) {
     return textResult("show_mockup needs a string name and an object spec.", true);
@@ -45,7 +51,7 @@ const handlers = {
     serverInfo: { name: "mockup", version: "1.0.0" },
   }),
   ping: () => ({}),
-  "tools/list": () => ({ tools: [showMockupTool] }),
+  "tools/list": () => ({ tools: [showMockupTool, saveBriefTool] }),
   "tools/call": callTool,
 };
 

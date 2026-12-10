@@ -63,6 +63,18 @@ test("showing a mockup saves it and serves it to the viewer", () =>
     assert.deepEqual(served, saved);
   }));
 
+test("showing a mockup lists the other mockups in the project, newest first", () =>
+  withStudio(async (studio) => {
+    await studio.show("first", settingsPage);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const result = await studio.show("second", settingsPage);
+    assert.match(result.text, /Mockups in this project: second, first/);
+  }));
+
+test("the tool description says how to change a mockup from an earlier session", () => {
+  assert.match(toolDescription(), /read mockups\/<name>\.json/);
+});
+
 test("an invalid mockup is not saved and the problems go back to the model", () =>
   withStudio(async (studio, directory) => {
     const result = await studio.show("broken", { root: "x", elements: { x: { type: "Nope", props: {} } } });
@@ -90,6 +102,7 @@ test("the viewer page blocks requests to other hosts", () =>
     assert.match(policy, /img-src 'self' data:/);
     assert.match(policy, /form-action 'none'/);
     assert.match(policy, /base-uri 'none'/);
+    assert.match(policy, /frame-ancestors 'self'/);
   }));
 
 function statusFor(url, host) {

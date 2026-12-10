@@ -1,11 +1,12 @@
 import { createServer } from "node:http";
-import { lstat, mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
+import { lstat, readdir, readFile } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { validateSpec } from "@json-render/core";
 import { shadcnComponentDefinitions } from "@json-render/shadcn/catalog";
 import { catalog } from "./catalog.mjs";
+import { slugFor, writeInsideFolder } from "./safe-write.mjs";
 
 export const componentNames = Object.keys(shadcnComponentDefinitions);
 
@@ -13,7 +14,7 @@ const viewerDirectory = fileURLToPath(new URL("./public/", import.meta.url));
 const mockupFileName = /^[a-z0-9-]+\.json$/;
 const assetPath = /^\/assets\/[\w.-]+$/;
 const contentTypes = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".woff2": "font/woff2", ".svg": "image/svg+xml" };
-const contentSecurityPolicy = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const contentSecurityPolicy = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
 const localHostNames = new Set(["127.0.0.1", "localhost"]);
 
 function describeType(jsonSchema) {
@@ -44,7 +45,8 @@ export function toolDescription() {
     "Show a UI mockup to the user in their browser, built from shadcn/ui components. You write no code: describe the screen as a JSON spec and this tool renders it, saves it to mockups/<name>.json and returns the link to give the user.",
     "Spec format: {root: <key>, elements: {<key>: {type, props, children: [<keys>]}}}. Every element is listed flat in elements; children lists the keys of the elements inside it, in order. Props marked ? may be left out.",
     'Example: {"root":"page","elements":{"page":{"type":"Card","props":{"title":"Sign in"},"children":["email","go"]},"email":{"type":"Input","props":{"label":"Email","name":"email","type":"email"}},"go":{"type":"Button","props":{"label":"Continue"}}}}',
-    "Use realistic sample data. To show sample text in an empty field, use placeholder: value is ignored unless bound to state. Showing the same name again replaces that mockup. If the tool reports problems, fix them and call it again.",
+    "The viewer shows each mockup at desktop, tablet and phone widths, and in light and dark mode. Grid columns collapse to one at phone width, so one spec works at every width. Use realistic sample data. To show sample text in an empty field, use placeholder: value is ignored unless bound to state. If the tool reports problems, fix them and call it again.",
+    "Showing the same name again replaces that mockup, so to change one, send its whole updated spec under the same name. If you didn't create it in this conversation, read mockups/<name>.json first and change that, so nothing the user already has is lost. The result lists the mockups that already exist.",
     "Components:",
     ...components,
   ].join("\n");
@@ -74,10 +76,6 @@ export function prepareSpec(input) {
     problems.push(...validateSpec(spec).issues.filter((issue) => issue.severity === "error").map((issue) => issue.message));
   }
   return { spec, problems };
-}
-
-function slugFor(name) {
-  return String(name).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "mockup";
 }
 
 async function listMockups(directory) {
@@ -146,15 +144,14 @@ export async function startStudio({ directory, port = 4747 }) {
     if (problems.length > 0) {
       return { isError: true, text: `The mockup was not shown. Fix these problems and call show_mockup again:\n${problems.map((problem) => `- ${problem}`).join("\n")}` };
     }
-    const slug = slugFor(name);
-    await mkdir(directory, { recursive: true });
-    if (!(await lstat(directory)).isDirectory()) {
-      return { isError: true, text: `The mockup was not saved: ${directory} is a symlink, and mockups are only written to a real folder.` };
-    }
-    const temporaryPath = join(directory, `.${slug}.${process.pid}.tmp`);
-    await writeFile(temporaryPath, `${JSON.stringify(spec, null, 2)}\n`, { flag: "wx" });
-    await rename(temporaryPath, join(directory, `${slug}.json`));
-    return { isError: false, text: `Showing "${slug}" at ${url}/#${slug} (saved to ${join(directory, `${slug}.json`)}). Give the user this link.` };
+    const slug = slugFor(name, "mockup");
+    const refusal = await writeInsideFolder(directory, `${slug}.json`, `${JSON.stringify(spec, null, 2)}\n`);
+    if (refusal) return { isError: true, text: `The mockup was not saved: ${refusal}` };
+    const names = (await listMockups(directory)).map((mockup) => mockup.name);
+    return {
+      isError: false,
+      text: `Showing "${slug}" at ${url}/#${slug} (saved to ${join(directory, `${slug}.json`)}). Give the user this link.\nMockups in this project: ${names.join(", ")}`,
+    };
   }
 
   return { url, show, close: () => new Promise((resolve) => server.close(resolve)) };

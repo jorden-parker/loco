@@ -45,7 +45,8 @@ test("the mcp server speaks the protocol and offers show_mockup", async () => {
     assert.deepEqual((await client.request("ping")).result, {});
 
     const { tools } = (await client.request("tools/list")).result;
-    assert.deepEqual(tools.map((tool) => tool.name), ["show_mockup"]);
+    assert.deepEqual(tools.map((tool) => tool.name), ["show_mockup", "save_brief"]);
+    assert.deepEqual(tools[1].inputSchema.required, ["name", "purpose", "people", "jobs", "data"]);
     assert.match(tools[0].description, /Card/);
     assert.deepEqual(tools[0].inputSchema.required, ["name", "spec"]);
 
@@ -61,6 +62,13 @@ test("the mcp server speaks the protocol and offers show_mockup", async () => {
 
     const missingArguments = (await client.request("tools/call", { name: "show_mockup", arguments: {} })).result;
     assert.equal(missingArguments.isError, true);
+
+    const brief = (await client.request("tools/call", {
+      name: "save_brief",
+      arguments: { name: "notes", purpose: "Keep notes", people: ["Students"], jobs: ["Find last week's notes"], data: ["Note: title, body, date"] },
+    })).result;
+    assert.equal(brief.isError, false, brief.content[0].text);
+    assert.match(brief.content[0].text, /briefs\/notes\.md/);
 
     const unknownTool = await client.request("tools/call", { name: "nope", arguments: {} });
     assert.equal(unknownTool.error.code, -32602);

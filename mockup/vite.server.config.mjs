@@ -8,7 +8,7 @@ export default defineConfig({
     emptyOutDir: false,
     minify: true,
     rolldownOptions: {
-      input: { mcp: "mcp.mjs", studio: "studio.mjs" },
+      input: { mcp: "mcp.mjs", studio: "studio.mjs", brief: "brief.mjs" },
       output: { entryFileNames: "[name].mjs", chunkFileNames: "[name]-[hash].mjs" },
     },
   },

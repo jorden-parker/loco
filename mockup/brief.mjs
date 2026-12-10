@@ -1,0 +1,86 @@
+import { join } from "node:path";
+import { slugFor, writeInsideFolder } from "./safe-write.mjs";
+
+const sections = [
+  { field: "purpose", heading: "Purpose", required: true, isList: false, guidance: "the problem the product solves, in one short paragraph" },
+  { field: "people", heading: "People", required: true, isList: true, guidance: "who uses it and what each of them is trying to get done" },
+  { field: "jobs", heading: "Jobs", required: true, isList: true, guidance: "each task in the user's words, such as \"know which invoices are overdue\"" },
+  { field: "data", heading: "Data", required: true, isList: true, guidance: "each kind of thing with its fields and real sample values, such as \"Invoice: number, client, amount, status (e.g. INV-1042, Acme Ltd, $1,200, overdue)\"" },
+  { field: "rules", heading: "Rules", required: false, isList: true, guidance: "actions, permissions and limits" },
+  { field: "states", heading: "States", required: false, isList: true, guidance: "what can be empty, slow, failing or very large" },
+  { field: "constraints", heading: "Constraints", required: false, isList: true, guidance: "platform, scale, accessibility and integrations that must stay" },
+  { field: "left_out", heading: "Left out on purpose", required: false, isList: true, guidance: "for an existing app, the current screens, navigation and layout, named so the designer knows they exist but doesn't copy them" },
+  { field: "open_questions", heading: "Open questions", required: false, isList: true, guidance: "anything still undecided" },
+];
+const checkedForInterfaceWords = new Set(["purpose", "people", "jobs", "data", "rules", "states"]);
+const interfaceWords = ["page", "screen", "sidebar", "modal", "dialog", "popup", "tab", "button", "dropdown", "dashboard", "navbar", "toolbar", "layout", "widget", "wizard", "click"];
+const interfaceWordPattern = new RegExp(`\\b(${interfaceWords.join("|")})s?\\b`, "gi");
+
+export const briefInputSchema = {
+  type: "object",
+  properties: {
+    name: { type: "string", description: "The product's name, such as Invoicing App" },
+    ...Object.fromEntries(
+      sections.map(({ field, isList, guidance }) => [field, isList ? { type: "array", items: { type: "string" }, description: guidance } : { type: "string", description: guidance }]),
+    ),
+  },
+  required: ["name", ...sections.filter(({ required }) => required).map(({ field }) => field)],
+};
+
+export function briefToolDescription() {
+  return [
+    "Save a clean-room design brief to briefs/<name>.md: what a product is for, with nothing about how it looks, so a designer can design it from scratch.",
+    `Fields: ${sections.map(({ field, required, guidance }) => `${field}${required ? "" : "?"} (${guidance})`).join("; ")}. Fields marked ? may be left out.`,
+    `In ${[...checkedForInterfaceWords].join(", ")}, describe tasks and data, never interface parts: words such as ${interfaceWords.join(", ")} are rejected. Constraints and left_out may name them.`,
+    "If the tool reports problems, fix them and call it again.",
+  ].join("\n");
+}
+
+function problemsIn(input) {
+  const problems = [];
+  if (typeof input?.name !== "string" || !input.name.trim()) problems.push("name: give the product a name");
+  for (const { field, required, isList } of sections) {
+    const value = input?.[field];
+    if (value === undefined && !required) continue;
+    if (isList) {
+      if (!Array.isArray(value) || value.some((item) => typeof item !== "string")) problems.push(`${field}: must be a list of strings`);
+      else if (required && value.filter((item) => item.trim()).length === 0) problems.push(`${field}: must not be empty`);
+    } else if (typeof value !== "string" || (required && !value.trim())) {
+      problems.push(`${field}: must be a non-empty string`);
+    }
+  }
+  for (const field of checkedForInterfaceWords) {
+    const value = input?.[field];
+    const lines = typeof value === "string" ? [value] : Array.isArray(value) ? value : [];
+    lines.forEach((line, index) => {
+      if (typeof line !== "string") return;
+      for (const match of line.matchAll(interfaceWordPattern)) {
+        const where = Array.isArray(value) ? `${field}[${index + 1}]` : field;
+        problems.push(`${where}: "${match[0].toLowerCase()}" names an interface part; describe the task or data instead`);
+      }
+    });
+  }
+  return problems;
+}
+
+function toMarkdown(input) {
+  const body = sections
+    .filter(({ field, isList }) => (isList ? input[field]?.length > 0 : input[field]))
+    .map(({ field, heading, isList }) => `## ${heading}\n\n${isList ? input[field].map((item) => `- ${item}`).join("\n") : input[field]}\n`);
+  return `# ${input.name.trim()} brief\n\n${body.join("\n")}`;
+}
+
+export async function saveBrief({ directory, input }) {
+  const problems = problemsIn(input);
+  if (problems.length > 0) {
+    return { isError: true, text: `The brief was not saved. Fix these problems and call save_brief again:\n${problems.map((problem) => `- ${problem}`).join("\n")}` };
+  }
+  const fileName = `${slugFor(input.name, "brief")}.md`;
+  const refusal = await writeInsideFolder(directory, fileName, toMarkdown(input));
+  if (refusal) return { isError: true, text: `The brief was not saved: ${refusal}` };
+  const relativePath = `briefs/${fileName}`;
+  return {
+    isError: false,
+    text: `Saved the brief to ${join(directory, fileName)}. Tell the user the next step: start a new session, so the design isn't influenced by anything seen here, and run /loco:mockup ${relativePath} in Claude Code or /mockup ${relativePath} in Pi.`,
+  };
+}
