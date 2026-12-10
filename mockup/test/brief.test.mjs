@@ -92,10 +92,32 @@ test("a project folder that is a symlink is refused, and a symlinked brief is re
   assert.ok((await lstat(join(directory, "invoicing-app", "brief.md"))).isFile());
 });
 
+test("links are kept whole, even when their address contains an interface word", async () => {
+  const directory = await briefsFolder();
+  const spec = "https://notion.so/team/Billing-Page-4f2a";
+  const designDoc = "[design doc](https://docs.google.com/document/d/1x/edit#heading=h.button)";
+  const result = await saveBrief({
+    directory,
+    input: { ...invoicingBrief, jobs: [`Follow the billing rules in ${spec}`], references: [designDoc, "https://github.com/acme/app/tree/main/docs/tabs"] },
+  });
+  assert.equal(result.isError, false, result.text);
+  const markdown = await readFile(join(directory, "invoicing-app", "brief.md"), "utf8");
+  assert.ok(markdown.includes(`- Follow the billing rules in ${spec}\n`));
+  assert.match(markdown, /\n## Links and references\n\n- \[design doc\]\(https:\/\/docs\.google\.com\/document\/d\/1x\/edit#heading=h\.button\)\n- https:\/\/github\.com\/acme\/app\/tree\/main\/docs\/tabs\n/);
+});
+
+test("an interface word next to a link is still reported", async () => {
+  const directory = await briefsFolder();
+  const result = await saveBrief({ directory, input: { ...invoicingBrief, jobs: ["Open the dashboard at https://example.com"] } });
+  assert.equal(result.isError, true);
+  assert.match(result.text, /"dashboard"/);
+});
+
 test("the brief tool description names the sections and the words to avoid", () => {
   const description = briefToolDescription("/home/me/.loco/mockups");
   assert.match(description, /\/home\/me\/\.loco\/mockups\/<name>\/brief\.md/);
   assert.match(description, /read \/home\/me\/\.loco\/mockups\/<name>\/brief\.md first/);
   for (const field of ["purpose", "people", "jobs", "data", "rules", "states", "constraints", "left_out"]) assert.match(description, new RegExp(field));
   assert.match(description, /dashboard/);
+  assert.match(description, /references/);
 });

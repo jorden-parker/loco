@@ -9,11 +9,13 @@ const sections = [
   { field: "rules", heading: "Rules", required: false, isList: true, guidance: "actions, permissions and limits" },
   { field: "states", heading: "States", required: false, isList: true, guidance: "what can be empty, slow, failing or very large" },
   { field: "constraints", heading: "Constraints", required: false, isList: true, guidance: "platform, scale, accessibility and integrations that must stay" },
+  { field: "references", heading: "Links and references", required: false, isList: true, guidance: "every link to a spec, doc, ticket, design or data source the user gave or the app points to, copied exactly as written, with a few words on what it is" },
   { field: "left_out", heading: "Left out on purpose", required: false, isList: true, guidance: "for an existing app, the current screens, navigation and layout, named so the designer knows they exist but doesn't copy them" },
   { field: "open_questions", heading: "Open questions", required: false, isList: true, guidance: "anything still undecided" },
 ];
 const checkedForInterfaceWords = new Set(["purpose", "people", "jobs", "data", "rules", "states"]);
 const interfaceWords = ["page", "screen", "sidebar", "modal", "dialog", "popup", "tab", "button", "dropdown", "dashboard", "navbar", "toolbar", "layout", "widget", "wizard", "click"];
+const linkPattern = /https?:\/\/[^\s)>\]]+/g;
 const interfaceWordPattern = new RegExp(`\\b(${interfaceWords.join("|")})s?\\b`, "gi");
 
 export const briefInputSchema = {
@@ -31,7 +33,7 @@ export function briefToolDescription(directory) {
   return [
     `Save a clean-room design brief to ${directory}/<name>/brief.md, the folder its mockups go in: what a product is for, with nothing about how it looks, so a designer can design it from scratch.`,
     `Fields: ${sections.map(({ field, required, guidance }) => `${field}${required ? "" : "?"} (${guidance})`).join("; ")}. Fields marked ? may be left out.`,
-    `In ${[...checkedForInterfaceWords].join(", ")}, describe tasks and data, never interface parts: words such as ${interfaceWords.join(", ")} are rejected. Constraints and left_out may name them.`,
+    `In ${[...checkedForInterfaceWords].join(", ")}, describe tasks and data, never interface parts: words such as ${interfaceWords.join(", ")} are rejected. Words inside links don't count. Constraints, references and left_out may name them.`,
     `Saving under the same name replaces that brief, so to change one, read ${directory}/<name>/brief.md first and send every section again with your changes, so nothing already in it is lost.`,
     "If the tool reports problems, fix them and call it again.",
   ].join("\n");
@@ -55,7 +57,7 @@ function problemsIn(input) {
     const lines = typeof value === "string" ? [value] : Array.isArray(value) ? value : [];
     lines.forEach((line, index) => {
       if (typeof line !== "string") return;
-      for (const match of line.matchAll(interfaceWordPattern)) {
+      for (const match of line.replace(linkPattern, " ").matchAll(interfaceWordPattern)) {
         const where = Array.isArray(value) ? `${field}[${index + 1}]` : field;
         problems.push(`${where}: "${match[0].toLowerCase()}" names an interface part; describe the task or data instead`);
       }
