@@ -93,5 +93,10 @@ settings=$(jq --arg default "$default_model" --arg model "$model" --argjson thin
   | .autoMemoryDirectory = $shared_memory_directory
   | .hooks.PreToolUse += [{matcher: "Edit|Write", hooks: [{type: "command", command: ($status_line_hook | @sh)}]}]' \
   "$repository/claude-code/settings.json")
-mockup_mcp_config=$(jq -n --arg server "$repository/mockup/dist/mcp.mjs" '{mcpServers: {mockup: {command: "node", args: [$server]}}}')
-exec claude --setting-sources user,project,local --settings "$settings" --mcp-config "$mockup_mcp_config" ${claude_arguments[@]+"${claude_arguments[@]}"}
+mockup_arguments=()
+if node_path=$(command -v node); then
+  mockup_arguments=(--mcp-config "$(jq -cn --arg node "$node_path" --arg server "$repository/mockup/dist/mcp.mjs" '{mcpServers: {mockup: {command: $node, args: [$server]}}}')")
+else
+  echo "loco: node not found, so this session has no show_mockup tool; install Node.js to get it" >&2
+fi
+exec claude --setting-sources user,project,local --settings "$settings" ${mockup_arguments[@]+"${mockup_arguments[@]}"} ${claude_arguments[@]+"${claude_arguments[@]}"}

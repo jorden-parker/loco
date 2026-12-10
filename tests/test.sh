@@ -23,6 +23,8 @@ expect() {
 
 pnpm --dir "$repository/mockup" --silent test >/dev/null || { echo "FAIL: mockup tests: pnpm --dir mockup test" >&2; exit 1; }
 echo "ok: mockup tests"
+[[ -z $(git -C "$repository" status --porcelain -- mockup/dist) ]] || { echo "FAIL: the committed mockup bundle matches its source; commit mockup/dist after pnpm --dir mockup test" >&2; exit 1; }
+echo "ok: the committed mockup bundle matches its source"
 jq -e --arg model "$model" '.apiKeyHelper == "" and .availableModels == [$model]' "$repository/claude-code/settings.json" >/dev/null || { echo "FAIL: claude code key helper and available models" >&2; exit 1; }
 echo "ok: claude code key helper and available models"
 jq -e '.attribution == {"commit": "", "pr": ""}' "$repository/claude-code/settings.json" >/dev/null || { echo "FAIL: claude code attribution disabled" >&2; exit 1; }
@@ -103,7 +105,7 @@ echo "ok: completions work when compinit ran first"
 
 upstream="$workspace/upstream"
 mkdir "$upstream"
-tar -C "$repository" --exclude .git --exclude node_modules --exclude dist -cf - . | tar -C "$upstream" -xf -
+tar -C "$repository" --exclude .git --exclude node_modules -cf - . | tar -C "$upstream" -xf -
 git -C "$upstream" init -q -b main
 git -C "$upstream" -c user.name=test -c user.email=test@example.com add -A
 git -C "$upstream" -c user.name=test -c user.email=test@example.com commit -qm initial
@@ -125,8 +127,9 @@ echo "ok: loco update keeps local settings edits"
 grep -qxF "export PATH=\"$workspace/clone/bin:\$PATH\"" "$workspace/zsh-update/.zshrc" || { echo "FAIL: loco update installs" >&2; exit 1; }
 ! grep -q 'completions/local-qwen.zsh' "$workspace/zsh-update/.zshrc" || { echo "FAIL: loco update removes the old completion line" >&2; exit 1; }
 echo "ok: loco update pulls and installs"
-[[ -f $workspace/clone/mockup/dist/public/index.html && -f $workspace/clone/mockup/dist/mcp.mjs ]] || { echo "FAIL: loco update builds the mockup viewer" >&2; exit 1; }
-echo "ok: loco update builds the mockup viewer"
+handshake='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{}}}'
+[[ ! -e $workspace/clone/mockup/node_modules ]] && node "$workspace/clone/mockup/dist/mcp.mjs" <<<"$handshake" | jq -e '.result.serverInfo.name == "mockup"' >/dev/null || { echo "FAIL: a fresh clone runs the mockup server without installing packages" >&2; exit 1; }
+echo "ok: a fresh clone runs the mockup server without installing packages"
 
 cd "$workspace"
 
@@ -277,6 +280,16 @@ env "${inherited_assignments[@]}" PATH="$workspace/claude-stub:$PATH" "$reposito
 leaked=$(grep -E "^($(IFS='|'; echo "${inherited_variables[*]}"))=inherited" "$workspace/claude-env.log" | cut -d= -f1 || true)
 [[ -z $leaked ]] || { echo "FAIL: claude code starts without inherited variables:" $leaked >&2; exit 1; }
 echo "ok: claude code starts without inherited variables"
+
+PATH="$workspace/claude-stub:$PATH" "$repository/libexec/run-claude"
+mockup_server_config=$(grep -A1 -xF -- --mcp-config "$workspace/claude-args.log" | tail -1)
+jq -e --arg node "$(command -v node)" --arg server "$repository/mockup/dist/mcp.mjs" '.mcpServers.mockup == {command: $node, args: [$server]}' <<<"$mockup_server_config" >/dev/null || { echo "FAIL: claude code starts the mockup server with node's full path: $mockup_server_config" >&2; exit 1; }
+echo "ok: claude code starts the mockup server with node's full path"
+mkdir "$workspace/no-node-bin"
+ln -s "$(command -v jq)" "$workspace/no-node-bin/jq"
+warning=$(PATH="$workspace/no-node-bin:$workspace/claude-stub:/usr/bin:/bin" "$repository/libexec/run-claude" 2>&1 >/dev/null)
+! grep -qxF -- --mcp-config "$workspace/claude-args.log" && grep -q "node" <<<"$warning" || { echo "FAIL: claude code starts without the mockup tool when node is missing: $warning" >&2; exit 1; }
+echo "ok: claude code starts without the mockup tool when node is missing"
 
 mkdir "$workspace/lms-loaded"
 cat >"$workspace/lms-loaded/lms" <<STUB

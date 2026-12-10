@@ -7,7 +7,7 @@ Runs Claude Code or Pi on a model served by LM Studio. It comes configured for `
 - At least 22 GB of memory for the model ([model page](https://lmstudio.ai/models/qwen/qwen4-35b-a3b)). A 128K context needs more on top.
 - LM Studio 0.4.30 or later, with the `lms` command
 - Claude Code, Pi, or both
-- Node.js and pnpm 10.26 or later, for the mockup tool
+- Node.js 18 or later, for the mockup tool
 
 ## Setup
 
@@ -23,7 +23,7 @@ To run `loco` from any directory, with tab completion for its arguments (zsh):
 bin/loco install
 ```
 
-Only `loco` goes on your PATH; the helper scripts stay in `libexec/`. Install also builds the [mockup tool](#mockups) in `mockup/`. To get the latest version later:
+Only `loco` goes on your PATH; the helper scripts stay in `libexec/`. To get the latest version later:
 
 ```sh
 loco update
@@ -121,10 +121,11 @@ The tool is built to stay on your machine:
 - It makes no network requests. The server and the viewer are built into tree-shaken bundles in `mockup/dist/`, so library code the tool never uses isn't shipped, such as json-render's optional evaluator that calls Vercel's AI Gateway. A test fails if the bundle holds any URL beyond a short list of inert ones (schema IDs, XML namespaces, links in error messages). The viewer listens on 127.0.0.1 only and refuses requests addressed to any other host name, so a web page can't read your mockups through DNS rebinding.
 - The viewer's Content Security Policy lets the page load only its own files. An image or link URL in a spec can't fetch anything from the internet, and clicking a link to another site does nothing.
 - It writes only `.json` files inside `mockups/`, with names reduced to `a-z`, `0-9` and `-`. If `mockups/` is a symlink it refuses to write, and it replaces a symlinked mockup file rather than writing through it to the file the link points to.
-- `loco install` and `loco update` install the packages pinned in `mockup/pnpm-lock.yaml` with pnpm, with install scripts turned off, then build the viewer. They skip both steps when nothing has changed since the last build, and skip the tool with a message if pnpm is missing or older than 10.26. `mockup/pnpm-workspace.yaml` makes pnpm refuse versions published less than 7 days ago, since most malicious releases are caught within days; a package whose publishing became less trusted than in earlier versions (for example, losing its provenance); subdependencies fetched from git or tarball URLs; and packages that want to run build scripts. It also leaves out `fsevents`, which only file watching needs.
-- It keeps the package count small: 121 packages, all pinned. Direct dependencies are pinned to exact versions, and the MCP server speaks the protocol itself in about 80 lines of Node.js instead of using the MCP SDK, which would add 90 packages for HTTP and OAuth features the tool doesn't use. Every package has a verified npm registry signature. Three build tools ship native binaries; two have build provenance, and `lightningcss`, which Tailwind and Vite need, has never published any. It runs only while `loco install` builds the viewer.
+- Using it installs nothing. The built bundles in `mockup/dist/` are committed, so `loco install` and `loco update` download no npm packages and run no build, and the tool needs only Node.js. If `node` isn't on your PATH, `run-claude` starts the session without the tool and says so. A test fails if the committed bundles don't match a fresh build of their source, and the build is reproducible.
+- The packages are only needed to change the tool, and they are pinned in `mockup/pnpm-lock.yaml`. `mockup/pnpm-workspace.yaml` makes pnpm refuse versions published less than 7 days ago, since most malicious releases are caught within days; a package whose publishing became less trusted than in earlier versions (for example, losing its provenance); subdependencies fetched from git or tarball URLs; and packages that want to run build scripts. It also leaves out `fsevents`, which only file watching needs.
+- It keeps the package count small: 121 packages, all pinned. Direct dependencies are pinned to exact versions, and the MCP server speaks the protocol itself in about 80 lines of Node.js instead of using the MCP SDK, which would add 90 packages for HTTP and OAuth features the tool doesn't use. Every package has a verified npm registry signature. Three build tools ship native binaries; two have build provenance, and `lightningcss`, which Tailwind and Vite need, has never published any. It runs only when you rebuild the bundles while changing the tool, never on a machine that just uses it.
 
-Claude Code starts the tool as an MCP server over stdin and stdout (`mockup/dist/mcp.mjs`, built from `mockup/mcp.mjs`). It exits when Claude Code closes the connection, so the viewer doesn't outlive the session. Pi has no MCP support, so `run-pi` loads it as an extension (`pi/mockup.ts`). Both use the bundled `mockup/studio.mjs`. After changing anything in `mockup/`, run `pnpm --dir mockup test`: it rebuilds the bundles and tests them.
+Claude Code starts the tool as an MCP server over stdin and stdout (`mockup/dist/mcp.mjs`, built from `mockup/mcp.mjs`). It exits when Claude Code closes the connection, so the viewer doesn't outlive the session. Pi has no MCP support, so `run-pi` loads it as an extension (`pi/mockup.ts`). Both use the bundled `mockup/studio.mjs`. To change the tool you need pnpm 10.26 or later, since older versions ignore the settings above. Run `pnpm install` in `mockup/`, make the change, then run `pnpm --dir mockup test`: it rebuilds the bundles and tests them. Commit `mockup/dist/` with the change.
 
 To audit the packages again, run these in `mockup/`: `pnpm audit` (known vulnerabilities), `npm audit signatures` (registry signatures and provenance) and `pnpm install --frozen-lockfile` (checks the lockfile against the settings above). To update a package, change its exact version in `mockup/package.json` to one that is at least 7 days old, run `pnpm install` there, then `pnpm --dir mockup test`. Add `mockups/` to a project's `.gitignore` if you don't want to commit them.
 

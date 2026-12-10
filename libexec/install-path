@@ -45,6 +45,5 @@ for line in "$path_line" "$completion_line"; do
   fi
 done
 "$repository/libexec/sync-claude-settings" "$repository/claude-code/settings.json"
-"$repository/libexec/build-mockup"
 echo "loco's claude code settings: ${XDG_CONFIG_HOME:-$HOME/.config}/loco/claude-code/settings.json"
 echo "open a new terminal to use loco and its completions"
