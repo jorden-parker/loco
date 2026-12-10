@@ -1,9 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { lstat, mkdir, mkdtemp, readFile, symlink, writeFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { browserPath, componentNames, prepareSpec, startStudio, themeNames, toolDescription } from "../dist/studio.mjs";
 
 const settingsPage = {
@@ -37,7 +39,7 @@ test("a spec that is not an object is reported", () => {
 test("the tool description names every component and stays short", () => {
   const description = toolDescription();
   for (const name of componentNames) assert.match(description, new RegExp(`\\b${name}\\b`));
-  assert.ok(description.length < 6800, `description is ${description.length} characters`);
+  assert.ok(description.length < 9300, `description is ${description.length} characters`);
 });
 
 test("the tool description leaves out what a static mockup can't use", () => {
@@ -51,6 +53,71 @@ test("the tool description asks for strict JSON and the returned link, and gives
   assert.match(description, /link exactly as returned/);
   assert.match(description, /Design rules/);
   for (const theme of themeNames) assert.match(description, new RegExp(`\\b${theme}\\b`));
+});
+
+test("the tool description teaches design fundamentals and page recipes", () => {
+  const description = toolDescription();
+  for (const lesson of [/Hierarchy:/, /Even:/, /multiple of its columns/, /Width:/, /maxWidth sm/, /Emphasis:/, /variant secondary/, /Content:/, /Dashboard:/, /Form or settings:/]) assert.match(description, lesson);
+});
+
+test("the tool description lets the model name an Avatar, and still hides the name of a form field", () => {
+  const description = toolDescription();
+  assert.match(description, /- Avatar\([^)]*name: string/);
+  assert.doesNotMatch(description, /- Input\([^)]*name:/);
+});
+
+test("the examples in the tool description follow its own design rules", () => {
+  const examples = toolDescription().split("\n").filter((line) => /example: \{/i.test(line)).map((line) => line.slice(line.indexOf("{")));
+  assert.equal(examples.length, 2);
+  for (const example of examples) {
+    const { problems, notes, design } = prepareSpec(example);
+    assert.deepEqual([...problems, ...notes, ...design], [], example);
+  }
+});
+
+const card = (title, ...children) => ({ type: "Card", props: { title }, children });
+const text = (words) => ({ type: "Text", props: { text: words } });
+const button = (label, variant) => ({ type: "Button", props: variant ? { label, variant } : { label } });
+const designProblemsOf = (root) => prepareSpec(root).design.join("\n");
+
+test("a grid that leaves a gap in its last row is pointed out, with the column counts that fit", () => {
+  const fourCards = ["Users", "Revenue", "Orders", "Refunds"].map((title) => card(title));
+  assert.match(designProblemsOf({ type: "Grid", props: { columns: 3 }, children: fourCards }), /Grid starting with "Users" has 4 items in 3 columns.*set columns to 2 or 4/);
+  assert.match(designProblemsOf({ type: "Grid", props: { columns: 4 }, children: fourCards.slice(0, 2) }), /2 items in 4 columns.*set columns to 2/);
+  assert.match(designProblemsOf({ type: "Grid", props: { columns: 3 }, children: [...fourCards, card("Visits")] }), /5 items in 3 columns.*add or remove an item/);
+  assert.equal(designProblemsOf({ type: "Grid", props: { columns: 2 }, children: fourCards }), "");
+});
+
+test("several primary buttons and buttons stacked in a column are pointed out", () => {
+  const stacked = designProblemsOf(card("Profile", button("Save changes"), button("Cancel")));
+  assert.match(stacked, /2 primary buttons \("Save changes", "Cancel"\).*variant secondary/);
+  assert.match(stacked, /"Save changes" and "Cancel" are stacked.*horizontal Stack/);
+  const withHeaderAction = designProblemsOf({ type: "Stack", props: {}, children: [{ type: "PageHeader", props: { title: "Invoices", action: "New invoice" } }, card("Filters", button("Apply"))] });
+  assert.match(withHeaderAction, /2 primary buttons \("New invoice", "Apply"\)/);
+  const sideBySide = card("Profile", { type: "Stack", props: { direction: "horizontal" }, children: [button("Cancel", "secondary"), button("Save changes")] });
+  assert.equal(designProblemsOf(sideBySide), "");
+});
+
+test("a field stretched across the page is pointed out, and a narrow card, a grid or a row is fine", () => {
+  const field = (label) => ({ type: "Input", props: { label } });
+  assert.match(designProblemsOf(card("Profile", field("Full name"), field("Email"))), /"Full name", "Email" stretch across the page.*Grid of 2 columns/);
+  assert.equal(designProblemsOf({ type: "Card", props: { title: "Sign in", maxWidth: "sm" }, children: [field("Email")] }), "");
+  assert.equal(designProblemsOf(card("Profile", { type: "Grid", props: { columns: 2 }, children: [field("Full name"), field("Email")] })), "");
+  assert.equal(designProblemsOf({ type: "Stack", props: { direction: "horizontal" }, children: [field("Search"), field("Client")] }), "");
+});
+
+test("a number shown as plain text, a table with too few rows, a heading as page title and filler data are pointed out", () => {
+  assert.match(designProblemsOf(card("Revenue", text("$5,000"), text("Up from last month"))), /the Card "Revenue" shows a number as plain text.*Stat/);
+  const numberCards = designProblemsOf({ type: "Grid", props: { columns: 2 }, children: [card("Users", text("1,200")), card("Orders", text("300"))] });
+  assert.equal(numberCards, 'the Cards "Users", "Orders" show a number as plain text; use a Stat (label, value, change, trend) in their place');
+  assert.equal(designProblemsOf(card("Streak", text("3 of 5 days"))), "");
+  assert.match(designProblemsOf({ type: "Table", props: { columns: ["Client", "Status"], rows: [["Acme Ltd", "Paid"], ["Globex", "Pending"]] } }), /Table has only 2 rows.*5 to 8/);
+  assert.match(designProblemsOf({ type: "Stack", props: {}, children: [{ type: "Heading", props: { text: "Dashboard", level: "h1" } }] }), /"Dashboard" is a Heading.*PageHeader/);
+  assert.match(designProblemsOf(card("Team", text("John Doe is the owner"))), /"John Doe".*realistic/);
+});
+
+test("a mockup that could not be shown gets no design advice", () => {
+  assert.deepEqual(prepareSpec({ type: "Heading", props: {} }).design, []);
 });
 
 const loginForm = { type: "Card", props: { title: "Sign in" }, children: [{ type: "Input", props: { label: "Email" } }, { type: "Button", props: { label: "Continue" } }] };
@@ -247,11 +314,34 @@ test("showing a mockup saves a screenshot and reports layout problems in words",
     assert.match(tooWide.text, /phone width: the part showing "Supercali.*spills out/);
   }));
 
+async function renderedPage(url) {
+  const profile = await mkdtemp(join(tmpdir(), "mockup-test-browser-"));
+  const { stdout } = await promisify(execFile)(browserPath(), ["--headless=new", "--no-first-run", `--user-data-dir=${profile}`, "--virtual-time-budget=6000", "--dump-dom", url], { maxBuffer: 16 * 1024 * 1024 });
+  return stdout;
+}
+
+test("a field shows the value it was given", { skip: !hasBrowser && "no Chrome-family browser installed" }, () =>
+  withStudio(async (studio) => {
+    const form = card("Profile", { type: "Input", props: { label: "Full name", value: "Maya Okafor" } }, { type: "Textarea", props: { label: "Invoice footer", value: "Thank you for your business" } });
+    await studio.show("form", form, "shop");
+    const page = await renderedPage(`${studio.url}/?frame=1#shop/form`);
+    assert.match(page, /value="Maya Okafor"/);
+    assert.match(page, />Thank you for your business<\/textarea>/);
+  }));
+
 test("a column of sections fills the width instead of squashing its cards", { skip: !hasBrowser && "no Chrome-family browser installed" }, () =>
   withStudio(async (studio) => {
     const stats = ["Outstanding", "Overdue", "Paid this month", "Drafts"].map((title) => ({ type: "Card", props: { title, description: "$12,480" } }));
     const result = await studio.show("stats", { type: "Stack", props: {}, children: [{ type: "Grid", props: { columns: 4 }, children: stats }] }, "shop");
     assert.match(result.text, /Layout check: no problems/);
+  }));
+
+test("showing a mockup reports its design problems with the link, and says nothing when there are none", () =>
+  withStudio(async (studio) => {
+    const uneven = await studio.show("uneven", { type: "Grid", props: { columns: 3 }, children: ["Users", "Revenue", "Orders", "Refunds"].map((title) => card(title)) }, "shop");
+    assert.equal(uneven.isError, false, uneven.text);
+    assert.match(uneven.text, /Design problems to fix, by showing an improved spec once:\n- the Grid starting with "Users" has 4 items in 3 columns/);
+    assert.doesNotMatch((await studio.show("tidy", settingsPage, "shop")).text, /Design problems/);
   }));
 
 test("a mockup without a project goes in the session folder's project", () =>

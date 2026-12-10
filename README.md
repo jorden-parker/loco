@@ -116,7 +116,8 @@ Both harnesses get a `show_mockup` tool, so the model can show you a UI mockup w
 1. reads the spec forgivingly (see [Forgiving input](#forgiving-input)) and checks every element against the component catalog. It rejects a spec only when nothing in it can be shown.
 2. saves it to `~/.loco/mockups/<project>/<name>.json`, so mockups stay out of your repositories. Each project gets its own folder; the model passes a project name, or the tool uses the name of the folder you started the session in. The file holds the tree with only the props the model set, one element per line, so it is short for the model to read back.
 3. serves a viewer at `http://127.0.0.1:4747` (or a free port if 4747 is taken) and returns the link, with a list of the mockups already in that project. The page lists every mockup, grouped by project, and switches to a new one as soon as the model shows it. Its toolbar shows the mockup at desktop, tablet (768 px) or phone (390 px) width, in light or dark mode, and in any colour theme. Grids collapse to one column at phone width.
-4. checks the result in a headless browser, if you have one (see [Checking its own work](#checking-its-own-work)).
+4. checks the design against its own rules and tells the model what to fix (see [Design rules](#design-rules)).
+5. checks the result in a headless browser, if you have one (see [Checking its own work](#checking-its-own-work)).
 
 Ask in plain words, or use the commands, which tell the model what to do step by step. Claude Code puts the plugin's name in front of plugin commands, so they are `/loco:mockup` and `/loco:brief` there; typing `/mockup` or `/brief` in the `/` menu finds them. In Pi they are `/mockup` and `/brief`.
 
@@ -158,6 +159,34 @@ Small models lay out screens badly from primitives, so the tool does part of the
 
 `show_mockup` takes a `theme`: `neutral`, `blue`, `green`, `orange`, `rose` or `violet`. It sets the accent colour of buttons, the sidebar and focus rings, in light and dark mode. A mockup sent without one takes the theme of the newest mockup in its project, so a project stays consistent. The viewer's toolbar has a colour menu to try any mockup in another theme; "As designed" shows the saved one. These are loco's own colour values, in the style of shadcn's themes, not copies of them.
 
+### Design rules
+
+A local model knows the components but not how to compose them, so the tool teaches it in two places.
+
+The tool description gives the rules in terms of the components, with a page example and a form example that follow them, and a recipe for each common page (dashboard, list, form or settings, detail):
+
+| Rule | What it tells the model |
+|---|---|
+| Structure | PageHeader first, each section in its own titled Card, what matters most first |
+| Hierarchy | Three sizes of text only: page title, Card titles, body. Supporting detail in muted text |
+| Even | The items in a Grid are a multiple of its columns, and built the same way |
+| Width | Fields are paired in a 2-column Grid, never stretched across the page. A short form is one narrow, centred Card |
+| Emphasis | One primary button per screen, the rest secondary, danger only for deleting |
+| Numbers | Key numbers are Stat, not text in a Card |
+| Content | Specific, realistic sample data, 5 to 8 table rows, button labels that say what happens |
+
+After each mockup the tool checks the spec against those rules and adds what it finds to its answer, such as `the Grid starting with "Users" has 4 items in 3 columns, which leaves a gap in its last row; set columns to 2 or 4`. It reports at most 6 problems, and asks the model to show an improved spec once. It checks for:
+
+- a Grid whose last row is part empty
+- more than one primary button, and buttons stacked in a column
+- an Input or Select stretched across the page
+- a number shown as plain text in a Card
+- a Table with only 1 or 2 rows
+- a level 1 Heading used as the page title
+- filler data, such as "John Doe", "Item 1" or lorem ipsum
+
+These checks read the spec, so they need no browser. The viewer does its part too: a field shows the `value` it was given, an Avatar shows the initials of its `name`, and a button in a full-width Card keeps its own width.
+
 ### Checking its own work
 
 After saving a mockup, the tool opens it in a headless Chrome, Chromium, Brave or Edge, if one is installed, and adds two things to its answer:
@@ -189,7 +218,7 @@ Older versions saved mockups in a `mockups/` folder inside each project. Those d
 
 Claude Code sessions get `--add-dir ~/.loco/mockups`, and Pi's path guard lets the `read` tool into that folder, so the model can read an earlier mockup without asking. Writing there with other tools still asks.
 
-Claude Code asks before the first call of each tool, like any MCP tool. The two tool descriptions add about 2,100 tokens to every request. They leave out the props and advice a static mockup can't use, such as validation checks and state binding.
+Claude Code asks before the first call of each tool, like any MCP tool. The two tool descriptions add about 2,800 tokens to every request, about 700 of them the design rules and examples. They leave out the props and advice a static mockup can't use, such as validation checks and state binding.
 
 The tool is built to stay on your machine:
 

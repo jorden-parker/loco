@@ -30,6 +30,16 @@ function FullWidthStack({ props, ...rest }) {
   return <ShadcnStack {...rest} props={{ ...props, align, className: isRow ? cardsAndFieldsShareARow : buttonsKeepTheirWidth }} />;
 }
 
+const ShadcnCard = shadcnComponents.Card;
+const narrowCardWidths = ["sm", "md", "lg"];
+const roomBetweenFields = "[&>[data-slot=card-content]]:gap-4";
+const buttonsInAWideCardKeepTheirWidth = "[&>[data-slot=card-content]>button]:self-start";
+
+function CardWithRoomyContent({ props, ...rest }) {
+  const className = narrowCardWidths.includes(props.maxWidth) ? roomBetweenFields : `${roomBetweenFields} ${buttonsInAWideCardKeepTheirWidth}`;
+  return <ShadcnCard {...rest} props={{ ...props, className }} />;
+}
+
 function AppShell({ props, children }) {
   const active = props.active ?? props.nav[0];
   return (
@@ -118,8 +128,24 @@ function TableWithStatusBadges({ props }) {
 }
 
 const { registry } = defineRegistry(catalog, {
-  components: { ...shadcnComponents, Grid: ResponsiveGrid, Stack: FullWidthStack, Table: TableWithStatusBadges, AppShell, PageHeader, Stat },
+  components: { ...shadcnComponents, Card: CardWithRoomyContent, Grid: ResponsiveGrid, Stack: FullWidthStack, Table: TableWithStatusBadges, AppShell, PageHeader, Stat },
 });
+const componentsThatShowOnlyABoundValue = new Set(["Input", "Textarea", "Select", "Radio", "Slider", "ToggleGroup", "Tabs", "ButtonGroup"]);
+const propsThatHoldAValue = ["value", "selected"];
+
+function withGivenValuesShown(spec) {
+  const state = { ...spec.state };
+  const elements = Object.fromEntries(
+    Object.entries(spec.elements ?? {}).map(([key, element]) => {
+      const propName = propsThatHoldAValue.find((name) => element.props?.[name] != null);
+      if (!propName || !componentsThatShowOnlyABoundValue.has(element.type)) return [key, element];
+      state[key] = element.props[propName];
+      return [key, { ...element, props: { ...element.props, [propName]: { $bindState: `/${key}` } } }];
+    }),
+  );
+  return { ...spec, elements, state };
+}
+
 const asDesigned = "As designed";
 const refreshMilliseconds = 1000;
 const widths = { Desktop: "100%", Tablet: "768px", Mobile: "390px" };
@@ -160,7 +186,7 @@ function useSpec(path, updated) {
     if (!path) return;
     fetch(`/mockups/${path}.json`)
       .then((response) => (response.ok ? response.json() : null))
-      .then(setSpec, () => setSpec(null));
+      .then((served) => setSpec(served && withGivenValuesShown(served)), () => setSpec(null));
   }, [path, updated]);
   return spec;
 }

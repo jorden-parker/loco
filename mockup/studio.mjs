@@ -127,11 +127,13 @@ export async function startStudio({ directory, defaultProject, port = 4747 }) {
     if (refusal) return { isError: true, text: `The mockup was not saved: ${refusal}` };
     const names = (await listProject(directory, projectSlug)).sort((first, second) => second.updated - first.updated).map((mockup) => mockup.name);
     const repairs = prepared.notes.length > 0 ? [`Repaired while showing it:\n${prepared.notes.slice(0, 8).map((note) => `- ${note}`).join("\n")}`] : [];
+    const design = prepared.design.length > 0 ? [`Design problems to fix, by showing an improved spec once:\n${prepared.design.map((problem) => `- ${problem}`).join("\n")}`] : [];
     return {
       isError: false,
       text: [
         `Showing "${slug}" at ${url}/#${projectSlug}/${slug} (saved to ${join(directory, projectSlug, `${slug}.json`)}). Give the user this link exactly as written.`,
         ...repairs,
+        ...design,
         ...(await checked(projectSlug, slug)),
         `Mockups in project "${projectSlug}": ${names.join(", ")}`,
       ].join("\n"),

@@ -13,6 +13,26 @@ const numberedChildrenKey = "children#";
 const inputTypes = ["text", "email", "password", "number"];
 const isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 const isTheme = (value) => themeNames.includes(value);
+const isHiddenFromTheModel = (componentName, propName) => propsHiddenFromTheModel.has(propName) && !(componentName === "Avatar" && propName === "name");
+const pageExample =
+  'Example: {"type":"AppShell","props":{"appName":"Ledger","nav":["Dashboard","Invoices","Clients"],"active":"Invoices"},"children":[{"type":"PageHeader","props":{"title":"Invoices","description":"12 open, 3 overdue","action":"New invoice"}},{"type":"Grid","props":{"columns":3},"children":[{"type":"Stat","props":{"label":"Outstanding","value":"$12,480","change":"+8% this month","trend":"up"}},{"type":"Stat","props":{"label":"Overdue","value":"$3,200","change":"3 invoices","trend":"down"}},{"type":"Stat","props":{"label":"Paid in May","value":"$28,150","change":"21 invoices","trend":"flat"}}]},{"type":"Card","props":{"title":"Recent invoices","description":"Newest first"},"children":[{"type":"Table","props":{"columns":["Number","Client","Amount","Due","Status"],"rows":[["INV-1042","Acme Ltd","$1,200","2 May","Overdue"],["INV-1043","Globex","$860","14 May","Paid"],["INV-1044","Northwind Traders","$2,340","20 May","Pending"]]}}]}]}';
+const formExample =
+  'Form example: {"type":"Card","props":{"title":"Profile","description":"Shown on your invoices"},"children":[{"type":"Grid","props":{"columns":2},"children":[{"type":"Input","props":{"label":"Full name","value":"Maya Okafor"}},{"type":"Input","props":{"label":"Email","type":"email","value":"maya@northwind.co"}}]},{"type":"Stack","props":{"direction":"horizontal","justify":"end"},"children":[{"type":"Button","props":{"label":"Cancel","variant":"secondary"}},{"type":"Button","props":{"label":"Save changes"}}]}]}';
+const designRules = [
+  "Design rules. A good screen is ordered, even and specific:",
+  "- Structure: start a page with a PageHeader, inside an AppShell when the app has navigation. Put each section (a table, a form, a list) in its own Card with a title. Keep what belongs together in one Card, and put what matters most first.",
+  "- Hierarchy: three sizes of text only: the PageHeader title, Card titles and body. Never use a Heading where a PageHeader or a Card title fits. Give supporting detail Text variant muted, so the main content stands out.",
+  "- Even: a Grid row must be full, so make the number of items a multiple of its columns: 3 or 6 items in 3 columns, never 4. Build the items of one Grid from the same components in the same order, so they match. Lay out side-by-side items with a Grid; a horizontal Stack is only for a row of buttons, badges or filters.",
+  "- Width: a field stretched across the page looks broken. In a full-width Card, pair fields in a Grid of 2 columns. A short form, such as a sign-in, a confirmation or an empty state, is one Card with maxWidth sm and centered.",
+  "- Emphasis: one primary Button per screen, counting the PageHeader action. Give every other Button variant secondary, and danger only for deleting. End a form with a horizontal Stack, justify end, holding Cancel (secondary) then the primary Button. Colour carries meaning: keep Badge and Alert for status.",
+  "- Numbers: show key numbers as Stat, 3 or 4 in a Grid of that many columns, never as Text in a Card.",
+  '- Content: specific, realistic sample data: full names, formatted amounts such as $12,480, dates, 5 to 8 Table rows, a name on every Avatar. No lorem ipsum, "John Doe" or "Item 1". A Button label says what happens: "Save changes", "New invoice". A status word in a Table cell, such as Paid, Pending or Overdue, is shown as a coloured badge.',
+  "Page recipes, top to bottom:",
+  "- Dashboard: PageHeader, Grid of 3 or 4 Stat, Grid of 2 Cards, Card with a Table.",
+  "- List: PageHeader with its action, Card with a Table, Pagination.",
+  "- Form or settings: PageHeader, then one Card per group of fields, with a title and a description, its buttons last.",
+  "- Detail: PageHeader named after the thing, Grid of 2 Cards (its facts, its activity), Card with a Table of related items.",
+];
 
 function describeType(jsonSchema) {
   const variants = jsonSchema.anyOf?.filter((variant) => variant.type !== "null");
@@ -35,17 +55,18 @@ export function toolDescription(directory) {
     const definition = componentDefinitions[name];
     const properties = z.toJSONSchema(definition.props, { io: "input", unrepresentable: "any" }).properties ?? {};
     const props = Object.entries(properties)
-      .filter(([propName]) => !propsHiddenFromTheModel.has(propName))
+      .filter(([propName]) => !isHiddenFromTheModel(name, propName))
       .map(([propName, property]) => `${propName}${isNullable(property) ? "?" : ""}: ${describeType(property)}`);
     return `- ${name}(${props.join("; ")}): ${definition.description.replace(adviceUnusedInStaticMockups, "")}`;
   });
   return [
     `Show a UI mockup to the user in their browser, built from shadcn/ui components. You write no code and start no server: describe the screen as a JSON spec and this tool renders it, saves it to ${directory}/<project>/<name>.json and serves it in its own viewer. Give the user the link exactly as returned, and never make one up.`,
     "Spec format: a tree of elements, each {type, props, children: [<elements>]}, sent as a JSON string. An element has one children list holding everything inside it. Leave out children when empty and any prop marked ?. Write strict JSON: double-quoted keys, no trailing commas, no comments.",
-    'Example: {"type":"AppShell","props":{"appName":"Ledger","nav":["Dashboard","Invoices","Clients"],"active":"Invoices"},"children":[{"type":"PageHeader","props":{"title":"Invoices","description":"12 open, 3 overdue","action":"New invoice"}},{"type":"Grid","props":{"columns":2},"children":[{"type":"Stat","props":{"label":"Outstanding","value":"$12,480","change":"+8% this month","trend":"up"}},{"type":"Stat","props":{"label":"Overdue","value":"$3,200","change":"3 invoices","trend":"down"}}]},{"type":"Card","props":{"title":"Recent invoices"},"children":[{"type":"Table","props":{"columns":["Number","Client","Amount","Status"],"rows":[["INV-1042","Acme Ltd","$1,200","Overdue"],["INV-1043","Globex","$860","Paid"]]}}]}]}',
-    "Design rules: start a page with a PageHeader, inside an AppShell when the app has navigation. Show key numbers as Stat in a Grid. Put each section (a table, a form, a list) in its own Card with a title. Lay out side-by-side items with a Grid, not a horizontal Stack. Give a screen one primary Button and make the others secondary. Use realistic sample data: real-looking names, amounts and dates, and 5 to 8 table rows. A status word in a Table cell, such as Paid, Pending or Overdue, is shown as a coloured badge.",
-    `theme sets the accent colour: ${themeNames.join(", ")}. Pick the one that suits the product and use it for every mockup in a project.`,
-    "The viewer shows each mockup at desktop, tablet and phone widths, and in light and dark mode. Grid columns collapse to one at phone width, so one spec works at every width. To show sample text in an empty field, use placeholder, not value. If the result gives a screenshot path, read it to check your work, and show an improved spec once if it looks wrong. If the tool reports problems, fix them and call it again.",
+    pageExample,
+    formExample,
+    ...designRules,
+    `theme sets the accent colour: ${themeNames.join(", ")}. Pick the one that suits the product, and keep it and the AppShell nav the same for every mockup in a project.`,
+    "The viewer shows each mockup at desktop, tablet and phone widths, and in light and dark mode. Grid columns collapse to one at phone width, so one spec works at every width. To show sample text in an empty field, use placeholder, not value. If the result lists layout or design problems, or its screenshot looks wrong when you read it, show an improved spec once. If the mockup was not shown, fix the problems it reports and call the tool again.",
     `Each project has its own folder. Leave project out to use the one named after the current folder. When designing from a brief at ${directory}/<project>/brief.md, pass that <project>.`,
     `Showing the same name in the same project replaces that mockup, so to change one, send its whole updated spec under the same name. If you didn't create it in this conversation, read ${directory}/<project>/<name>.json first and change that, so nothing the user already has is lost. The result lists the mockups already in the project.`,
     "Components:",
@@ -265,6 +286,64 @@ function propProblems(spec, notes) {
   return problems;
 }
 
+const fieldTypes = new Set(["Input", "Select"]);
+const narrowCardWidths = new Set(["sm", "md", "lg"]);
+const columnCountsWorthSuggesting = [2, 3, 4];
+const numberAlone = /^\W*\d[\d.,]*\s*\S{0,3}$/;
+const fillerData = /\b(lorem ipsum|john doe|jane doe|john smith|(item|user|option) [0-9])\b/i;
+const mostDesignProblems = 6;
+const quoted = (labels) => labels.map((label) => `"${label}"`).join(", ");
+const labelOf = (element) => element.props.title ?? element.props.label ?? element.props.text ?? element.type;
+
+function designProblems(spec) {
+  const problems = [];
+  const primaryButtons = [];
+  const stretchedFields = [];
+  const pageTitleHeadings = [];
+  const numberCards = [];
+  const visited = new Set();
+  let hasPageHeader = false;
+  const visit = (key, isNarrow) => {
+    if (visited.has(key)) return;
+    visited.add(key);
+    const { type, props, children } = spec.elements[key];
+    const inside = children.map((child) => spec.elements[child]);
+    const isRow = type === "Stack" && props.direction === "horizontal";
+    const columns = type === "Grid" ? Math.max(1, Math.min(6, props.columns ?? 1)) : 1;
+    if (inside.length > 1 && inside.length % columns !== 0) {
+      const columnsThatFit = columnCountsWorthSuggesting.filter((count) => inside.length % count === 0);
+      const fix = columnsThatFit.length > 0 ? `set columns to ${columnsThatFit.join(" or ")}` : "add or remove an item";
+      problems.push(`the Grid starting with "${labelOf(inside[0])}" has ${inside.length} items in ${columns} columns, which leaves a gap in its last row; ${fix}`);
+    }
+    if (type === "Card" && props.title && inside.length > 0 && inside.every((element) => element.type === "Text") && numberAlone.test(inside[0].props.text)) numberCards.push(props.title);
+    if (type === "Table" && [1, 2].includes(props.rows.length)) problems.push(`the Table has only ${props.rows.length} row${props.rows.length > 1 ? "s" : ""}; show 5 to 8 realistic rows`);
+    if (type === "PageHeader") hasPageHeader = true;
+    if (type === "PageHeader" && props.action) primaryButtons.push(props.action);
+    if (type === "Button" && !props.disabled && (props.variant ?? "primary") === "primary") primaryButtons.push(props.label);
+    if (type === "Heading" && props.level === "h1") pageTitleHeadings.push(props.text);
+    if (fieldTypes.has(type) && !isNarrow) stretchedFields.push(props.label);
+    if (type === "Card" || type === "AppShell" || (type === "Stack" && !isRow)) {
+      inside.forEach((element, index) => {
+        const next = inside[index + 1];
+        if (element.type === "Button" && next?.type === "Button" && inside[index - 1]?.type !== "Button") {
+          problems.push(`"${element.props.label}" and "${next.props.label}" are stacked in a column; put them side by side in a horizontal Stack`);
+        }
+      });
+    }
+    const narrowsWhatItHolds = isRow || columns > 1 || (type === "Card" && narrowCardWidths.has(props.maxWidth));
+    for (const child of children) visit(child, isNarrow || narrowsWhatItHolds);
+  };
+  visit(spec.root, false);
+  if (numberCards.length === 1) problems.push(`the Card ${quoted(numberCards)} shows a number as plain text; use a Stat (label, value, change, trend) in its place`);
+  if (numberCards.length > 1) problems.push(`the Cards ${quoted(numberCards)} show a number as plain text; use a Stat (label, value, change, trend) in their place`);
+  if (primaryButtons.length > 1) problems.push(`${primaryButtons.length} primary buttons (${quoted(primaryButtons)}) compete for attention; keep the main one and give the rest variant secondary`);
+  if (stretchedFields.length > 0) problems.push(`${quoted(stretchedFields)} stretch across the page; pair fields in a Grid of 2 columns, or set maxWidth on their Card`);
+  if (!hasPageHeader) problems.push(...pageTitleHeadings.map((title) => `"${title}" is a Heading; make the page title a PageHeader (title, description, action)`));
+  const filler = fillerData.exec(JSON.stringify(Object.values(spec.elements).map((element) => element.props)))?.[0];
+  if (filler) problems.push(`"${filler}" is filler; use specific, realistic names, amounts and dates`);
+  return problems.slice(0, mostDesignProblems);
+}
+
 export function prepareSpec(input) {
   const notes = [];
   let sent = input;
@@ -288,7 +367,7 @@ export function prepareSpec(input) {
   } else {
     problems.push(`root: ${JSON.stringify(spec.root)} is not an element`);
   }
-  return { spec, theme: isTheme(theme) ? theme : isTheme(sent.theme) ? sent.theme : undefined, problems, notes };
+  return { spec, theme: isTheme(theme) ? theme : isTheme(sent.theme) ? sent.theme : undefined, problems, notes, design: problems.length === 0 ? designProblems(spec) : [] };
 }
 
 function asTree(spec) {

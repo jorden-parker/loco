@@ -10,6 +10,6 @@ Use the show_mockup tool to show me this as a UI mockup: $ARGUMENTS
 - If it asks to change an existing mockup, read <project>/<name>.json in the mockups folder first, then call show_mockup with the same name and the whole updated spec.
 - Otherwise it's a new idea: show it as one mockup with a short kebab-case name.
 
-Pick one theme that suits the product and pass it on every call. Use realistic sample data. If the tool reports problems, fix them and call it again. If it gives a screenshot path, read the screenshot, and if the mockup looks wrong or unfinished, show an improved spec once, then move on.
+Follow the design rules in the tool's description, and build each page from its recipe there. Pick one theme that suits the product and pass it on every call. If the mockup was not shown, fix the problems the tool reports and call it again. If it was shown with layout or design problems, show an improved spec once. If it gives a screenshot path, read the screenshot, and if the mockup looks wrong or unfinished, show an improved spec once, then move on.
 
 Finish with a list of the links the tool returned, copied exactly. The tool runs its own viewer, so start no dev server, and never make up a link or rewrite one to match this project's own dev URLs.
