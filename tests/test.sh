@@ -14,6 +14,8 @@ fi
 python3 "$repository/tests/stub_server.py" "$requests" &
 stub=$!
 trap 'kill $stub; rm -rf "$workspace"' EXIT
+export XDG_CONFIG_HOME="$workspace/no-old-config"
+export LOCO_HOME="$workspace/default-loco"
 until curl -s -o /dev/null http://127.0.0.1:1234; do sleep 0.2; done
 
 expect() {
@@ -38,26 +40,38 @@ echo "ok: claude code bundled skills off"
 
 mkdir -p "$workspace/sync/xdg"
 echo '{"a":"1","b":"1","list":["x"]}' >"$workspace/sync/defaults-1.json"
-XDG_CONFIG_HOME="$workspace/sync/xdg" "$repository/libexec/sync-claude-settings" "$workspace/sync/defaults-1.json"
+LOCO_HOME="$workspace/sync/xdg/loco" "$repository/libexec/sync-claude-settings" "$workspace/sync/defaults-1.json"
 sync_file="$workspace/sync/xdg/loco/claude-code/settings.json"
 jq -e '. == {"a":"1","b":"1","list":["x"]}' "$sync_file" >/dev/null || { echo "FAIL: loco writes its defaults to its settings file" >&2; exit 1; }
 echo "ok: loco writes its defaults to its settings file"
 jq '.b = "mine" | .list += ["y"] | .statusLine = {"type":"command","command":"echo mine"}' "$sync_file" >"$workspace/sync/edited.json"
 mv "$workspace/sync/edited.json" "$sync_file"
 echo '{"a":"2","b":"2","list":["x","z"]}' >"$workspace/sync/defaults-2.json"
-XDG_CONFIG_HOME="$workspace/sync/xdg" "$repository/libexec/sync-claude-settings" "$workspace/sync/defaults-2.json"
+LOCO_HOME="$workspace/sync/xdg/loco" "$repository/libexec/sync-claude-settings" "$workspace/sync/defaults-2.json"
 jq -e '.a == "2" and .b == "mine" and (.list | sort) == ["x","y","z"] and .statusLine.command == "echo mine"' "$sync_file" >/dev/null || { echo "FAIL: loco updates its defaults but keeps your edits:" >&2; cat "$sync_file" >&2; exit 1; }
 echo "ok: loco updates its defaults but keeps your edits"
 mkdir -p "$workspace/sync/old-xdg/loco"
 echo '{"statusLine":{"type":"command","command":"echo old"}}' >"$workspace/sync/old-xdg/loco/settings.json"
-XDG_CONFIG_HOME="$workspace/sync/old-xdg" "$repository/libexec/sync-claude-settings" "$workspace/sync/defaults-1.json"
+LOCO_HOME="$workspace/sync/old-xdg/loco" "$repository/libexec/sync-claude-settings" "$workspace/sync/defaults-1.json"
 jq -e '.statusLine.command == "echo old" and .a == "1"' "$workspace/sync/old-xdg/loco/claude-code/settings.json" >/dev/null && [[ ! -e $workspace/sync/old-xdg/loco/settings.json ]] || { echo "FAIL: loco moves the old settings file" >&2; exit 1; }
 echo "ok: loco moves the old settings file"
 
-export XDG_CONFIG_HOME="$workspace/install-xdg"
+mkdir -p "$workspace/move/xdg/loco/claude-code/plugins"
+echo '{"a":"kept"}' >"$workspace/move/xdg/loco/claude-code/settings.json"
+echo "{\"installPath\": \"$workspace/move/xdg/loco/claude-code/plugins/cache/tool\"}" >"$workspace/move/xdg/loco/claude-code/plugins/installed_plugins.json"
+mkdir "$workspace/zsh-move"
+ZDOTDIR="$workspace/zsh-move" XDG_CONFIG_HOME="$workspace/move/xdg" LOCO_HOME="$workspace/move/home/.loco" "$repository/bin/loco" install >/dev/null 2>&1
+[[ ! -e $workspace/move/xdg/loco ]] && jq -e '.a == "kept"' "$workspace/move/home/.loco/claude-code/settings.json" >/dev/null && jq -e --arg path "$workspace/move/home/.loco/claude-code/plugins/cache/tool" '.installPath == $path' "$workspace/move/home/.loco/claude-code/plugins/installed_plugins.json" >/dev/null || { echo "FAIL: loco install moves ~/.config/loco to ~/.loco" >&2; exit 1; }
+echo "ok: loco install moves ~/.config/loco to ~/.loco"
+mkdir -p "$workspace/move-both/xdg/loco" "$workspace/move-both/home/.loco"
+warning=$(ZDOTDIR="$workspace/zsh-move" XDG_CONFIG_HOME="$workspace/move-both/xdg" LOCO_HOME="$workspace/move-both/home/.loco" "$repository/bin/loco" install 2>&1 >/dev/null)
+[[ -d $workspace/move-both/xdg/loco ]] && grep -q 'both exist' <<<"$warning" || { echo "FAIL: loco install leaves ~/.config/loco alone when ~/.loco exists: $warning" >&2; exit 1; }
+echo "ok: loco install leaves ~/.config/loco alone when ~/.loco exists"
+
+export LOCO_HOME="$workspace/install-xdg/loco"
 mkdir "$workspace/zsh"
 ZDOTDIR="$workspace/zsh" "$repository/bin/loco" install >/dev/null
-installed_settings="$XDG_CONFIG_HOME/loco/claude-code/settings.json"
+installed_settings="$LOCO_HOME/claude-code/settings.json"
 jq -e '.disableBundledSkills == true and .env.ANTHROPIC_BASE_URL == "http://localhost:1234"' "$installed_settings" >/dev/null || { echo "FAIL: loco install writes loco's settings" >&2; exit 1; }
 echo "ok: loco install writes loco's settings"
 jq '.statusLine = {"type":"command","command":"echo loco status"}' "$installed_settings" >"$workspace/installed-settings.json"
@@ -118,7 +132,7 @@ mkdir "$workspace/zsh-update"
 printf 'source "%s/completions/local-qwen.zsh"\n' "$workspace/clone" >"$workspace/zsh-update/.zshrc"
 jq '{statusLine: {type: "command", command: "echo status"}} + .' "$workspace/clone/claude-code/settings.json" >"$workspace/edited-settings.json"
 mv "$workspace/edited-settings.json" "$workspace/clone/claude-code/settings.json"
-ZDOTDIR="$workspace/zsh-update" XDG_CONFIG_HOME="$workspace/update-xdg" "$workspace/clone/bin/loco" update >/dev/null
+ZDOTDIR="$workspace/zsh-update" LOCO_HOME="$workspace/update-xdg/loco" "$workspace/clone/bin/loco" update >/dev/null
 jq -e '.env.API_TIMEOUT_MS == "3000001"' "$workspace/update-xdg/loco/claude-code/settings.json" >/dev/null || { echo "FAIL: loco update writes the new defaults" >&2; exit 1; }
 echo "ok: loco update writes the new defaults"
 [[ $(git -C "$workspace/clone" rev-parse HEAD) == $(git -C "$upstream" rev-parse HEAD) ]] || { echo "FAIL: loco update pulls" >&2; exit 1; }
@@ -142,7 +156,7 @@ CLAUDE_CONFIG_DIR="$workspace/claude" claude plugin marketplace add "$marketplac
 CLAUDE_CONFIG_DIR="$workspace/claude" claude plugin install workplace-tool@workplace >/dev/null 2>&1
 jq -e '.enabledPlugins["workplace-tool@workplace"] == true' "$workspace/claude/settings.json" >/dev/null || { echo "FAIL: test plugin installed for claude code" >&2; exit 1; }
 
-export XDG_CONFIG_HOME="$workspace/xdg"
+export LOCO_HOME="$workspace/xdg/loco"
 reply=$(ANTHROPIC_API_KEY=exported-anthropic-key CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" -p "hello" </dev/null)
 grep -q stub-reply <<<"$reply"
 expect 'map(select(.path == "/v1/messages")) | length > 0 and all(.body.model == $model)' "claude code sends only the local model"
@@ -182,7 +196,7 @@ expect 'map(select(.path == "/v1/messages")) | length > 0 and all(tostring | con
 echo '{"name":"loco-tool","version":"2.0.0","description":"test"}' >"$loco_marketplace/loco-tool/.claude-plugin/plugin.json"
 CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/loco" marketplace update loco-market >/dev/null
 CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/loco" plugin update loco-tool@loco-market >/dev/null
-jq -e '.plugins["loco-tool@loco-market"] | any(.version == "2.0.0")' "$XDG_CONFIG_HOME/loco/claude-code/plugins/installed_plugins.json" >/dev/null || { echo "FAIL: loco plugin update installs the marketplace's new version" >&2; exit 1; }
+jq -e '.plugins["loco-tool@loco-market"] | any(.version == "2.0.0")' "$LOCO_HOME/claude-code/plugins/installed_plugins.json" >/dev/null || { echo "FAIL: loco plugin update installs the marketplace's new version" >&2; exit 1; }
 echo "ok: loco plugin update installs the marketplace's new version"
 CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/loco" plugin uninstall loco-tool@loco-market >/dev/null
 CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/loco" marketplace remove loco-market >/dev/null
@@ -313,7 +327,7 @@ assumed_context_length() {
 }
 [[ $(assumed_context_length) == 60928 ]] || { echo "FAIL: claude code assumes the loaded context length: $(assumed_context_length)" >&2; exit 1; }
 echo "ok: claude code assumes the loaded context length"
-[[ $(assumed_context_length --model other/not-loaded) == unset && $(jq -r '.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS' "$XDG_CONFIG_HOME/loco/claude-code/settings.json") == 131072 ]] || { echo "FAIL: claude code falls back to the configured context length: $(assumed_context_length --model other/not-loaded)" >&2; exit 1; }
+[[ $(assumed_context_length --model other/not-loaded) == unset && $(jq -r '.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS' "$LOCO_HOME/claude-code/settings.json") == 131072 ]] || { echo "FAIL: claude code falls back to the configured context length: $(assumed_context_length --model other/not-loaded)" >&2; exit 1; }
 jq -e '.model == "other/not-loaded" and .availableModels == ["other/not-loaded"] and .env.CLAUDE_CODE_SUBAGENT_MODEL == "other/not-loaded"' "$workspace/claude-settings.json" >/dev/null || { echo "FAIL: claude code uses the chosen model:" >&2; cat "$workspace/claude-settings.json" >&2; exit 1; }
 echo "ok: claude code uses the chosen model"
 echo "ok: claude code falls back to the configured context length"
@@ -321,7 +335,7 @@ echo "ok: claude code falls back to the configured context length"
 mkdir -p "$workspace/kept/claude" "$workspace/kept/xdg/loco"
 echo '{"env":{"NODE_AUTH_TOKEN":"from-user-settings"},"statusLine":{"type":"command","command":"echo status"},"permissions":{"allow":["Bash(ls)"],"deny":["Read(secret)"]},"hooks":{"Stop":[]}}' >"$workspace/kept/claude/settings.json"
 echo '["statusLine","permissions","env"]' >"$workspace/kept/xdg/loco/kept-user-settings.json"
-PATH="$workspace/claude-stub:$PATH" CLAUDE_CONFIG_DIR="$workspace/kept/claude" XDG_CONFIG_HOME="$workspace/kept/xdg" "$repository/libexec/run-claude"
+PATH="$workspace/claude-stub:$PATH" CLAUDE_CONFIG_DIR="$workspace/kept/claude" LOCO_HOME="$workspace/kept/xdg/loco" "$repository/libexec/run-claude"
 grep -A1 -xF -- --setting-sources "$workspace/claude-args.log" | tail -1 | grep -qxF user,project,local || { echo "FAIL: claude code reads loco's user settings:" $(cat "$workspace/claude-args.log") >&2; exit 1; }
 grep -qxF "CLAUDE_CONFIG_DIR=$workspace/kept/xdg/loco/claude-code" "$workspace/claude-env.log" || { echo "FAIL: claude code keeps its home in loco's config:" $(grep CLAUDE_CONFIG_DIR "$workspace/claude-env.log") >&2; exit 1; }
 echo "ok: claude code keeps its home in loco's config"
@@ -334,7 +348,7 @@ echo 'claude instructions' >"$workspace/own/claude/CLAUDE.md"
 echo 'claude agent' >"$workspace/own/claude/agents/reviewer.md"
 echo 'loco agent' >"$workspace/own/xdg/loco/claude-code/agents/reviewer.md"
 echo '{"statusLine":{"type":"command","command":"echo loco status"},"env":{"API_TIMEOUT_MS":"5"},"permissions":{"allow":["Bash(ls)"]}}' >"$workspace/own/xdg/loco/claude-code/settings.json"
-(cd "$workspace/own/project" && PATH="$workspace/claude-stub:$PATH" CLAUDE_CONFIG_DIR="$workspace/own/claude" XDG_CONFIG_HOME="$workspace/own/xdg" "$repository/libexec/run-claude")
+(cd "$workspace/own/project" && PATH="$workspace/claude-stub:$PATH" CLAUDE_CONFIG_DIR="$workspace/own/claude" LOCO_HOME="$workspace/own/xdg/loco" "$repository/libexec/run-claude")
 own_settings="$workspace/own/xdg/loco/claude-code/settings.json"
 jq -e '.statusLine.command == "echo loco status" and .env.API_TIMEOUT_MS == "5" and .permissions.allow == ["Bash(ls)"] and (.permissions.deny | index("WebSearch")) and .env.ANTHROPIC_BASE_URL == "http://localhost:1234"' "$own_settings" >/dev/null || { echo "FAIL: loco keeps your settings over loco's defaults:" >&2; cat "$own_settings" >&2; exit 1; }
 jq -e '.statusLine == null and .env.API_TIMEOUT_MS == null' "$workspace/claude-settings.json" >/dev/null || { echo "FAIL: claude code reads your settings from loco's file, not the launch:" >&2; cat "$workspace/claude-settings.json" >&2; exit 1; }
@@ -347,7 +361,7 @@ echo "ok: loco's own agents win over claude code's"
 mkdir -p "$workspace/memory/claude" "$workspace/memory/repo/sub" "$workspace/memory/plain"
 git -C "$workspace/memory/repo" init -q
 memory_launch() {
-  (cd "$1" && PATH="$workspace/claude-stub:$PATH" CLAUDE_CONFIG_DIR="$workspace/memory/claude" XDG_CONFIG_HOME="$workspace/memory/xdg" "$repository/libexec/run-claude")
+  (cd "$1" && PATH="$workspace/claude-stub:$PATH" CLAUDE_CONFIG_DIR="$workspace/memory/claude" LOCO_HOME="$workspace/memory/xdg/loco" "$repository/libexec/run-claude")
   jq -r '.autoMemoryDirectory' "$workspace/claude-settings.json"
 }
 project_memory() {

@@ -43,7 +43,7 @@ if [[ $loaded_context_length =~ ^[0-9]+$ ]]; then
   context_env="{\"CLAUDE_CODE_MAX_CONTEXT_TOKENS\": \"$loaded_context_length\"}"
 fi
 claude_config_directory=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
-loco_config_directory=${XDG_CONFIG_HOME:-$HOME/.config}/loco
+loco_config_directory=${LOCO_HOME:-$HOME/.loco}
 loco_claude_home=$loco_config_directory/claude-code
 mkdir -p "$loco_claude_home"
 for shared_name in CLAUDE.md skills agents commands; do

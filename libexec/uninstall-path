@@ -18,7 +18,7 @@ while IFS= read -r line || [[ -n $line ]]; do
 done <"$zshrc"
 if $removed_any; then
   printf '%s' "$kept_lines" >"$zshrc"
-  echo "open a new terminal to finish; $repository and ~/.config/loco are left in place"
+  echo "open a new terminal to finish; $repository and ~/.loco are left in place"
 else
   echo "$zshrc has no loco lines; nothing to remove"
 fi

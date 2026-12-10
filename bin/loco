@@ -2,6 +2,7 @@
 set -euo pipefail
 repository=$(cd "$(dirname "$0")/.." && pwd)
 libexec_directory="$repository/libexec"
+"$libexec_directory/move-loco-home"
 
 update() {
   git -C "$repository" pull --ff-only --autostash
@@ -9,7 +10,7 @@ update() {
 }
 
 claude_plugin() {
-  local loco_claude_project=${XDG_CONFIG_HOME:-$HOME/.config}/loco/claude-code
+  local loco_claude_project=${LOCO_HOME:-$HOME/.loco}/claude-code
   mkdir -p "$loco_claude_project"
   cd "$loco_claude_project"
   export CLAUDE_CODE_PLUGIN_CACHE_DIR=$loco_claude_project/plugins
@@ -17,7 +18,7 @@ claude_plugin() {
 }
 
 claude_plugin_copy_sessions_load() {
-  local loco_claude_home=${XDG_CONFIG_HOME:-$HOME/.config}/loco/claude-code
+  local loco_claude_home=${LOCO_HOME:-$HOME/.loco}/claude-code
   [[ -e $loco_claude_home/.claude.json ]] || return 0
   CLAUDE_CONFIG_DIR=$loco_claude_home CLAUDE_CODE_PLUGIN_CACHE_DIR=$loco_claude_home/plugins \
     claude plugin "$@" --scope user >/dev/null 2>&1 || true

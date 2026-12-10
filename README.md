@@ -31,13 +31,15 @@ loco update
 
 It keeps any local edits to the repository and puts them back on top of the new version.
 
+loco keeps its own files in `~/.loco` (set `LOCO_HOME` to use another folder). Older versions used `~/.config/loco`: the next `loco` command, `loco update` included, moves it to `~/.loco` and updates the plugin paths inside it. If both folders exist, it leaves `~/.config/loco` alone and says so. Close running `loco` sessions before updating, so none of them keeps writing to the old folder.
+
 To take `loco` off your PATH and remove its completions:
 
 ```sh
 loco uninstall
 ```
 
-This only removes the lines `loco install` added to `~/.zshrc`. The repository and `~/.config/loco` stay, so delete them yourself if you want them gone.
+This only removes the lines `loco install` added to `~/.zshrc`. The repository and `~/.loco` stay, so delete them yourself if you want them gone.
 
 ## Claude Code
 
@@ -61,13 +63,13 @@ The settings also adapt Claude Code to LM Studio:
 
 ### Your Claude Code settings
 
-`loco` gives Claude Code its own home, `~/.config/loco/claude-code`, in place of `~/.claude`. Its settings live in `~/.config/loco/claude-code/settings.json`: `loco install`, `loco update` and every session write loco's settings from `claude-code/settings.json` into that file. Settings you change in a `loco` session, for example with `/statusline` or `/config`, are saved there too, and plain `claude` never sees them. A status line script that `/statusline` writes is saved in loco's home as well, not in `~/.claude`.
+`loco` gives Claude Code its own home, `~/.loco/claude-code`, in place of `~/.claude`. Its settings live in `~/.loco/claude-code/settings.json`: `loco install`, `loco update` and every session write loco's settings from `claude-code/settings.json` into that file. Settings you change in a `loco` session, for example with `/statusline` or `/config`, are saved there too, and plain `claude` never sees them. A status line script that `/statusline` writes is saved in loco's home as well, not in `~/.claude`.
 
 You can edit the file yourself. When an update changes one of loco's settings, the new value replaces the old one only if you never changed it, and your additions to lists such as `permissions.deny` stay. The model you pick, `thinking=` and the context length LM Studio reports are set for each session and win over the file. Project settings win over it, as they do over `~/.claude/settings.json` for plain `claude`.
 
 Your `CLAUDE.md`, skills, agents and commands in `~/.claude` are linked into loco's home the first time you run it. To give `loco` its own, delete the link and put your own file or folder there. `loco` also shares Claude Code's auto memory: it reads and writes the same `~/.claude/projects/<project>/memory` folder, or the `autoMemoryDirectory` set in `~/.claude/settings.json`. Sessions, history and folder trust are kept apart, so `loco` asks to trust each folder once.
 
-`loco` doesn't read `~/.claude/settings.json`, so the env vars, plugins and hooks set there stay with plain `claude`. To keep some of them, list their top-level keys in `~/.config/loco/kept-user-settings.json`:
+`loco` doesn't read `~/.claude/settings.json`, so the env vars, plugins and hooks set there stay with plain `claude`. To keep some of them, list their top-level keys in `~/.loco/kept-user-settings.json`:
 
 ```json
 ["permissions", "statusLine"]
@@ -77,14 +79,14 @@ Your `CLAUDE.md`, skills, agents and commands in `~/.claude` are linked into loc
 
 ### Plugins
 
-`loco` keeps its own marketplaces and plugins in `~/.config/loco/claude-code/plugins`, so the ones registered for plain `claude` don't appear in it. To give `loco` its own:
+`loco` keeps its own marketplaces and plugins in `~/.loco/claude-code/plugins`, so the ones registered for plain `claude` don't appear in it. To give `loco` its own:
 
 ```sh
 loco marketplace add <source>
 loco plugin install <plugin>@<marketplace>
 ```
 
-`loco plugin` also takes `update`, `uninstall`, `enable` and `disable`, and `loco marketplace` takes `update` and `remove`. To get a plugin's latest version, run `loco marketplace update` (one name, or all of them without a name), then `loco plugin update <plugin>@<marketplace>`, and restart `loco`. These commands record the plugin in `~/.config/loco/claude-code/.claude/settings.local.json`, so plain `claude` doesn't load it. Marketplaces and plugins your organization sets in managed settings still appear in both.
+`loco plugin` also takes `update`, `uninstall`, `enable` and `disable`, and `loco marketplace` takes `update` and `remove`. To get a plugin's latest version, run `loco marketplace update` (one name, or all of them without a name), then `loco plugin update <plugin>@<marketplace>`, and restart `loco`. These commands record the plugin in `~/.loco/claude-code/.claude/settings.local.json`, so plain `claude` doesn't load it. Marketplaces and plugins your organization sets in managed settings still appear in both.
 
 ## Pi
 
@@ -191,11 +193,11 @@ The default is 131072. Change it in all three places:
 - `claude-code/settings.json` (`CLAUDE_CODE_MAX_CONTEXT_TOKENS`)
 - `pi/models.json` (`contextWindow`)
 
-Claude Code uses the context length LM Studio reports for the loaded model (`lms ps`), and falls back to the value in `~/.config/loco/claude-code/settings.json` when the model isn't loaded. Pi always uses `contextWindow`, so check `lms ps` if LM Studio loaded the model with a different length.
+Claude Code uses the context length LM Studio reports for the loaded model (`lms ps`), and falls back to the value in `~/.loco/claude-code/settings.json` when the model isn't loaded. Pi always uses `contextWindow`, so check `lms ps` if LM Studio loaded the model with a different length.
 
 ## LM Studio authentication
 
-If "Require Authentication" is on, replace the `lmstudio` placeholder token in `~/.config/loco/claude-code/settings.json` and in your local copy of Pi's `models.json`. Don't commit a real token.
+If "Require Authentication" is on, replace the `lmstudio` placeholder token in `~/.loco/claude-code/settings.json` and in your local copy of Pi's `models.json`. Don't commit a real token.
 
 ## Testing
 

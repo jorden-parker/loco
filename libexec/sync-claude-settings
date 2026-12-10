@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 defaults_file=${1:?usage: sync-claude-settings <defaults-file>}
-loco_config_directory=${XDG_CONFIG_HOME:-$HOME/.config}/loco
+loco_config_directory=${LOCO_HOME:-$HOME/.loco}
 loco_claude_home=$loco_config_directory/claude-code
 settings_file=$loco_claude_home/settings.json
 applied_defaults_file=$loco_claude_home/.loco-defaults.json

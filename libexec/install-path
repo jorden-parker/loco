@@ -44,6 +44,7 @@ for line in "$path_line" "$completion_line"; do
     echo "added to $zshrc: $line"
   fi
 done
+"$repository/libexec/move-loco-home"
 "$repository/libexec/sync-claude-settings" "$repository/claude-code/settings.json"
-echo "loco's claude code settings: ${XDG_CONFIG_HOME:-$HOME/.config}/loco/claude-code/settings.json"
+echo "loco's claude code settings: ${LOCO_HOME:-$HOME/.loco}/claude-code/settings.json"
 echo "open a new terminal to use loco and its completions"

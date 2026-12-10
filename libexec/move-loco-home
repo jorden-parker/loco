@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+old_home=${XDG_CONFIG_HOME:-$HOME/.config}/loco
+loco_home=${LOCO_HOME:-$HOME/.loco}
+[[ -d $old_home && ! -L $old_home ]] || exit 0
+if [[ -e $loco_home ]]; then
+  echo "loco: $old_home and $loco_home both exist; loco uses $loco_home, so move anything you still need from $old_home, then delete it" >&2
+  exit 0
+fi
+mkdir -p "$(dirname "$loco_home")"
+mv "$old_home" "$loco_home"
+if [[ -d $loco_home/claude-code ]]; then
+  find "$loco_home/claude-code" -maxdepth 2 -type f -name '*.json' -print0 |
+    OLD_HOME=$old_home NEW_HOME=$loco_home xargs -0 perl -pi -e 's/\Q$ENV{OLD_HOME}\E/$ENV{NEW_HOME}/g'
+fi
+echo "loco: moved $old_home to $loco_home" >&2
