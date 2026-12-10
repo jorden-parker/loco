@@ -1,3 +1,4 @@
 #!/usr/bin/env bash
 set -euo pipefail
-exec pi --provider lmstudio --model qwen/qwen4-35b-a3b "$@"
+repository=$(cd "$(dirname "$0")/.." && pwd)
+exec pi --provider lmstudio --model qwen/qwen4-35b-a3b --extension "$repository/pi/safe-settings.ts" "$@"

@@ -1,0 +1,55 @@
+import { realpathSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, isAbsolute, relative, resolve } from "node:path";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+
+const harmlessDevices = new Set(["/dev/null", "/dev/stdin", "/dev/stdout", "/dev/stderr", "/dev/tty"]);
+const dangerousCommands = [/\brm\s+-\w*[rf]/, /\bsudo\b/, /\bgit\s+push\b.*(--force|-f\b)/, /\bchmod\b.*777/];
+
+function realPathOfNearestExisting(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    const parent = dirname(path);
+    return parent === path ? path : resolve(realPathOfNearestExisting(parent), relative(parent, path));
+  }
+}
+
+function resolveAgainst(path: string, cwd: string): string {
+  const withoutAt = path.startsWith("@") ? path.slice(1) : path;
+  const expanded = withoutAt === "~" || withoutAt.startsWith("~/") ? homedir() + withoutAt.slice(1) : withoutAt;
+  return realPathOfNearestExisting(resolve(cwd, expanded));
+}
+
+function isOutside(path: string, projectDirectory: string): boolean {
+  const pathFromProject = relative(projectDirectory, path);
+  return pathFromProject === ".." || pathFromProject.startsWith("../") || isAbsolute(pathFromProject);
+}
+
+function pathsInCommand(command: string): string[] {
+  return command
+    .split(/[\s;|&<>()'"`=:]+/)
+    .filter((word) => word.startsWith("/") || word.startsWith("~") || word.split("/").includes(".."))
+    .filter((word) => !harmlessDevices.has(word));
+}
+
+export default function (pi: ExtensionAPI) {
+  pi.on("tool_call", async (event, ctx) => {
+    const projectDirectory = realPathOfNearestExisting(ctx.cwd);
+    const input = event.input as { path?: unknown; command?: unknown };
+    const requestedPaths = [
+      ...(typeof input.path === "string" ? [input.path] : []),
+      ...(event.toolName === "bash" && typeof input.command === "string" ? pathsInCommand(input.command) : []),
+    ];
+    const outsidePaths = requestedPaths.filter((path) => isOutside(resolveAgainst(path, ctx.cwd), projectDirectory));
+    const isDangerous =
+      event.toolName === "bash" && typeof input.command === "string" && dangerousCommands.some((pattern) => pattern.test(input.command as string));
+    if (outsidePaths.length === 0 && !isDangerous) return undefined;
+
+    const reason = outsidePaths.length > 0 ? `uses a path outside ${projectDirectory}: ${outsidePaths.join(", ")}` : "runs a dangerous command";
+    if (!ctx.hasUI) return { block: true, reason: `Blocked: ${event.toolName} ${reason}, and there is no one to ask for permission` };
+    const details = typeof input.command === "string" ? input.command : outsidePaths.join("\n");
+    const allowed = await ctx.ui.confirm(`Allow ${event.toolName}? It ${reason}`, details);
+    return allowed ? undefined : { block: true, reason: `The user did not allow ${event.toolName}: it ${reason}` };
+  });
+}

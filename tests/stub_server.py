@@ -36,8 +36,22 @@ def anthropic_events(model, tool_call):
     ]
 
 
-def openai_chunks(model):
+def pi_tool_call(body):
+    transcript = json.dumps(body["messages"])
+    request = re.search(r'call (read|write|bash) with (\{.*?\}) now', transcript.replace('\\"', '"'))
+    if not request or '"role": "tool"' in transcript:
+        return None
+    return {"name": request.group(1), "arguments": request.group(2)}
+
+
+def openai_chunks(model, tool_call):
     base = {"id": "chat_stub", "object": "chat.completion.chunk", "created": 0, "model": model}
+    if tool_call:
+        call = {"index": 0, "id": "call_stub", "type": "function", "function": tool_call}
+        return [
+            {**base, "choices": [{"index": 0, "delta": {"role": "assistant", "tool_calls": [call]}}]},
+            {**base, "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]},
+        ]
     return [
         {**base, "choices": [{"index": 0, "delta": {"role": "assistant", "content": "stub-reply"}}]},
         {**base, "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]},
@@ -51,7 +65,7 @@ class Handler(BaseHTTPRequestHandler):
             header_names = sorted(name.lower() for name in self.headers)
             log.write(json.dumps({"path": self.path.split("?")[0], "header_names": header_names, "body": body}) + "\n")
         is_anthropic = self.path.startswith("/v1/messages")
-        events = anthropic_events(body["model"], status_line_tool_call(body)) if is_anthropic else openai_chunks(body["model"])
+        events = anthropic_events(body["model"], status_line_tool_call(body)) if is_anthropic else openai_chunks(body["model"], pi_tool_call(body))
         self.send_response(200)
         self.send_header("content-type", "text/event-stream")
         self.end_headers()

@@ -96,6 +96,13 @@ If you already have `~/.pi/agent/models.json`, the installer leaves it alone; ad
 
 Thinking levels are `off`, `low`, `high` and `xhigh`, for example `libexec/run-pi --thinking low`. Without `--thinking`, Pi asks for `high`.
 
+`run-pi` loads `pi/safe-settings.ts`, an extension that asks you before Pi:
+
+- reads, writes, edits or lists a path outside the folder you started Pi in. Symlinks and `..` are followed to where they really point.
+- runs a bash command that names a path outside that folder (an absolute path, `~` or `..`), or one that starts with `sudo`, `rm -r`/`rm -f`, `git push --force` or `chmod 777`.
+
+In print mode (`-p`) there is no one to ask, so those tool calls are blocked. The bash check reads the command's words, so a command that builds a path at run time, such as `cat $HOME/x`, can get past it. The extension applies to `run-pi` and `loco harness=pi` sessions only, not to plain `pi`.
+
 Pi gives up on a server that stays silent for 5 minutes, and LM Studio sends nothing while it reads a long prompt. To wait longer, set `httpIdleTimeoutMs` in `~/.pi/agent/settings.json`, for example to `1800000`. That file applies to every Pi session, so the installer doesn't change it.
 
 ## Using another model

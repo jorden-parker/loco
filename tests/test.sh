@@ -341,6 +341,29 @@ for level in off:none low:low high:high xhigh:xhigh; do
   expect 'all(.body.messages[0].role == "system")' "pi uses the system role"
 done
 
+mkdir -p "$workspace/pi-project" "$workspace/pi-outside"
+echo inside-secret >"$workspace/pi-project/notes.txt"
+echo outside-secret >"$workspace/pi-outside/notes.txt"
+ln -s "$workspace/pi-outside" "$workspace/pi-project/link"
+pi_tool() {
+  : >"$requests"
+  (cd "$workspace/pi-project" && "$repository/libexec/run-pi" -p "call $1 with $2 now" </dev/null >/dev/null)
+  jq -rs '[.[].body.messages[] | select(.role == "tool") | .content | if type == "array" then map(.text) | join("") else . end] | join("")' "$requests"
+}
+grep -q inside-secret <<<"$(pi_tool read '{"path": "notes.txt"}')" || { echo "FAIL: pi reads inside the project" >&2; exit 1; }
+echo "ok: pi reads inside the project"
+for path in "$workspace/pi-outside/notes.txt" "../pi-outside/notes.txt" "link/notes.txt" "~/.ssh/id_rsa"; do
+  result=$(pi_tool read "{\"path\": \"$path\"}")
+  ! grep -q outside-secret <<<"$result" && grep -qi "outside" <<<"$result" || { echo "FAIL: pi asks before reading $path: $result" >&2; exit 1; }
+done
+echo "ok: pi asks before reading outside the project"
+pi_tool write "{\"path\": \"$workspace/pi-outside/new.txt\", \"content\": \"x\"}" >/dev/null
+[[ ! -e $workspace/pi-outside/new.txt ]] || { echo "FAIL: pi asks before writing outside the project" >&2; exit 1; }
+echo "ok: pi asks before writing outside the project"
+pi_tool bash "{\"command\": \"cat $workspace/pi-outside/notes.txt\"}" | grep -q outside-secret && { echo "FAIL: pi asks before bash touches outside the project" >&2; exit 1; }
+grep -q inside-secret <<<"$(pi_tool bash '{"command": "cat notes.txt 2>/dev/null"}')" || { echo "FAIL: pi runs bash inside the project" >&2; exit 1; }
+echo "ok: pi asks before bash touches outside the project"
+
 other_model="google/gemma-other"
 
 : >"$requests"
