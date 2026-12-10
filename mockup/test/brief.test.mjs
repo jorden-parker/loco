@@ -121,3 +121,12 @@ test("the brief tool description names the sections and the words to avoid", () 
   assert.match(description, /dashboard/);
   assert.match(description, /references/);
 });
+
+test("the brief tool description lists the briefs that already exist, so the model can match a loose name", async () => {
+  const directory = await briefsFolder();
+  assert.match(briefToolDescription(directory), /No briefs exist yet/);
+  await saveBrief({ directory, input: invoicingBrief });
+  await saveBrief({ directory, input: { ...invoicingBrief, name: "Recipe Box" } });
+  await mkdir(join(directory, "mockups-only"));
+  assert.match(briefToolDescription(directory), /Briefs that already exist: invoicing-app, recipe-box\./);
+});

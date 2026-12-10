@@ -1,5 +1,6 @@
+import { lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { slugFor, writeInsideProject } from "./safe-write.mjs";
+import { projectFolderName, slugFor, writeInsideProject } from "./safe-write.mjs";
 
 const sections = [
   { field: "purpose", heading: "Purpose", required: true, isList: false, guidance: "the problem the product solves, in one short paragraph" },
@@ -29,12 +30,25 @@ export const briefInputSchema = {
   required: ["name", ...sections.filter(({ required }) => required).map(({ field }) => field)],
 };
 
+function existingBriefNames(directory) {
+  const isRealFolder = (path) => lstatSync(path, { throwIfNoEntry: false })?.isDirectory() ?? false;
+  if (!isRealFolder(directory)) return [];
+  return readdirSync(directory)
+    .filter((project) => projectFolderName.test(project) && isRealFolder(join(directory, project)))
+    .filter((project) => lstatSync(join(directory, project, "brief.md"), { throwIfNoEntry: false })?.isFile())
+    .sort();
+}
+
 export function briefToolDescription(directory) {
+  const briefNames = existingBriefNames(directory);
   return [
     `Save a clean-room design brief to ${directory}/<name>/brief.md, the folder its mockups go in: what a product is for, with nothing about how it looks, so a designer can design it from scratch.`,
     `Fields: ${sections.map(({ field, required, guidance }) => `${field}${required ? "" : "?"} (${guidance})`).join("; ")}. Fields marked ? may be left out.`,
     `In ${[...checkedForInterfaceWords].join(", ")}, describe tasks and data, never interface parts: words such as ${interfaceWords.join(", ")} are rejected. Words inside links don't count. Constraints, references and left_out may name them.`,
     `Saving under the same name replaces that brief, so to change one, read ${directory}/<name>/brief.md first and send every section again with your changes, so nothing already in it is lost.`,
+    briefNames.length > 0
+      ? `Briefs that already exist: ${briefNames.join(", ")}. When the user refers to one loosely, such as by what the product does, use the closest match.`
+      : "No briefs exist yet.",
     "If the tool reports problems, fix them and call it again.",
   ].join("\n");
 }

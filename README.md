@@ -135,6 +135,8 @@ From a spec, the model shows each page as `page-<name>` and each key component a
 
 The tool saves `~/.loco/mockups/<name>/brief.md`, in the folder the product's mockups will go in, with these sections: purpose, people, jobs, data (all required), then rules, states, constraints, links and references, left out on purpose and open questions. Links are copied whole into links and references. It rejects interface words (page, screen, sidebar, modal, dialog, popup, tab, button, dropdown, dashboard, navbar, toolbar, layout, widget, wizard, click) in everything except constraints, links and the left-out list (words inside a URL don't count), and sends them back to the model as problems to fix. That keeps the brief about the product, not the old design.
 
+To change a brief, run `/loco:brief` with the change and the product's name, even a loose one such as "the billing app": the tool tells the model which briefs exist when the session starts, and the model reads the brief before saving the whole updated version.
+
 Then start a **new session** and run `/loco:mockup ~/.loco/mockups/<name>/brief.md` (the tool gives the exact command), so the model that designs never saw the old app. Its mockups go in the same folder as the brief:
 
 ```

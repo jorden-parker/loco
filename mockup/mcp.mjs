@@ -53,7 +53,7 @@ const handlers = {
     serverInfo: { name: "mockup", version: "1.0.0" },
   }),
   ping: () => ({}),
-  "tools/list": () => ({ tools: [showMockupTool, saveBriefTool] }),
+  "tools/list": () => ({ tools: [showMockupTool, { ...saveBriefTool, description: briefToolDescription(mockupsFolder) }] }),
   "tools/call": callTool,
 };
 
