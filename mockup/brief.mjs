@@ -11,6 +11,7 @@ const sections = [
   { field: "rules", heading: "Rules", required: false, isList: true, guidance: "actions, permissions and limits" },
   { field: "states", heading: "States", required: false, isList: true, guidance: "what can be empty, slow, failing or very large" },
   { field: "constraints", heading: "Constraints", required: false, isList: true, guidance: "platform, scale, accessibility and integrations that must stay" },
+  { field: "feel", heading: "Feel", required: false, isList: true, guidance: "how it should feel to the people who use it, in the user's own words: three adjectives, and a product it should or shouldn't feel like" },
   { field: "references", heading: "Links and references", required: false, isList: true, guidance: "every link to a spec, doc, ticket, design or data source the user gave or the app points to, copied exactly as written, with a few words on what it is" },
   { field: "left_out", heading: "Left out on purpose", required: false, isList: true, guidance: "for an existing app, the current screens, navigation and layout, named so the designer knows they exist but doesn't copy them" },
   { field: "open_questions", heading: "Open questions", required: false, isList: true, guidance: "anything still undecided" },
@@ -44,7 +45,7 @@ export function briefToolDescription(directory) {
   const briefNames = existingBriefNames(directory);
   return [
     `Save a clean-room design brief to ${directory}/<name>/brief.md, the folder its mockups go in: what a product is for, with nothing about how it looks, so a designer can design it from scratch.`,
-    `In ${[...checkedForInterfaceWords].join(", ")}, describe tasks and data, never interface parts: words such as ${interfaceWords.join(", ")} are rejected. Words inside links don't count. The constraints, references and left_out fields may name them.`,
+    `In ${[...checkedForInterfaceWords].join(", ")}, describe tasks and data, never interface parts: words such as ${interfaceWords.join(", ")} are rejected. Words inside links don't count. The constraints, feel, references and left_out fields may name them.`,
     `Saving under the same name replaces that brief, so to change one, read ${directory}/<name>/brief.md first and send every section again with your changes, so nothing already in it is lost.`,
     briefNames.length > 0
       ? `Briefs that already exist: ${briefNames.join(", ")}. When the user refers to one loosely, such as by what the product does, use the closest match.`

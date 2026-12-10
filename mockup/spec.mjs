@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { validateSpec } from "@json-render/core";
-import { catalog, componentDefinitions, themeNames } from "./catalog.mjs";
+import { catalog, componentDefinitions, lookNames, themeNames } from "./catalog.mjs";
 
 const invisibleInStaticMockups = new Set(["Dialog", "Drawer", "Popover", "Tooltip"]);
 const everyComponentName = Object.keys(componentDefinitions);
@@ -13,6 +13,7 @@ const numberedChildrenKey = "children#";
 const inputTypes = ["text", "email", "password", "number"];
 const isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 const isTheme = (value) => themeNames.includes(value);
+const isLook = (value) => lookNames.includes(value);
 const isHiddenFromTheModel = (componentName, propName) => propsHiddenFromTheModel.has(propName) && !(componentName === "Avatar" && propName === "name");
 const pageExample =
   'Example: {"type":"AppShell","props":{"appName":"Ledger","nav":["Dashboard","Invoices","Clients"],"active":"Invoices"},"children":[{"type":"PageHeader","props":{"title":"Invoices","description":"12 open, 3 overdue","action":"New invoice"}},{"type":"Grid","props":{"columns":3},"children":[{"type":"Stat","props":{"label":"Outstanding","value":"$12,480","change":"+8% this month","trend":"up"}},{"type":"Stat","props":{"label":"Overdue","value":"$3,200","change":"3 invoices","trend":"down"}},{"type":"Stat","props":{"label":"Paid in May","value":"$28,150","change":"21 invoices","trend":"flat"}}]},{"type":"Card","props":{"title":"Recent invoices","description":"Newest first"},"children":[{"type":"Table","props":{"columns":["Number","Client","Amount","Due","Status"],"rows":[["INV-1042","Acme Ltd","$1,200","2 May","Overdue"],["INV-1043","Globex","$860","14 May","Paid"],["INV-1044","Northwind Traders","$2,340","20 May","Pending"]]}}]}]}';
@@ -65,7 +66,7 @@ export function toolDescription(directory) {
     pageExample,
     formExample,
     ...designRules,
-    `theme sets the accent colour: ${themeNames.join(", ")}. Pick the one that suits the product, and keep it and the AppShell nav the same for every mockup in a project.`,
+    `theme sets the accent colour: ${themeNames.join(", ")}. look sets the whole screen's style: classic (a plain business tool), friendly (round, soft, roomy, for consumer apps), technical (square, dense, monospaced, for developer and data tools), editorial (serif headings, airy and flat, for content and premium brands), bold (heavy type and thick outlines, for playful brands). Pick the theme that suits the product and the look that fits how the product should feel, and keep both and the AppShell nav the same for every mockup in a project.`,
     "The viewer shows each mockup at desktop, tablet and phone widths, and in light and dark mode. Grid columns collapse to one at phone width, so one spec works at every width. To show sample text in an empty field, use placeholder, not value. If the result lists layout or design problems, or its screenshot looks wrong when you read it, show an improved spec once. If the mockup was not shown, fix the problems it reports and call the tool again.",
     "The result also gives a prototype link, where a nav item or button opens the mockup named page-<its label>. Name pages to match, such as page-invoices and page-new-invoice.",
     `Each project has its own folder. Leave project out to use the one named after the current folder. When designing from a brief at ${directory}/<project>/brief.md, pass that <project>.`,
@@ -378,8 +379,8 @@ export function prepareSpec(input) {
   }
   const flat = isRecord(sent) ? asFlatSpec(sent) : sent;
   if (!isRecord(flat) || !isRecord(flat.elements)) return { spec: sent, problems: ["spec must be an element {type, props, children}, or {root, elements}"], notes };
-  const { theme, ...withoutTheme } = withRoot(withTidyElements(flat, notes), notes);
-  const spec = withMissingPropsAsNull(structuredClone(withoutTheme));
+  const { theme, look, ...withoutStyle } = withRoot(withTidyElements(flat, notes), notes);
+  const spec = withMissingPropsAsNull(structuredClone(withoutStyle));
   const result = catalog.validate(spec);
   const problems = result.success ? [] : result.error.issues.map((issue) => `${issue.path.join(".") || "spec"}: ${issue.message}`);
   problems.push(...propProblems(spec, notes));
@@ -390,7 +391,8 @@ export function prepareSpec(input) {
   } else {
     problems.push(`root: ${JSON.stringify(spec.root)} is not an element`);
   }
-  return { spec, theme: isTheme(theme) ? theme : isTheme(sent.theme) ? sent.theme : undefined, problems, notes, design: problems.length === 0 ? designProblems(spec) : [] };
+  const style = { theme: [theme, sent.theme].find(isTheme), look: [look, sent.look].find(isLook) };
+  return { spec, ...style, problems, notes, design: problems.length === 0 ? designProblems(spec) : [] };
 }
 
 function asTree(spec) {
@@ -410,6 +412,6 @@ function withOneElementPerLine(element, indent = "") {
   return `${ownJson.slice(0, -1)},"children":[\n${children.map((child) => withOneElementPerLine(child, `${indent} `)).join(",\n")}\n${indent}]}`;
 }
 
-export function savedFileFor(spec, theme) {
-  return `{"theme":${JSON.stringify(theme)},"root":\n${withOneElementPerLine(asTree(spec))}\n}\n`;
+export function savedFileFor(spec, theme, look) {
+  return `{"theme":${JSON.stringify(theme)},"look":${JSON.stringify(look)},"root":\n${withOneElementPerLine(asTree(spec))}\n}\n`;
 }

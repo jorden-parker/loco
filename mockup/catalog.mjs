@@ -4,6 +4,7 @@ import { shadcnComponentDefinitions } from "@json-render/shadcn/catalog";
 import { z } from "zod";
 
 export const themeNames = ["neutral", "blue", "green", "orange", "rose", "violet"];
+export const lookNames = ["classic", "friendly", "technical", "editorial", "bold"];
 
 const pageComponentDefinitions = {
   AppShell: {

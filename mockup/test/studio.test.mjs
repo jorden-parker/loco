@@ -6,7 +6,7 @@ import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { browserPath, componentNames, pageOpenedBy, prepareSpec, startStudio, themeNames, toolDescription } from "../dist/studio.mjs";
+import { browserPath, componentNames, lookNames, pageOpenedBy, prepareSpec, startStudio, themeNames, toolDescription } from "../dist/studio.mjs";
 
 const settingsPage = {
   root: "page",
@@ -39,7 +39,7 @@ test("a spec that is not an object is reported", () => {
 test("the tool description names every component and stays short", () => {
   const description = toolDescription();
   for (const name of componentNames) assert.match(description, new RegExp(`\\b${name}\\b`));
-  assert.ok(description.length < 9500, `description is ${description.length} characters`);
+  assert.ok(description.length < 9800, `description is ${description.length} characters`);
 });
 
 test("the tool description leaves out what a static mockup can't use", () => {
@@ -54,6 +54,9 @@ test("the tool description asks for strict JSON and the returned link, and gives
   assert.match(description, /prototype link.*page-<its label>/);
   assert.match(description, /Design rules/);
   for (const theme of themeNames) assert.match(description, new RegExp(`\\b${theme}\\b`));
+  assert.deepEqual(lookNames, ["classic", "friendly", "technical", "editorial", "bold"]);
+  for (const look of lookNames) assert.match(description, new RegExp(`\\b${look}\\b`));
+  assert.match(description, /look that fits how the product should feel/);
 });
 
 test("the tool description teaches design fundamentals and page recipes", () => {
@@ -277,7 +280,7 @@ test("showing a mockup saves it in its project's folder and serves it to the vie
     assert.equal(result.isError, false);
     assert.match(result.text, new RegExp(`${studio.url}/#invoicing-app/settings-page`));
     const savedText = await readFile(join(directory, "mockups", "invoicing-app", "settings-page.json"), "utf8");
-    assert.deepEqual(JSON.parse(savedText), { theme: "neutral", root: { type: "Card", props: { title: "Settings" }, children: [{ type: "Button", props: { label: "Save" } }] } });
+    assert.deepEqual(JSON.parse(savedText), { theme: "neutral", look: "classic", root: { type: "Card", props: { title: "Settings" }, children: [{ type: "Button", props: { label: "Save" } }] } });
     assert.ok(savedText.split("\n").includes(' {"type":"Button","props":{"label":"Save"}}'), savedText);
     const list = await (await fetch(`${studio.url}/mockups`)).json();
     assert.deepEqual(list.map(({ project, name }) => `${project}/${name}`), ["invoicing-app/settings-page"]);
@@ -309,7 +312,7 @@ test("the viewer still shows a mockup saved by an older version, with every prop
     await mkdir(join(directory, "mockups", "shop"), { recursive: true });
     await writeFile(join(directory, "mockups", "shop", "old.json"), JSON.stringify(prepareSpec(settingsPage).spec, null, 2));
     const served = await (await fetch(`${studio.url}/mockups/shop/old.json`)).json();
-    assert.deepEqual(served, { ...prepareSpec(settingsPage).spec, theme: "neutral" });
+    assert.deepEqual(served, { ...prepareSpec(settingsPage).spec, theme: "neutral", look: "classic" });
   }));
 
 test("a mockup keeps its theme, and a mockup without one takes the project's", () =>
@@ -322,6 +325,19 @@ test("a mockup keeps its theme, and a mockup without one takes the project's", (
     assert.equal((await savedMockup(directory, "blog", "other")).theme, "neutral");
     const served = await (await fetch(`${studio.url}/mockups/shop/home.json`)).json();
     assert.equal(served.theme, "blue");
+  }));
+
+test("a mockup keeps its look, and a mockup without one takes the project's", () =>
+  withStudio(async (studio, directory) => {
+    await studio.show("home", settingsPage, "shop", "blue", "friendly");
+    assert.equal((await savedMockup(directory, "shop", "home")).look, "friendly");
+    await studio.show("about", settingsPage, "shop");
+    const about = await savedMockup(directory, "shop", "about");
+    assert.deepEqual([about.theme, about.look], ["blue", "friendly"]);
+    await studio.show("other", settingsPage, "blog", undefined, "no-such-look");
+    assert.equal((await savedMockup(directory, "blog", "other")).look, "classic");
+    const served = await (await fetch(`${studio.url}/mockups/shop/home.json`)).json();
+    assert.equal(served.look, "friendly");
   }));
 
 const hasBrowser = browserPath() !== null;
@@ -353,6 +369,14 @@ test("a field shows the value it was given", { skip: !hasBrowser && "no Chrome-f
     const page = await renderedPage(`${studio.url}/?frame=1#shop/form`);
     assert.match(page, /value="Maya Okafor"/);
     assert.match(page, />Thank you for your business<\/textarea>/);
+  }));
+
+test("a mockup is drawn in its look, and the viewer can try another", { skip: !hasBrowser && "no Chrome-family browser installed" }, () =>
+  withStudio(async (studio) => {
+    await studio.show("home", settingsPage, "shop", "blue", "friendly");
+    assert.match(await renderedPage(`${studio.url}/?frame=1#shop/home`), /<html[^>]*data-look="friendly"/);
+    assert.match(await renderedPage(`${studio.url}/?frame=1&look=bold#shop/home`), /<html[^>]*data-look="bold"/);
+    assert.match(await renderedPage(`${studio.url}/#shop/home`), /aria-label="Look"/);
   }));
 
 test("a column of sections fills the width instead of squashing its cards", { skip: !hasBrowser && "no Chrome-family browser installed" }, () =>

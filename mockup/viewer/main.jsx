@@ -2,7 +2,7 @@ import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { defineRegistry, JSONUIProvider, Renderer } from "@json-render/react";
 import { shadcnComponents } from "@json-render/shadcn";
-import { catalog, themeNames } from "../catalog.mjs";
+import { catalog, lookNames, themeNames } from "../catalog.mjs";
 import { pageOpenedBy } from "../names.mjs";
 import "./style.css";
 
@@ -45,13 +45,15 @@ function AppShell({ props, children }) {
   const active = props.active ?? props.nav[0];
   return (
     <div className="flex min-h-screen flex-col md:flex-row">
-      <aside className="shrink-0 border-b bg-sidebar p-3 md:w-56 md:border-r md:border-b-0">
-        <p className="px-2 py-2 text-sm font-semibold tracking-tight">{props.appName}</p>
+      <aside data-slot="sidebar" className="shrink-0 border-b bg-sidebar p-3 md:w-56 md:border-r md:border-b-0">
+        <p data-slot="app-name" className="px-2 py-2 text-sm font-semibold tracking-tight">{props.appName}</p>
         <nav className="flex gap-1 overflow-x-auto md:flex-col">
           {props.nav.map((item) => (
             <button
               key={item}
               type="button"
+              data-slot="nav-item"
+              data-active={item === active || undefined}
               className={`cursor-pointer rounded-md px-2 py-1.5 text-left text-sm whitespace-nowrap ${item === active ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground" : "text-muted-foreground"}`}
             >
               {item}
@@ -59,7 +61,7 @@ function AppShell({ props, children }) {
           ))}
         </nav>
       </aside>
-      <div className="flex min-w-0 flex-1 flex-col gap-6 p-6">{children}</div>
+      <div data-slot="page" className="flex min-w-0 flex-1 flex-col gap-6 p-6">{children}</div>
     </div>
   );
 }
@@ -74,8 +76,8 @@ function PageHeader({ props }) {
         {props.description && <p className="mt-1 text-sm text-muted-foreground">{props.description}</p>}
       </div>
       <div className="flex gap-2">
-        {props.secondaryAction && <button type="button" className={`${actionButton} border bg-background`}>{props.secondaryAction}</button>}
-        {props.action && <button type="button" className={`${actionButton} bg-primary text-primary-foreground`}>{props.action}</button>}
+        {props.secondaryAction && <button type="button" data-slot="button" className={`${actionButton} border bg-background`}>{props.secondaryAction}</button>}
+        {props.action && <button type="button" data-slot="button" className={`${actionButton} bg-primary text-primary-foreground`}>{props.action}</button>}
       </div>
     </div>
   );
@@ -85,9 +87,9 @@ const trendColours = { up: "text-emerald-600 dark:text-emerald-400", down: "text
 
 function Stat({ props }) {
   return (
-    <div className="rounded-xl border bg-card p-5 shadow-sm">
+    <div data-slot="card" className="rounded-xl border bg-card p-5 shadow-sm">
       <p className="text-sm text-muted-foreground">{props.label}</p>
-      <p className="mt-1 text-2xl font-semibold tracking-tight tabular-nums">{props.value}</p>
+      <p data-slot="stat-value" className="mt-1 text-2xl font-semibold tracking-tight tabular-nums">{props.value}</p>
       {props.change && <p className={`mt-1 text-xs ${trendColours[props.trend] ?? "text-muted-foreground"}`}>{props.change}</p>}
     </div>
   );
@@ -102,12 +104,12 @@ const statusBadges = [
 
 function TableCell({ text }) {
   const badge = statusBadges.find(([words]) => words.test(text.trim()));
-  return <td className="px-3 py-2.5 whitespace-nowrap">{badge ? <span className={`rounded-full border px-2 py-0.5 text-xs font-medium ${badge[1]}`}>{text}</span> : text}</td>;
+  return <td className="px-3 py-2.5 whitespace-nowrap">{badge ? <span data-slot="badge" className={`rounded-full border px-2 py-0.5 text-xs font-medium ${badge[1]}`}>{text}</span> : text}</td>;
 }
 
 function TableWithStatusBadges({ props }) {
   return (
-    <div className="w-full overflow-x-auto rounded-md border">
+    <div data-slot="table-container" className="w-full overflow-x-auto rounded-md border">
       <table className="w-full text-left text-sm">
         {props.caption && <caption className="caption-bottom py-2 text-xs text-muted-foreground">{props.caption}</caption>}
         <thead>
@@ -212,9 +214,11 @@ function MockupFrame() {
   const choices = new URLSearchParams(location.search);
   useTheme(choices.get("theme"));
   const colourTheme = themeNames.includes(choices.get("colour")) ? choices.get("colour") : spec?.theme;
+  const look = lookNames.includes(choices.get("look")) ? choices.get("look") : spec?.look;
   useEffect(() => {
     document.documentElement.dataset.theme = colourTheme ?? "neutral";
-  }, [colourTheme]);
+    document.documentElement.dataset.look = look ?? "classic";
+  }, [colourTheme, look]);
   const fillsThePage = spec?.elements?.[spec.root]?.type === "AppShell";
   const openPageNamedAfterControl = (event) => {
     const control = event.target.closest(controlsThatOpenPages);
@@ -252,12 +256,26 @@ function ChoiceGroup({ label, choices, value, onChange }) {
   );
 }
 
+function StyleMenu({ label, choices, value, onChange }) {
+  return (
+    <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+      {label}
+      <select aria-label={label} value={value} onChange={(event) => onChange(event.target.value)} className="rounded-md border bg-background px-2 py-1.5 text-xs text-foreground capitalize">
+        {choices.map((name) => (
+          <option key={name}>{name}</option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
 function Studio() {
   const mockups = useMockupList();
   const hashName = useHashName();
   const [width, setWidth] = useStoredChoice("mockup-width", Object.keys(widths));
   const [theme, setTheme] = useStoredChoice("mockup-theme", themes);
   const [colourTheme, setColourTheme] = useStoredChoice("mockup-colour-theme", [asDesigned, ...themeNames]);
+  const [look, setLook] = useStoredChoice("mockup-look", [asDesigned, ...lookNames]);
   useTheme(theme);
   const newest = mockups[0];
   const newestPath = newest && pathOf(newest);
@@ -293,7 +311,7 @@ function Studio() {
           <span className="mr-auto truncate text-sm font-medium">{selectedName}</span>
           {selectedName && (
             <a
-              href={`/?prototype=1&theme=${theme}&colour=${colourTheme}#${selectedName}`}
+              href={`/?prototype=1&theme=${theme}&colour=${colourTheme}&look=${look}#${selectedName}`}
               target="_blank"
               rel="noreferrer"
               className="rounded-md border px-2.5 py-1.5 text-xs text-muted-foreground hover:text-foreground"
@@ -303,22 +321,14 @@ function Studio() {
           )}
           <ChoiceGroup label="Width" choices={Object.keys(widths)} value={width} onChange={setWidth} />
           <ChoiceGroup label="Mode" choices={themes} value={theme} onChange={setTheme} />
-          <select
-            aria-label="Colour theme"
-            value={colourTheme}
-            onChange={(event) => setColourTheme(event.target.value)}
-            className="rounded-md border bg-background px-2 py-1.5 text-xs capitalize"
-          >
-            {[asDesigned, ...themeNames].map((name) => (
-              <option key={name}>{name}</option>
-            ))}
-          </select>
+          <StyleMenu label="Colour" choices={[asDesigned, ...themeNames]} value={colourTheme} onChange={setColourTheme} />
+          <StyleMenu label="Look" choices={[asDesigned, ...lookNames]} value={look} onChange={setLook} />
         </header>
         <div className="flex flex-1 justify-center overflow-auto bg-muted/30">
           {selectedName && (
             <iframe
               title={selectedName}
-              src={`/?frame=1&theme=${theme}&colour=${colourTheme}#${selectedName}`}
+              src={`/?frame=1&theme=${theme}&colour=${colourTheme}&look=${look}#${selectedName}`}
               style={{ width: widths[width] }}
               className="h-full max-w-full border-x bg-background"
             />

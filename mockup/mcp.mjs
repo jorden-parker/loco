@@ -1,6 +1,6 @@
 import { basename, join } from "node:path";
 import { createInterface } from "node:readline";
-import { startStudio, themeNames, toolDescription } from "./studio.mjs";
+import { lookNames, startStudio, themeNames, toolDescription } from "./studio.mjs";
 import { briefInputSchema, briefToolDescription, saveBrief } from "./brief.mjs";
 
 const mockupsFolder = process.argv[2] ?? join(process.cwd(), "mockups");
@@ -14,6 +14,7 @@ const showMockupTool = {
       name: { type: "string", description: "Short name for the screen, such as settings-page" },
       spec: { description: "The screen as a JSON string: the root element {type, props, children}" },
       theme: { type: "string", enum: themeNames, description: "Accent colour. Leave out to keep the project's" },
+      look: { type: "string", enum: lookNames, description: "Style of the whole screen. Leave out to keep the project's" },
       project: { type: "string", description: `The project folder in ${mockupsFolder}, such as invoicing-app. Leave out to use the current folder's name` },
     },
     required: ["name", "spec"],
@@ -43,7 +44,7 @@ async function callTool({ name, arguments: input } = {}) {
     return textResult("show_mockup needs a string name, a spec and, if given, a string project.", true);
   }
   studio ??= await startStudio({ directory: mockupsFolder, defaultProject: basename(process.cwd()) });
-  const result = await studio.show(input.name, input.spec, input.project, input.theme);
+  const result = await studio.show(input.name, input.spec, input.project, input.theme, input.look);
   return textResult(result.text, result.isError);
 }
 

@@ -37,6 +37,15 @@ test("a brief is saved as markdown with every section and the next step", async 
   assert.match(result.text, /\/mockup/);
 });
 
+test("a brief can say how the product should feel, in any words", async () => {
+  const directory = await briefsFolder();
+  const result = await saveBrief({ directory, input: { ...invoicingBrief, feel: ["Calm, trustworthy and quick", "Like a good banking app, not like a spreadsheet dashboard"] } });
+  assert.equal(result.isError, false, result.text);
+  const markdown = await readFile(join(directory, "invoicing-app", "brief.md"), "utf8");
+  assert.match(markdown, /\n## Feel\n\n- Calm, trustworthy and quick\n- Like a good banking app, not like a spreadsheet dashboard\n/);
+  assert.match(briefToolDescription(directory), /feel/);
+});
+
 test("a brief for a new project may leave out the optional sections", async () => {
   const directory = await briefsFolder();
   const { name, purpose, people, jobs, data } = invoicingBrief;

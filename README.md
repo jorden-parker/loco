@@ -115,7 +115,7 @@ Both harnesses get a `show_mockup` tool, so the model can show you a UI mockup w
 
 1. reads the spec forgivingly (see [Forgiving input](#forgiving-input)) and checks every element against the component catalog. It rejects a spec only when nothing in it can be shown.
 2. saves it to `~/.loco/mockups/<project>/<name>.json`, so mockups stay out of your repositories. Each project gets its own folder; the model passes a project name, or the tool uses the name of the folder you started the session in. The file holds the tree with only the props the model set, one element per line, so it is short for the model to read back.
-3. serves a viewer at `http://127.0.0.1:4747` (or a free port if 4747 is taken) and returns the link, with a list of the mockups already in that project. The page lists every mockup, grouped by project, and switches to a new one as soon as the model shows it. Its toolbar shows the mockup at desktop, tablet (768 px) or phone (390 px) width, in light or dark mode, and in any colour theme. Grids collapse to one column at phone width. The tool also returns a link to the mockup as a [prototype](#prototype).
+3. serves a viewer at `http://127.0.0.1:4747` (or a free port if 4747 is taken) and returns the link, with a list of the mockups already in that project. The page lists every mockup, grouped by project, and switches to a new one as soon as the model shows it. Its toolbar shows the mockup at desktop, tablet (768 px) or phone (390 px) width, in light or dark mode, and in any colour theme or [look](#looks). Grids collapse to one column at phone width. The tool also returns a link to the mockup as a [prototype](#prototype).
 4. checks the design against its own rules and tells the model what to fix (see [Design rules](#design-rules)).
 5. checks the result in a headless browser, if you have one (see [Checking its own work](#checking-its-own-work)).
 
@@ -167,6 +167,22 @@ Small models lay out screens badly from primitives, so the tool does part of the
 
 `show_mockup` takes a `theme`: `neutral`, `blue`, `green`, `orange`, `rose` or `violet`. It sets the accent colour of buttons, the sidebar and focus rings, in light and dark mode. A mockup sent without one takes the theme of the newest mockup in its project, so a project stays consistent. The viewer's toolbar has a colour menu to try any mockup in another theme; "As designed" shows the saved one. These are loco's own colour values, in the style of shadcn's themes, not copies of them.
 
+### Looks
+
+`show_mockup` also takes a `look`, which restyles the whole screen: type, corners, spacing, borders and shadows. The same spec looks like a different product in each one, so mockups of different products stop looking alike.
+
+| Look | What it changes | Meant for |
+| --- | --- | --- |
+| `classic` | Nothing: shadcn's plain style | Business tools |
+| `friendly` | Round corners, pill buttons, soft shadows, more room, a rounded typeface, a tinted background | Consumer apps |
+| `technical` | Square corners, monospaced type, tighter spacing, small capital titles, no shadows | Developer and data tools |
+| `editorial` | Serif headings, flat sections under a rule, a paper background, a narrower page | Content and premium brands |
+| `bold` | Heavy headings, thick outlines with hard shadows, a sidebar in the accent colour | Playful brands |
+
+A look is saved with the mockup and works like the theme: a mockup sent without one takes the look of the newest mockup in its project, and the viewer's toolbar has a Look menu to try any mockup in another one. Each look works in light and dark mode and with every theme. Looks use fonts already on your machine, so `friendly` and `editorial` differ a little between macOS, Windows and Linux.
+
+For a new idea, `/loco:mockup` first asks you who will use it and on what device, three words for how it should feel, and a product it should feel like. It picks the theme and the look from your answer. To skip the questions, say how it should feel in the prompt, or add "don't ask". Given a brief, it reads the brief's Feel section instead.
+
 ### Design rules
 
 A local model knows the components but not how to compose them, so the tool teaches it in two places.
@@ -206,9 +222,9 @@ The browser runs with a throwaway profile that is deleted afterwards, with every
 
 ### Briefs
 
-`/loco:brief` writes a brief with the `save_brief` tool: what a product is for, with nothing about how it looks. For an existing app, the model reads its code, routes, data models and fixtures. It describes the jobs people do and the data the app holds, with real sample values, and lists the current screens, navigation and layout under "Left out on purpose" without describing them. For a new idea, it asks you up to 5 questions first.
+`/loco:brief` writes a brief with the `save_brief` tool: what a product is for, with nothing about how it looks. For an existing app, the model reads its code, routes, data models and fixtures. It describes the jobs people do and the data the app holds, with real sample values, and lists the current screens, navigation and layout under "Left out on purpose" without describing them. For a new idea, it asks you up to 5 questions first, one of them how the product should feel.
 
-The tool saves `~/.loco/mockups/<name>/brief.md`, in the folder the product's mockups will go in, with these sections: purpose, people, jobs, data (all required), then rules, states, constraints, links and references, left out on purpose and open questions. Links are copied whole into links and references. It rejects interface words (page, screen, sidebar, modal, dialog, popup, tab, button, dropdown, dashboard, navbar, toolbar, layout, widget, wizard, click) in everything except constraints, links and the left-out list (words inside a URL don't count), and sends them back to the model as problems to fix. That keeps the brief about the product, not the old design.
+The tool saves `~/.loco/mockups/<name>/brief.md`, in the folder the product's mockups will go in, with these sections: purpose, people, jobs, data (all required), then rules, states, constraints, feel, links and references, left out on purpose and open questions. Feel holds how the product should feel in your own words, such as three adjectives and a product it should feel like; the model that designs picks the [look](#looks) from it. Links are copied whole into links and references. It rejects interface words (page, screen, sidebar, modal, dialog, popup, tab, button, dropdown, dashboard, navbar, toolbar, layout, widget, wizard, click) in everything except constraints, feel, links and the left-out list (words inside a URL don't count), and sends them back to the model as problems to fix. That keeps the brief about the product, not the old design.
 
 To change a brief, run `/loco:brief` with the change and the product's name, even a loose one such as "the billing app": the tool tells the model which briefs exist when the session starts, and the model reads the brief before saving the whole updated version.
 
@@ -226,7 +242,7 @@ Older versions saved mockups in a `mockups/` folder inside each project. Those d
 
 Claude Code sessions get `--add-dir ~/.loco/mockups`, and Pi's path guard lets the `read` tool into that folder, so the model can read an earlier mockup without asking. Writing there with other tools still asks.
 
-Claude Code asks before the first call of each tool, like any MCP tool. The two tool descriptions add about 2,800 tokens to every request, about 700 of them the design rules and examples. They leave out the props and advice a static mockup can't use, such as validation checks and state binding.
+Claude Code asks before the first call of each tool, like any MCP tool. The two tool descriptions add about 3,000 tokens to every request, about 700 of them the design rules and examples. They leave out the props and advice a static mockup can't use, such as validation checks and state binding.
 
 The tool is built to stay on your machine:
 
@@ -249,7 +265,7 @@ To judge a change to the tool, its rules or its components, run the same prompts
 node mockup/sample.mjs
 ```
 
-It runs 8 fixed prompts through `/loco:mockup`, one after another: a dashboard, a list, a detail page, settings, a sign-in page, a phone home screen, a pricing page and a short product spec that needs several pages. It then writes a sheet, `index.html`, and prints its path. The sheet shows a screenshot of every mockup with the design and layout problems the tool still found in it, and these counts for each prompt and for the whole run: mockups, calls to `show_mockup`, calls that showed nothing, calls that needed repairs, problems left and seconds.
+It runs 8 fixed prompts through `/loco:mockup`, one after another: a dashboard, a list, a detail page, settings, a sign-in page, a phone home screen, a pricing page and a short product spec that needs several pages. Each prompt ends with "Don't ask me anything first; choose the look yourself.", because nobody is there to answer the model's questions. It then writes a sheet, `index.html`, and prints its path. The sheet shows a screenshot of every mockup with the design and layout problems the tool still found in it, and these counts for each prompt and for the whole run: mockups, calls to `show_mockup`, calls that showed nothing, calls that needed repairs, problems left and seconds.
 
 | Setting | What it does |
 | --- | --- |

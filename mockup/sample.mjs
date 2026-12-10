@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 
 const repository = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const minutesAllowedPerSample = 30;
+const unattended = "Don't ask me anything first; choose the look yourself.";
 const ownSettingNames = ["only", "out", "samples"];
 const sampleName = /^[a-z0-9-]+$/;
 const showMockupTool = /show_mockup$/;
@@ -135,7 +136,7 @@ function runSample(sample, locoArguments, runFolder) {
   return new Promise((done) => {
     const loco = spawn(
       join(repository, "bin", "loco"),
-      [...locoArguments, "--output-format", "stream-json", "--verbose", "--allowedTools", "mcp__mockup__show_mockup", "Read", "-p", `/loco:mockup ${sample.prompt}`],
+      [...locoArguments, "--output-format", "stream-json", "--verbose", "--allowedTools", "mcp__mockup__show_mockup", "Read", "-p", `/loco:mockup ${sample.prompt}. ${unattended}`],
       {
         cwd: join(runFolder, "work", sample.name),
         env: { ...process.env, LOCO_HOME: join(runFolder, "home"), CLAUDE_CONFIG_DIR: join(runFolder, "claude-home") },

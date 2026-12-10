@@ -53,6 +53,7 @@ test("the mcp server speaks the protocol and offers show_mockup", async () => {
     assert.equal(tools[0].inputSchema.properties.project.type, "string");
     assert.equal(tools[0].inputSchema.properties.update, undefined);
     assert.ok(tools[0].inputSchema.properties.theme.enum.includes("blue"));
+    assert.ok(tools[0].inputSchema.properties.look.enum.includes("friendly"));
 
     const shown = (await client.request("tools/call", {
       name: "show_mockup",
@@ -65,11 +66,12 @@ test("the mcp server speaks the protocol and offers show_mockup", async () => {
 
     const sentAsText = (await client.request("tools/call", {
       name: "show_mockup",
-      arguments: { name: "login", theme: "green", spec: JSON.stringify({ type: "Button", props: { label: "Log in" } }) },
+      arguments: { name: "login", theme: "green", look: "bold", spec: JSON.stringify({ type: "Button", props: { label: "Log in" } }) },
     })).result;
     assert.equal(sentAsText.isError, false, sentAsText.content[0].text);
     const savedLogin = JSON.parse(await readFile(join(client.mockupsFolder, basename(client.project).toLowerCase(), "login.json"), "utf8"));
     assert.equal(savedLogin.theme, "green");
+    assert.equal(savedLogin.look, "bold");
     assert.equal(savedLogin.root.props.label, "Log in");
 
     const broken = (await client.request("tools/call", { name: "show_mockup", arguments: { name: "x", spec: { root: "a", elements: { a: { type: "Nope" } } } } })).result;

@@ -2,13 +2,13 @@ import { createServer } from "node:http";
 import { lstat, readdir, readFile } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { themeNames } from "./catalog.mjs";
+import { lookNames, themeNames } from "./catalog.mjs";
 import { browserPath, checkInBrowser } from "./browser.mjs";
 import { pageOpenedBy, slugFor } from "./names.mjs";
 import { projectFolderName, writeInsideProject } from "./safe-write.mjs";
 import { componentNames, prepareSpec, savedFileFor, toolDescription } from "./spec.mjs";
 
-export { browserPath, componentNames, pageOpenedBy, prepareSpec, themeNames, toolDescription };
+export { browserPath, componentNames, lookNames, pageOpenedBy, prepareSpec, themeNames, toolDescription };
 
 const viewerDirectory = fileURLToPath(new URL("./public/", import.meta.url));
 const mockupFileName = /^[a-z0-9-]+\.json$/;
@@ -61,8 +61,8 @@ async function respond(request, response, directory) {
     const [, project, fileName] = path.match(mockupPath) ?? [];
     const saved = project && (await readMockup(directory, project, fileName));
     if (!saved) return send(404, "not found");
-    const { spec, theme } = prepareSpec(JSON.parse(saved));
-    return send(200, JSON.stringify({ ...spec, theme: theme ?? "neutral" }), "application/json");
+    const { spec, theme, look } = prepareSpec(JSON.parse(saved));
+    return send(200, JSON.stringify({ ...spec, theme: theme ?? "neutral", look: look ?? "classic" }), "application/json");
   }
   const viewerFile = path === "/" ? "index.html" : assetPath.test(path) ? path.slice(1) : null;
   if (!viewerFile) return send(404, "not found");
@@ -94,13 +94,13 @@ export async function startStudio({ directory, defaultProject, port = 4747 }) {
   });
   const url = `http://127.0.0.1:${server.address().port}`;
 
-  async function projectTheme(project) {
+  async function projectStyle(project) {
     const [newest] = (await listProject(directory, project)).sort((first, second) => second.updated - first.updated);
     const saved = newest && (await readMockup(directory, project, `${newest.name}.json`));
     try {
-      return prepareSpec(JSON.parse(saved)).theme;
+      return prepareSpec(JSON.parse(saved));
     } catch {
-      return undefined;
+      return {};
     }
   }
 
@@ -116,15 +116,17 @@ export async function startStudio({ directory, defaultProject, port = 4747 }) {
     return lines;
   }
 
-  async function show(name, input, project = defaultProject, theme) {
+  async function show(name, input, project = defaultProject, theme, look) {
     const prepared = prepareSpec(input);
     if (prepared.problems.length > 0) {
       return { isError: true, text: `The mockup was not shown. Fix these problems and call show_mockup again:\n${[...prepared.problems, ...prepared.notes].map((problem) => `- ${problem}`).join("\n")}` };
     }
     const slug = slugFor(name, "mockup");
     const projectSlug = slugFor(project ?? "", "mockups");
-    const chosenTheme = [theme, prepared.theme].find((candidate) => themeNames.includes(candidate)) ?? (await projectTheme(projectSlug)) ?? "neutral";
-    const refusal = await writeInsideProject(directory, projectSlug, `${slug}.json`, savedFileFor(prepared.spec, chosenTheme));
+    const projectsOwn = await projectStyle(projectSlug);
+    const chosenTheme = [theme, prepared.theme, projectsOwn.theme].find((candidate) => themeNames.includes(candidate)) ?? "neutral";
+    const chosenLook = [look, prepared.look, projectsOwn.look].find((candidate) => lookNames.includes(candidate)) ?? "classic";
+    const refusal = await writeInsideProject(directory, projectSlug, `${slug}.json`, savedFileFor(prepared.spec, chosenTheme, chosenLook));
     if (refusal) return { isError: true, text: `The mockup was not saved: ${refusal}` };
     const names = (await listProject(directory, projectSlug)).sort((first, second) => second.updated - first.updated).map((mockup) => mockup.name);
     const repairs = prepared.notes.length > 0 ? [`Repaired while showing it:\n${prepared.notes.slice(0, 8).map((note) => `- ${note}`).join("\n")}`] : [];
