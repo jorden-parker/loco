@@ -1,6 +1,7 @@
 import { lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { projectFolderName, slugFor, writeInsideProject } from "./safe-write.mjs";
+import { slugFor } from "./names.mjs";
+import { projectFolderName, writeInsideProject } from "./safe-write.mjs";
 
 const sections = [
   { field: "purpose", heading: "Purpose", required: true, isList: false, guidance: "the problem the product solves, in one short paragraph" },

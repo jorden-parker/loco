@@ -67,6 +67,7 @@ export function toolDescription(directory) {
     ...designRules,
     `theme sets the accent colour: ${themeNames.join(", ")}. Pick the one that suits the product, and keep it and the AppShell nav the same for every mockup in a project.`,
     "The viewer shows each mockup at desktop, tablet and phone widths, and in light and dark mode. Grid columns collapse to one at phone width, so one spec works at every width. To show sample text in an empty field, use placeholder, not value. If the result lists layout or design problems, or its screenshot looks wrong when you read it, show an improved spec once. If the mockup was not shown, fix the problems it reports and call the tool again.",
+    "The result also gives a prototype link, where a nav item or button opens the mockup named page-<its label>. Name pages to match, such as page-invoices and page-new-invoice.",
     `Each project has its own folder. Leave project out to use the one named after the current folder. When designing from a brief at ${directory}/<project>/brief.md, pass that <project>.`,
     `Showing the same name in the same project replaces that mockup, so to change one, send its whole updated spec under the same name. If you didn't create it in this conversation, read ${directory}/<project>/<name>.json first and change that, so nothing the user already has is lost. The result lists the mockups already in the project.`,
     "Components:",

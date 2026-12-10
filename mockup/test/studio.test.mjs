@@ -1,12 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { lstat, mkdir, mkdtemp, readFile, symlink, writeFile } from "node:fs/promises";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { browserPath, componentNames, prepareSpec, startStudio, themeNames, toolDescription } from "../dist/studio.mjs";
+import { browserPath, componentNames, pageOpenedBy, prepareSpec, startStudio, themeNames, toolDescription } from "../dist/studio.mjs";
 
 const settingsPage = {
   root: "page",
@@ -39,7 +39,7 @@ test("a spec that is not an object is reported", () => {
 test("the tool description names every component and stays short", () => {
   const description = toolDescription();
   for (const name of componentNames) assert.match(description, new RegExp(`\\b${name}\\b`));
-  assert.ok(description.length < 9300, `description is ${description.length} characters`);
+  assert.ok(description.length < 9500, `description is ${description.length} characters`);
 });
 
 test("the tool description leaves out what a static mockup can't use", () => {
@@ -51,6 +51,7 @@ test("the tool description asks for strict JSON and the returned link, and gives
   assert.doesNotMatch(description, /update: true/);
   assert.match(description, /no trailing commas/);
   assert.match(description, /link exactly as returned/);
+  assert.match(description, /prototype link.*page-<its label>/);
   assert.match(description, /Design rules/);
   for (const theme of themeNames) assert.match(description, new RegExp(`\\b${theme}\\b`));
 });
@@ -334,6 +335,110 @@ test("a column of sections fills the width instead of squashing its cards", { sk
     const stats = ["Outstanding", "Overdue", "Paid this month", "Drafts"].map((title) => ({ type: "Card", props: { title, description: "$12,480" } }));
     const result = await studio.show("stats", { type: "Stack", props: {}, children: [{ type: "Grid", props: { columns: 4 }, children: stats }] }, "shop");
     assert.match(result.text, /Layout check: no problems/);
+  }));
+
+test("showing a mockup also gives a link to it as a full-window prototype", () =>
+  withStudio(async (studio) => {
+    const result = await studio.show("Settings Page", settingsPage, "Invoicing App");
+    assert.ok(result.text.includes(`${studio.url}/?prototype=1#invoicing-app/settings-page`), result.text);
+  }));
+
+test("a nav item or button opens the mockup named after it in the same project", () => {
+  const mockups = [{ project: "shop", name: "page-new-invoice" }, { project: "shop", name: "clients" }, { project: "blog", name: "page-posts" }];
+  assert.equal(pageOpenedBy(" New invoice ", "shop", mockups)?.name, "page-new-invoice");
+  assert.equal(pageOpenedBy("Clients", "shop", mockups)?.name, "clients");
+  assert.equal(pageOpenedBy("Posts", "shop", mockups), undefined);
+  assert.equal(pageOpenedBy("", "shop", mockups), undefined);
+});
+
+async function until(find) {
+  for (let attempt = 0; attempt < 200; attempt++) {
+    const found = await find();
+    if (found) return found;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  throw new Error(`never found: ${find}`);
+}
+
+async function clickThrough(steps) {
+  const until = async (find) => {
+    for (let attempt = 0; attempt < 200; attempt++) {
+      const found = find();
+      if (found) return found;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    throw new Error(`never found: ${find}`);
+  };
+  const page = () => document.querySelector("iframe")?.contentDocument ?? document;
+  const visited = [];
+  for (const [label, wordsOnTheNextPage] of steps) {
+    const control = await until(() => [...page().querySelectorAll("button, a")].find((candidate) => candidate.textContent.trim() === label));
+    control.click();
+    await until(() => page().body?.innerText.includes(wordsOnTheNextPage));
+    visited.push(location.hash);
+  }
+  return { visited, isInsideTheViewer: document.querySelector("iframe") !== null, prototypeLink: document.querySelector('a[href*="prototype=1"]')?.getAttribute("href") ?? null };
+}
+
+async function clickedThrough(url, steps) {
+  const profile = await mkdtemp(join(tmpdir(), "mockup-test-browser-"));
+  const browser = spawn(browserPath(), ["--headless=new", "--no-first-run", `--user-data-dir=${profile}`, "--remote-debugging-port=0", url], { stdio: ["ignore", "ignore", "pipe"] });
+  try {
+    const debuggerAddress = await new Promise((resolve, reject) => {
+      let log = "";
+      browser.stderr.on("data", (chunk) => {
+        log += chunk;
+        const address = /DevTools listening on (ws:\S+)/.exec(log)?.[1];
+        if (address) resolve(address);
+      });
+      browser.once("exit", () => reject(new Error(`the browser stopped: ${log}`)));
+    });
+    const socket = new WebSocket(debuggerAddress);
+    await new Promise((resolve, reject) => {
+      socket.addEventListener("open", resolve);
+      socket.addEventListener("error", reject);
+    });
+    let lastId = 0;
+    const ask = (method, params, sessionId) =>
+      new Promise((resolve, reject) => {
+        const id = ++lastId;
+        const onMessage = ({ data }) => {
+          const message = JSON.parse(data);
+          if (message.id !== id) return;
+          socket.removeEventListener("message", onMessage);
+          if (message.error) reject(new Error(message.error.message));
+          else resolve(message.result);
+        };
+        socket.addEventListener("message", onMessage);
+        socket.send(JSON.stringify({ id, method, params, sessionId }));
+      });
+    const tab = await until(async () => (await ask("Target.getTargets")).targetInfos.find(({ type }) => type === "page"));
+    const { sessionId } = await ask("Target.attachToTarget", { targetId: tab.targetId, flatten: true });
+    const evaluate = (expression) => ask("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, sessionId);
+    await until(async () => (await evaluate("document.readyState === 'complete' && location.href").catch(() => null))?.result.value === url);
+    const { result, exceptionDetails } = await evaluate(`(${clickThrough})(${JSON.stringify(steps)})`);
+    assert.equal(exceptionDetails, undefined, JSON.stringify(exceptionDetails));
+    return result.value;
+  } finally {
+    browser.kill("SIGKILL");
+  }
+}
+
+const appPage = (active, title, action) => ({ type: "AppShell", props: { appName: "Ledger", nav: ["Invoices", "Clients"], active }, children: [{ type: "PageHeader", props: { title, action } }] });
+const canClick = hasBrowser && typeof WebSocket === "function";
+
+test("in the prototype and in the viewer, clicking a nav item or button opens the page named after it", { skip: !canClick && "no Chrome-family browser installed, or Node.js older than 22" }, () =>
+  withStudio(async (studio, directory) => {
+    const pages = { "page-invoices": appPage("Invoices", "All invoices", "New invoice"), "page-clients": appPage("Clients", "All clients"), "page-new-invoice": card("Invoice details", button("Invoices")) };
+    await mkdir(join(directory, "mockups", "shop"), { recursive: true });
+    for (const [name, page] of Object.entries(pages)) await writeFile(join(directory, "mockups", "shop", `${name}.json`), JSON.stringify(page));
+    const steps = [["Clients", "All clients"], ["Invoices", "All invoices"], ["New invoice", "Invoice details"], ["Invoices", "All invoices"]];
+    const visited = ["#shop/page-clients", "#shop/page-invoices", "#shop/page-new-invoice", "#shop/page-invoices"];
+    assert.deepEqual(await clickedThrough(`${studio.url}/?prototype=1#shop/page-invoices`, steps), { visited, isInsideTheViewer: false, prototypeLink: null });
+    const viewer = await clickedThrough(`${studio.url}/#shop/page-invoices`, steps);
+    assert.deepEqual(viewer.visited, visited);
+    assert.equal(viewer.isInsideTheViewer, true);
+    assert.match(viewer.prototypeLink, /^\/\?prototype=1.*#shop\/page-invoices$/);
   }));
 
 test("showing a mockup reports its design problems with the link, and says nothing when there are none", () =>

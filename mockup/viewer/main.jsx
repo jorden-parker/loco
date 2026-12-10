@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { defineRegistry, JSONUIProvider, Renderer } from "@json-render/react";
 import { shadcnComponents } from "@json-render/shadcn";
 import { catalog, themeNames } from "../catalog.mjs";
+import { pageOpenedBy } from "../names.mjs";
 import "./style.css";
 
 const responsiveColumns = {
@@ -48,12 +49,13 @@ function AppShell({ props, children }) {
         <p className="px-2 py-2 text-sm font-semibold tracking-tight">{props.appName}</p>
         <nav className="flex gap-1 overflow-x-auto md:flex-col">
           {props.nav.map((item) => (
-            <span
+            <button
               key={item}
-              className={`rounded-md px-2 py-1.5 text-sm whitespace-nowrap ${item === active ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground" : "text-muted-foreground"}`}
+              type="button"
+              className={`cursor-pointer rounded-md px-2 py-1.5 text-left text-sm whitespace-nowrap ${item === active ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground" : "text-muted-foreground"}`}
             >
               {item}
-            </span>
+            </button>
           ))}
         </nav>
       </aside>
@@ -151,6 +153,7 @@ const refreshMilliseconds = 1000;
 const widths = { Desktop: "100%", Tablet: "768px", Mobile: "390px" };
 const themes = ["Light", "Dark"];
 const pathOf = (mockup) => `${mockup.project}/${mockup.name}`;
+const controlsThatOpenPages = "a, button:not([role], [aria-expanded], [aria-pressed])";
 
 function useMockupList() {
   const [mockups, setMockups] = useState([]);
@@ -213,8 +216,15 @@ function MockupFrame() {
     document.documentElement.dataset.theme = colourTheme ?? "neutral";
   }, [colourTheme]);
   const fillsThePage = spec?.elements?.[spec.root]?.type === "AppShell";
+  const openPageNamedAfterControl = (event) => {
+    const control = event.target.closest(controlsThatOpenPages);
+    const page = control && pageOpenedBy(control.textContent, selected?.project, mockups);
+    if (!page) return;
+    event.preventDefault();
+    top.location.hash = pathOf(page);
+  };
   return (
-    <main className={fillsThePage ? "min-h-screen" : "min-h-screen p-6"}>
+    <main onClick={openPageNamedAfterControl} className={fillsThePage ? "min-h-screen" : "min-h-screen p-6"}>
       {spec && (
         <JSONUIProvider key={`${path}-${selected?.updated}`} registry={registry} initialState={spec.state ?? {}}>
           <Renderer spec={spec} registry={registry} />
@@ -281,6 +291,16 @@ function Studio() {
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex items-center gap-3 border-b px-4 py-2">
           <span className="mr-auto truncate text-sm font-medium">{selectedName}</span>
+          {selectedName && (
+            <a
+              href={`/?prototype=1&theme=${theme}&colour=${colourTheme}#${selectedName}`}
+              target="_blank"
+              rel="noreferrer"
+              className="rounded-md border px-2.5 py-1.5 text-xs text-muted-foreground hover:text-foreground"
+            >
+              Prototype
+            </a>
+          )}
           <ChoiceGroup label="Width" choices={Object.keys(widths)} value={width} onChange={setWidth} />
           <ChoiceGroup label="Mode" choices={themes} value={theme} onChange={setTheme} />
           <select
@@ -318,5 +338,6 @@ addEventListener(
   true,
 );
 
-const isFrame = new URLSearchParams(location.search).has("frame");
+const viewerChoices = new URLSearchParams(location.search);
+const isFrame = viewerChoices.has("frame") || viewerChoices.has("prototype");
 createRoot(document.getElementById("root")).render(<StrictMode>{isFrame ? <MockupFrame /> : <Studio />}</StrictMode>);

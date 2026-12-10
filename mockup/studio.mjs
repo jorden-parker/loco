@@ -4,10 +4,11 @@ import { extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { themeNames } from "./catalog.mjs";
 import { browserPath, checkInBrowser } from "./browser.mjs";
-import { projectFolderName, slugFor, writeInsideProject } from "./safe-write.mjs";
+import { pageOpenedBy, slugFor } from "./names.mjs";
+import { projectFolderName, writeInsideProject } from "./safe-write.mjs";
 import { componentNames, prepareSpec, savedFileFor, toolDescription } from "./spec.mjs";
 
-export { browserPath, componentNames, prepareSpec, themeNames, toolDescription };
+export { browserPath, componentNames, pageOpenedBy, prepareSpec, themeNames, toolDescription };
 
 const viewerDirectory = fileURLToPath(new URL("./public/", import.meta.url));
 const mockupFileName = /^[a-z0-9-]+\.json$/;
@@ -132,6 +133,7 @@ export async function startStudio({ directory, defaultProject, port = 4747 }) {
       isError: false,
       text: [
         `Showing "${slug}" at ${url}/#${projectSlug}/${slug} (saved to ${join(directory, projectSlug, `${slug}.json`)}). Give the user this link exactly as written.`,
+        `Prototype: ${url}/?prototype=1#${projectSlug}/${slug} shows it full-window, where clicking a nav item or button opens the project's mockup named page-<its label>. Give the user this link too, exactly as written.`,
         ...repairs,
         ...design,
         ...(await checked(projectSlug, slug)),

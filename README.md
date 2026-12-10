@@ -115,7 +115,7 @@ Both harnesses get a `show_mockup` tool, so the model can show you a UI mockup w
 
 1. reads the spec forgivingly (see [Forgiving input](#forgiving-input)) and checks every element against the component catalog. It rejects a spec only when nothing in it can be shown.
 2. saves it to `~/.loco/mockups/<project>/<name>.json`, so mockups stay out of your repositories. Each project gets its own folder; the model passes a project name, or the tool uses the name of the folder you started the session in. The file holds the tree with only the props the model set, one element per line, so it is short for the model to read back.
-3. serves a viewer at `http://127.0.0.1:4747` (or a free port if 4747 is taken) and returns the link, with a list of the mockups already in that project. The page lists every mockup, grouped by project, and switches to a new one as soon as the model shows it. Its toolbar shows the mockup at desktop, tablet (768 px) or phone (390 px) width, in light or dark mode, and in any colour theme. Grids collapse to one column at phone width.
+3. serves a viewer at `http://127.0.0.1:4747` (or a free port if 4747 is taken) and returns the link, with a list of the mockups already in that project. The page lists every mockup, grouped by project, and switches to a new one as soon as the model shows it. Its toolbar shows the mockup at desktop, tablet (768 px) or phone (390 px) width, in light or dark mode, and in any colour theme. Grids collapse to one column at phone width. The tool also returns a link to the mockup as a [prototype](#prototype).
 4. checks the design against its own rules and tells the model what to fix (see [Design rules](#design-rules)).
 5. checks the result in a headless browser, if you have one (see [Checking its own work](#checking-its-own-work)).
 
@@ -133,6 +133,14 @@ Ask in plain words, or use the commands, which tell the model what to do step by
 From a spec, the model shows each page as `page-<name>` and each key component as `component-<name>` with its main states side by side. To change a mockup it didn't make in this session, it reads `~/.loco/mockups/<project>/<name>.json` first and resends the whole updated spec, so nothing you already have is lost.
 
 The tool runs its own viewer, and its description and `/loco:mockup` tell the model to pass on the link exactly as returned, start no dev server and never rewrite the link to match the project's own dev URLs.
+
+### Prototype
+
+Each mockup also has a prototype link, `http://127.0.0.1:4747/?prototype=1#<project>/<name>`: the mockup alone in the window, with no list of mockups and no toolbar. The tool returns it beside the viewer link, and the Prototype button in the viewer's toolbar opens the mockup you are looking at in a new tab.
+
+Clicking a nav item, a button or a link opens the mockup in the same project that is named after its label: "Invoices" opens `page-invoices` (or `invoices`), and "New invoice" opens `page-new-invoice`. This works in the prototype and in the viewer. The tool's description and `/loco:mockup` tell the model to name pages to match.
+
+A control with no mockup named after it does nothing. Neither does a table row, since it has no label of its own, so a detail page is reached by its link, not by clicking through.
 
 ### Forgiving input
 
