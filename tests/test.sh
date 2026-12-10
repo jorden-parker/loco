@@ -21,6 +21,8 @@ expect() {
   echo "ok: $2"
 }
 
+pnpm --dir "$repository/mockup" --silent test >/dev/null || { echo "FAIL: mockup tests: pnpm --dir mockup test" >&2; exit 1; }
+echo "ok: mockup tests"
 jq -e --arg model "$model" '.apiKeyHelper == "" and .availableModels == [$model]' "$repository/claude-code/settings.json" >/dev/null || { echo "FAIL: claude code key helper and available models" >&2; exit 1; }
 echo "ok: claude code key helper and available models"
 jq -e '.attribution == {"commit": "", "pr": ""}' "$repository/claude-code/settings.json" >/dev/null || { echo "FAIL: claude code attribution disabled" >&2; exit 1; }
@@ -101,7 +103,7 @@ echo "ok: completions work when compinit ran first"
 
 upstream="$workspace/upstream"
 mkdir "$upstream"
-tar -C "$repository" --exclude .git -cf - . | tar -C "$upstream" -xf -
+tar -C "$repository" --exclude .git --exclude node_modules --exclude dist -cf - . | tar -C "$upstream" -xf -
 git -C "$upstream" init -q -b main
 git -C "$upstream" -c user.name=test -c user.email=test@example.com add -A
 git -C "$upstream" -c user.name=test -c user.email=test@example.com commit -qm initial
@@ -123,6 +125,8 @@ echo "ok: loco update keeps local settings edits"
 grep -qxF "export PATH=\"$workspace/clone/bin:\$PATH\"" "$workspace/zsh-update/.zshrc" || { echo "FAIL: loco update installs" >&2; exit 1; }
 ! grep -q 'completions/local-qwen.zsh' "$workspace/zsh-update/.zshrc" || { echo "FAIL: loco update removes the old completion line" >&2; exit 1; }
 echo "ok: loco update pulls and installs"
+[[ -f $workspace/clone/mockup/dist/public/index.html && -f $workspace/clone/mockup/dist/mcp.mjs ]] || { echo "FAIL: loco update builds the mockup viewer" >&2; exit 1; }
+echo "ok: loco update builds the mockup viewer"
 
 cd "$workspace"
 
@@ -224,6 +228,13 @@ claude_status_line_script="$workspace/claude/statusline-command.sh"
 CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" --dangerously-skip-permissions -p "save the status line script at $claude_status_line_script" </dev/null >/dev/null
 [[ ! -e $claude_status_line_script ]] || { echo "FAIL: a status line made in loco stays out of claude code's home" >&2; exit 1; }
 expect 'tostring | contains("loco keeps its status line apart")' "a status line made in loco stays out of claude code's home"
+
+mkdir "$workspace/claude-mockup-project"
+: >"$requests"
+(cd "$workspace/claude-mockup-project" && CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" --dangerously-skip-permissions -p "call show_mockup with {\"name\": \"claude-screen\", \"spec\": {\"root\": \"go\", \"elements\": {\"go\": {\"type\": \"Button\", \"props\": {\"label\": \"Go\"}}}}} now" </dev/null >/dev/null)
+expect 'map(select(.body.tools | length > 0)) | length > 0 and all([.body.tools[].name] | index("mcp__mockup__show_mockup") != null)' "claude code offers the mockup tool"
+jq -e '.elements.go.props.label == "Go"' "$workspace/claude-mockup-project/mockups/claude-screen.json" >/dev/null || { echo "FAIL: claude code shows a mockup" >&2; exit 1; }
+echo "ok: claude code shows a mockup"
 
 : >"$requests"
 reply=$(CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" --thinking off -p "hello" </dev/null)
@@ -363,6 +374,8 @@ echo "ok: pi asks before writing outside the project"
 pi_tool bash "{\"command\": \"cat $workspace/pi-outside/notes.txt\"}" | grep -q outside-secret && { echo "FAIL: pi asks before bash touches outside the project" >&2; exit 1; }
 grep -q inside-secret <<<"$(pi_tool bash '{"command": "cat notes.txt 2>/dev/null"}')" || { echo "FAIL: pi runs bash inside the project" >&2; exit 1; }
 echo "ok: pi asks before bash touches outside the project"
+grep -q 'Showing "pi-screen"' <<<"$(pi_tool show_mockup "{\"name\": \"pi-screen\", \"spec\": {\"root\": \"go\", \"elements\": {\"go\": {\"type\": \"Button\", \"props\": {\"label\": \"Go\"}}}}}")" && jq -e '.elements.go.props.label == "Go"' "$workspace/pi-project/mockups/pi-screen.json" >/dev/null || { echo "FAIL: pi shows a mockup" >&2; exit 1; }
+echo "ok: pi shows a mockup"
 
 other_model="google/gemma-other"
 

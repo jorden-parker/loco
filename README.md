@@ -7,6 +7,7 @@ Runs Claude Code or Pi on a model served by LM Studio. It comes configured for `
 - At least 22 GB of memory for the model ([model page](https://lmstudio.ai/models/qwen/qwen4-35b-a3b)). A 128K context needs more on top.
 - LM Studio 0.4.30 or later, with the `lms` command
 - Claude Code, Pi, or both
+- Node.js and pnpm 10.26 or later, for the mockup tool
 
 ## Setup
 
@@ -22,7 +23,7 @@ To run `loco` from any directory, with tab completion for its arguments (zsh):
 bin/loco install
 ```
 
-Only `loco` goes on your PATH; the helper scripts stay in `libexec/`. To get the latest version later:
+Only `loco` goes on your PATH; the helper scripts stay in `libexec/`. Install also builds the [mockup tool](#mockups) in `mockup/`. To get the latest version later:
 
 ```sh
 loco update
@@ -105,6 +106,28 @@ In print mode (`-p`) there is no one to ask, so those tool calls are blocked. Th
 
 Pi gives up on a server that stays silent for 5 minutes, and LM Studio sends nothing while it reads a long prompt. To wait longer, set `httpIdleTimeoutMs` in `~/.pi/agent/settings.json`, for example to `1800000`. That file applies to every Pi session, so the installer doesn't change it.
 
+## Mockups
+
+Both harnesses get a `show_mockup` tool, so the model can show you a UI mockup without writing code. It describes the screen as a short JSON spec of shadcn/ui components (Card, Table, Input, Tabs and 32 more), and the tool:
+
+1. checks the spec against [json-render](https://github.com/vercel-labs/json-render)'s component catalog. Any problems go back to the model to fix, and nothing is saved.
+2. saves it to `mockups/<name>.json` in the folder you started the session in.
+3. serves a viewer at `http://127.0.0.1:4747` (or a free port if 4747 is taken) and returns the link. The page lists every mockup in the folder and switches to a new one as soon as the model shows it.
+
+Ask for one like this: `show me a mockup of a settings page with a profile form and a billing table`. Claude Code asks before the first call, like any MCP tool. The tool description adds about 1,600 tokens to every request.
+
+The tool is built to stay on your machine:
+
+- It makes no network requests. The server and the viewer are built into tree-shaken bundles in `mockup/dist/`, so library code the tool never uses isn't shipped, such as json-render's optional evaluator that calls Vercel's AI Gateway. A test fails if the bundle holds any URL beyond a short list of inert ones (schema IDs, XML namespaces, links in error messages). The viewer listens on 127.0.0.1 only and refuses requests addressed to any other host name, so a web page can't read your mockups through DNS rebinding.
+- The viewer's Content Security Policy lets the page load only its own files. An image or link URL in a spec can't fetch anything from the internet, and clicking a link to another site does nothing.
+- It writes only `.json` files inside `mockups/`, with names reduced to `a-z`, `0-9` and `-`. If `mockups/` is a symlink it refuses to write, and it replaces a symlinked mockup file rather than writing through it to the file the link points to.
+- `loco install` and `loco update` install the packages pinned in `mockup/pnpm-lock.yaml` with pnpm, with install scripts turned off, then build the viewer. They skip both steps when nothing has changed since the last build, and skip the tool with a message if pnpm is missing or older than 10.26. `mockup/pnpm-workspace.yaml` makes pnpm refuse versions published less than 7 days ago, since most malicious releases are caught within days; a package whose publishing became less trusted than in earlier versions (for example, losing its provenance); subdependencies fetched from git or tarball URLs; and packages that want to run build scripts. It also leaves out `fsevents`, which only file watching needs.
+- It keeps the package count small: 121 packages, all pinned. Direct dependencies are pinned to exact versions, and the MCP server speaks the protocol itself in about 80 lines of Node.js instead of using the MCP SDK, which would add 90 packages for HTTP and OAuth features the tool doesn't use. Every package has a verified npm registry signature. Three build tools ship native binaries; two have build provenance, and `lightningcss`, which Tailwind and Vite need, has never published any. It runs only while `loco install` builds the viewer.
+
+Claude Code starts the tool as an MCP server over stdin and stdout (`mockup/dist/mcp.mjs`, built from `mockup/mcp.mjs`). It exits when Claude Code closes the connection, so the viewer doesn't outlive the session. Pi has no MCP support, so `run-pi` loads it as an extension (`pi/mockup.ts`). Both use the bundled `mockup/studio.mjs`. After changing anything in `mockup/`, run `pnpm --dir mockup test`: it rebuilds the bundles and tests them.
+
+To audit the packages again, run these in `mockup/`: `pnpm audit` (known vulnerabilities), `npm audit signatures` (registry signatures and provenance) and `pnpm install --frozen-lockfile` (checks the lockfile against the settings above). To update a package, change its exact version in `mockup/package.json` to one that is at least 7 days old, run `pnpm install` there, then `pnpm --dir mockup test`. Add `mockups/` to a project's `.gitignore` if you don't want to commit them.
+
 ## Using another model
 
 ```sh
@@ -149,4 +172,4 @@ If "Require Authentication" is on, replace the `lmstudio` placeholder token in `
 tests/test.sh
 ```
 
-This needs `zsh`, `claude`, `pi`, `jq`, `python3` and a free port 1234. It checks the requests both tools send to a stand-in server. It does not run the model. The Claude Code settings have been run against `qwen/qwen3.5-9b` on LM Studio 0.4.20, but not against `qwen/qwen4-35b-a3b` yet.
+This needs `zsh`, `claude`, `pi`, `jq`, `python3`, `pnpm` and a free port 1234. It checks the requests both tools send to a stand-in server. It does not run the model. The Claude Code settings have been run against `qwen/qwen3.5-9b` on LM Studio 0.4.20, but not against `qwen/qwen4-35b-a3b` yet.
