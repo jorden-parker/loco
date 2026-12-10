@@ -114,7 +114,12 @@ Both harnesses get a `show_mockup` tool, so the model can show you a UI mockup w
 2. saves it to `mockups/<name>.json` in the folder you started the session in.
 3. serves a viewer at `http://127.0.0.1:4747` (or a free port if 4747 is taken) and returns the link. The page lists every mockup in the folder and switches to a new one as soon as the model shows it.
 
-Ask for one like this: `show me a mockup of a settings page with a profile form and a billing table`. Claude Code asks before the first call, like any MCP tool. The tool description adds about 1,600 tokens to every request.
+Ask for one in plain words (`show me a mockup of a settings page with a profile form and a billing table`), or use the command, which tells the model to use the tool:
+
+- Claude Code: `/loco:mockup a settings page with a profile form and a billing table`. Typing `/mockup` in the `/` menu finds it. Claude Code puts the plugin's name in front of plugin commands, and loco loads it as a plugin (`claude-code/plugin/`) for its own sessions only, so plain `claude` doesn't get it.
+- Pi: `/mockup a settings page with a profile form and a billing table`. `run-pi` loads the same file, `claude-code/plugin/commands/mockup.md`, as a prompt template.
+
+Claude Code asks before the first call, like any MCP tool. The tool description adds about 1,600 tokens to every request.
 
 The tool is built to stay on your machine:
 

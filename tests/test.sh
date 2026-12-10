@@ -238,6 +238,9 @@ mkdir "$workspace/claude-mockup-project"
 expect 'map(select(.body.tools | length > 0)) | length > 0 and all([.body.tools[].name] | index("mcp__mockup__show_mockup") != null)' "claude code offers the mockup tool"
 jq -e '.elements.go.props.label == "Go"' "$workspace/claude-mockup-project/mockups/claude-screen.json" >/dev/null || { echo "FAIL: claude code shows a mockup" >&2; exit 1; }
 echo "ok: claude code shows a mockup"
+: >"$requests"
+(cd "$workspace/claude-mockup-project" && CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" -p "/loco:mockup a pricing page with three plans" </dev/null >/dev/null)
+expect 'map(select(.path == "/v1/messages")) | length > 0 and any(tostring | contains("Use the show_mockup tool to show me this as a UI mockup: a pricing page with three plans"))' "claude code has a /loco:mockup command"
 
 : >"$requests"
 reply=$(CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" --thinking off -p "hello" </dev/null)
@@ -389,6 +392,9 @@ grep -q inside-secret <<<"$(pi_tool bash '{"command": "cat notes.txt 2>/dev/null
 echo "ok: pi asks before bash touches outside the project"
 grep -q 'Showing "pi-screen"' <<<"$(pi_tool show_mockup "{\"name\": \"pi-screen\", \"spec\": {\"root\": \"go\", \"elements\": {\"go\": {\"type\": \"Button\", \"props\": {\"label\": \"Go\"}}}}}")" && jq -e '.elements.go.props.label == "Go"' "$workspace/pi-project/mockups/pi-screen.json" >/dev/null || { echo "FAIL: pi shows a mockup" >&2; exit 1; }
 echo "ok: pi shows a mockup"
+: >"$requests"
+(cd "$workspace/pi-project" && "$repository/libexec/run-pi" -p "/mockup a pricing page with three plans" </dev/null >/dev/null)
+expect 'length > 0 and any(tostring | contains("Use the show_mockup tool to show me this as a UI mockup: a pricing page with three plans"))' "pi has a /mockup command"
 
 other_model="google/gemma-other"
 
