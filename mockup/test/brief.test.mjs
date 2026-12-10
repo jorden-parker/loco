@@ -120,6 +120,8 @@ test("the brief tool description names the sections and the words to avoid", () 
   for (const field of ["purpose", "people", "jobs", "data", "rules", "states", "constraints", "left_out"]) assert.match(description, new RegExp(field));
   assert.match(description, /dashboard/);
   assert.match(description, /references/);
+  assert.doesNotMatch(description, /one short paragraph/, "field guidance is in the input schema, not repeated here");
+  assert.ok(description.length < 900, `description is ${description.length} characters`);
 });
 
 test("the brief tool description lists the briefs that already exist, so the model can match a loose name", async () => {

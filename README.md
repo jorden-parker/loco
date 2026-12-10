@@ -113,7 +113,7 @@ Pi gives up on a server that stays silent for 5 minutes, and LM Studio sends not
 Both harnesses get a `show_mockup` tool, so the model can show you a UI mockup without writing code. It describes the screen as a short JSON spec of shadcn/ui components (Card, Table, Input, Tabs and 32 more), and the tool:
 
 1. checks the spec against [json-render](https://github.com/vercel-labs/json-render)'s component catalog. Any problems go back to the model to fix, and nothing is saved.
-2. saves it to `~/.loco/mockups/<project>/<name>.json`, so mockups stay out of your repositories. Each project gets its own folder; the model passes a project name, or the tool uses the name of the folder you started the session in.
+2. saves it to `~/.loco/mockups/<project>/<name>.json`, so mockups stay out of your repositories. Each project gets its own folder; the model passes a project name, or the tool uses the name of the folder you started the session in. The file holds only what the model sent, one element per line, so it is short for the model to read back.
 3. serves a viewer at `http://127.0.0.1:4747` (or a free port if 4747 is taken) and returns the link, with a list of the mockups already in that project. The page lists every mockup, grouped by project, and switches to a new one as soon as the model shows it. Its toolbar shows the mockup at desktop, tablet (768 px) or phone (390 px) width, in light or dark mode. Grids collapse to one column at phone width.
 
 Ask in plain words, or use the commands, which tell the model what to do step by step. Claude Code puts the plugin's name in front of plugin commands, so they are `/loco:mockup` and `/loco:brief` there; typing `/mockup` or `/brief` in the `/` menu finds them. In Pi they are `/mockup` and `/brief`.
@@ -127,7 +127,15 @@ Ask in plain words, or use the commands, which tell the model what to do step by
 | Write a clean-room brief of an existing app, to redesign it from scratch | `/loco:brief ~/src/my-app` |
 | Change a brief | `/loco:brief add to invoicing-app's brief: invoices over $10k need approval` |
 
-From a spec, the model shows each page as `page-<name>` and each key component as `component-<name>` with its main states side by side. To change a mockup it didn't make in this session, it reads `~/.loco/mockups/<project>/<name>.json` first and resends the whole updated spec, so nothing you already have is lost.
+From a spec, the model shows each page as `page-<name>` and each key component as `component-<name>` with its main states side by side.
+
+A local model writes slowly, and the longer a JSON tool call is, the more likely it gets the JSON wrong, in which case the call never reaches the tool. So the tool asks for small calls:
+
+- A screen of more than about 20 elements is built in steps. The model shows the outline first, then adds each section with `update: true`, and the viewer shows each step as it lands.
+- With `update: true`, the model sends only the elements to add or replace, and `null` for each one to remove. The tool merges them into the saved mockup, checks the result and saves it. To change a mockup it didn't make in this session, the model reads `~/.loco/mockups/<project>/<name>.json` first for the element keys.
+- When a spec has problems, the tool keeps it in memory, so the model sends only the corrected elements with `update: true` instead of the whole spec again.
+
+The tool runs its own viewer, and its description and `/loco:mockup` tell the model to pass on the link exactly as returned, start no dev server and never rewrite the link to match the project's own dev URLs.
 
 ### Briefs
 
@@ -151,7 +159,7 @@ Older versions saved mockups in a `mockups/` folder inside each project. Those d
 
 Claude Code sessions get `--add-dir ~/.loco/mockups`, and Pi's path guard lets the `read` tool into that folder, so the model can read an earlier mockup without asking. Writing there with other tools still asks.
 
-Claude Code asks before the first call of each tool, like any MCP tool. The two tool descriptions add about 2,400 tokens to every request.
+Claude Code asks before the first call of each tool, like any MCP tool. The two tool descriptions add about 1,900 tokens to every request. They leave out the props and advice a static mockup can't use, such as validation checks and state binding.
 
 The tool is built to stay on your machine:
 

@@ -43,8 +43,7 @@ export function briefToolDescription(directory) {
   const briefNames = existingBriefNames(directory);
   return [
     `Save a clean-room design brief to ${directory}/<name>/brief.md, the folder its mockups go in: what a product is for, with nothing about how it looks, so a designer can design it from scratch.`,
-    `Fields: ${sections.map(({ field, required, guidance }) => `${field}${required ? "" : "?"} (${guidance})`).join("; ")}. Fields marked ? may be left out.`,
-    `In ${[...checkedForInterfaceWords].join(", ")}, describe tasks and data, never interface parts: words such as ${interfaceWords.join(", ")} are rejected. Words inside links don't count. Constraints, references and left_out may name them.`,
+    `In ${[...checkedForInterfaceWords].join(", ")}, describe tasks and data, never interface parts: words such as ${interfaceWords.join(", ")} are rejected. Words inside links don't count. The constraints, references and left_out fields may name them.`,
     `Saving under the same name replaces that brief, so to change one, read ${directory}/<name>/brief.md first and send every section again with your changes, so nothing already in it is lost.`,
     briefNames.length > 0
       ? `Briefs that already exist: ${briefNames.join(", ")}. When the user refers to one loosely, such as by what the product does, use the closest match.`

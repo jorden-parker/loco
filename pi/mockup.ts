@@ -18,10 +18,11 @@ export default function (pi: ExtensionAPI) {
       name: Type.String({ description: "Short name for the screen, such as settings-page" }),
       spec: Type.Object({}, { additionalProperties: true, description: "The json-render spec: {root, elements}" }),
       project: Type.Optional(Type.String({ description: `The project folder in ${mockupsFolder}, such as invoicing-app. Leave out to use the current folder's name` })),
+      update: Type.Optional(Type.Boolean({ description: "true to change a saved mockup: spec.elements then holds only the elements to add or replace" })),
     }),
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
       studio ??= await startStudio({ directory: mockupsFolder });
-      const result = await studio.show(params.name, params.spec, params.project ?? basename(ctx.cwd));
+      const result = await studio.show(params.name, params.spec, params.project ?? basename(ctx.cwd), params.update);
       if (result.isError) throw new Error(result.text);
       return { content: [{ type: "text", text: result.text }], details: {} };
     },

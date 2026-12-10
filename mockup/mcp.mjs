@@ -14,6 +14,7 @@ const showMockupTool = {
       name: { type: "string", description: "Short name for the screen, such as settings-page" },
       spec: { type: "object", additionalProperties: true, description: "The json-render spec: {root, elements}" },
       project: { type: "string", description: `The project folder in ${mockupsFolder}, such as invoicing-app. Leave out to use the current folder's name` },
+      update: { type: "boolean", description: "true to change a saved mockup: spec.elements then holds only the elements to add or replace" },
     },
     required: ["name", "spec"],
   },
@@ -42,7 +43,7 @@ async function callTool({ name, arguments: input } = {}) {
     return textResult("show_mockup needs a string name, an object spec and, if given, a string project.", true);
   }
   studio ??= await startStudio({ directory: mockupsFolder, defaultProject: basename(process.cwd()) });
-  const result = await studio.show(input.name, input.spec, input.project);
+  const result = await studio.show(input.name, input.spec, input.project, input.update === true || input.update === "true");
   return textResult(result.text, result.isError);
 }
 

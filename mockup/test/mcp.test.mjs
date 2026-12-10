@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { lstat, mkdtemp } from "node:fs/promises";
+import { lstat, mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { createInterface } from "node:readline";
@@ -51,6 +51,7 @@ test("the mcp server speaks the protocol and offers show_mockup", async () => {
     assert.match(tools[0].description, /Card/);
     assert.deepEqual(tools[0].inputSchema.required, ["name", "spec"]);
     assert.equal(tools[0].inputSchema.properties.project.type, "string");
+    assert.equal(tools[0].inputSchema.properties.update.type, "boolean");
 
     const shown = (await client.request("tools/call", {
       name: "show_mockup",
@@ -60,6 +61,14 @@ test("the mcp server speaks the protocol and offers show_mockup", async () => {
     assert.match(shown.content[0].text, /http:\/\/127\.0\.0\.1:\d+\/#mcp-project-[a-z0-9]+\/login/);
     await lstat(join(client.mockupsFolder, basename(client.project).toLowerCase(), "login.json"));
     assert.ok(tools[0].description.includes(client.mockupsFolder));
+
+    const updated = (await client.request("tools/call", {
+      name: "show_mockup",
+      arguments: { name: "login", update: true, spec: { elements: { a: { type: "Button", props: { label: "Log in" } } } } },
+    })).result;
+    assert.equal(updated.isError, false, updated.content[0].text);
+    const savedLogin = JSON.parse(await readFile(join(client.mockupsFolder, basename(client.project).toLowerCase(), "login.json"), "utf8"));
+    assert.deepEqual(savedLogin, { root: "a", elements: { a: { type: "Button", props: { label: "Log in" } } } });
 
     const broken = (await client.request("tools/call", { name: "show_mockup", arguments: { name: "x", spec: { root: "a", elements: {} } } })).result;
     assert.equal(broken.isError, true);

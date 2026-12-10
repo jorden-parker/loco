@@ -37,7 +37,19 @@ test("a spec that is not an object is reported", () => {
 test("the tool description names every component and stays short", () => {
   const description = toolDescription();
   for (const name of componentNames) assert.match(description, new RegExp(`\\b${name}\\b`));
-  assert.ok(description.length < 9000, `description is ${description.length} characters`);
+  assert.ok(description.length < 6500, `description is ${description.length} characters`);
+});
+
+test("the tool description leaves out what a static mockup can't use", () => {
+  assert.doesNotMatch(toolDescription(), /\$bindState|validateOn|checks|on\.press|setState/);
+});
+
+test("the tool description asks for small calls, strict JSON and the returned link", () => {
+  const description = toolDescription();
+  assert.match(description, /update: true/);
+  assert.match(description, /about 20 elements/);
+  assert.match(description, /no trailing commas/);
+  assert.match(description, /link exactly as returned/);
 });
 
 async function withStudio(run) {
@@ -55,12 +67,78 @@ test("showing a mockup saves it in its project's folder and serves it to the vie
     const result = await studio.show("Settings Page", settingsPage, "Invoicing App");
     assert.equal(result.isError, false);
     assert.match(result.text, new RegExp(`${studio.url}/#invoicing-app/settings-page`));
-    const saved = JSON.parse(await readFile(join(directory, "mockups", "invoicing-app", "settings-page.json"), "utf8"));
-    assert.equal(saved.elements.page.props.title, "Settings");
+    const savedText = await readFile(join(directory, "mockups", "invoicing-app", "settings-page.json"), "utf8");
+    assert.deepEqual(JSON.parse(savedText), settingsPage);
+    assert.ok(savedText.split("\n").includes('"save":{"type":"Button","props":{"label":"Save"}}'), savedText);
     const list = await (await fetch(`${studio.url}/mockups`)).json();
     assert.deepEqual(list.map(({ project, name }) => `${project}/${name}`), ["invoicing-app/settings-page"]);
     const served = await (await fetch(`${studio.url}/mockups/invoicing-app/settings-page.json`)).json();
-    assert.deepEqual(served, saved);
+    assert.equal(served.elements.page.props.title, "Settings");
+    assert.equal(served.elements.page.props.description, null);
+    assert.deepEqual(served.elements.save.children, []);
+  }));
+
+const savedMockup = async (directory, project, name) => JSON.parse(await readFile(join(directory, "mockups", project, `${name}.json`), "utf8"));
+
+test("a saved mockup leaves out empty props and empty children, so it is short to read back", () =>
+  withStudio(async (studio, directory) => {
+    await studio.show("padded", { root: "save", elements: { save: { type: "Button", props: { label: "Save", variant: null, disabled: null }, children: [] } } }, "shop");
+    assert.deepEqual(await savedMockup(directory, "shop", "padded"), { root: "save", elements: { save: { type: "Button", props: { label: "Save" } } } });
+  }));
+
+test("an update sends only the elements that change and keeps the rest", () =>
+  withStudio(async (studio, directory) => {
+    await studio.show("settings", settingsPage, "shop");
+    const result = await studio.show(
+      "settings",
+      { elements: { page: { type: "Card", props: { title: "Settings" }, children: ["cancel"] }, cancel: { type: "Button", props: { label: "Cancel" } }, save: null } },
+      "shop",
+      true,
+    );
+    assert.equal(result.isError, false, result.text);
+    assert.deepEqual(await savedMockup(directory, "shop", "settings"), {
+      root: "page",
+      elements: { page: { type: "Card", props: { title: "Settings" }, children: ["cancel"] }, cancel: { type: "Button", props: { label: "Cancel" } } },
+    });
+  }));
+
+test("an update that breaks the mockup is not saved", () =>
+  withStudio(async (studio, directory) => {
+    await studio.show("settings", settingsPage, "shop");
+    const result = await studio.show("settings", { elements: { save: null } }, "shop", true);
+    assert.equal(result.isError, true);
+    assert.match(result.text, /"save" which does not exist/);
+    assert.deepEqual(await savedMockup(directory, "shop", "settings"), settingsPage);
+  }));
+
+test("an update of a mockup that doesn't exist asks for the whole spec", () =>
+  withStudio(async (studio) => {
+    const result = await studio.show("nowhere", { elements: { save: { type: "Button", props: { label: "Save" } } } }, "shop", true);
+    assert.equal(result.isError, true);
+    assert.match(result.text, /whole spec/);
+    const withoutElements = await studio.show("nowhere", "nope", "shop", true);
+    assert.equal(withoutElements.isError, true);
+  }));
+
+test("a rejected mockup is fixed by sending only the corrected elements", () =>
+  withStudio(async (studio, directory) => {
+    const rejected = await studio.show("settings", { ...settingsPage, elements: { ...settingsPage.elements, save: { type: "Buton", props: { label: "Save" } } } }, "shop");
+    assert.equal(rejected.isError, true);
+    assert.match(rejected.text, /update: true/);
+    const fixed = await studio.show("settings", { elements: { save: settingsPage.elements.save } }, "shop", true);
+    assert.equal(fixed.isError, false, fixed.text);
+    assert.deepEqual(await savedMockup(directory, "shop", "settings"), settingsPage);
+  }));
+
+test("the viewer still shows a mockup saved by an older version, with every prop filled in", () =>
+  withStudio(async (studio, directory) => {
+    await mkdir(join(directory, "mockups", "shop"), { recursive: true });
+    await writeFile(join(directory, "mockups", "shop", "old.json"), JSON.stringify(prepareSpec(settingsPage).spec, null, 2));
+    const served = await (await fetch(`${studio.url}/mockups/shop/old.json`)).json();
+    assert.deepEqual(served, prepareSpec(settingsPage).spec);
+    const result = await studio.show("old", { elements: { save: { type: "Button", props: { label: "Apply" } } } }, "shop", true);
+    assert.equal(result.isError, false, result.text);
+    assert.deepEqual((await savedMockup(directory, "shop", "old")).elements.page, settingsPage.elements.page);
   }));
 
 test("a mockup without a project goes in the session folder's project", () =>
