@@ -258,7 +258,7 @@ It runs 8 fixed prompts through `/loco:mockup`, one after another: a dashboard, 
 | `samples=<file.json>` | Runs your own prompts: a JSON list of `{"name": "...", "prompt": "..."}` |
 | anything else | Is passed to `loco`, such as `model=` and `thinking=` |
 
-A run's folder holds the sheet, `summary.json` with the same counts, the transcript of each prompt (`<name>.jsonl`) and the mockups (`home/mockups/`). The run uses that folder as loco's home and an empty Claude Code config folder, so your own mockups, settings and `CLAUDE.md` play no part, and runs on two machines can be compared.
+A run's folder holds the sheet, `summary.json` with the same counts, the transcript of each prompt (`<name>.jsonl`) and the mockups (`home/mockups/`). The run uses that folder as loco's home and an empty Claude Code config folder, so your own mockups, settings and `CLAUDE.md` play no part, and runs on two machines can be compared. With the default folder it first moves an old `~/.config/loco` to `~/.loco`, as every `loco` command does, so the run doesn't create `~/.loco` ahead of that move.
 
 It reads Claude Code's transcript, so it doesn't work with `harness=pi`. The screenshots need a Chrome-family browser. A prompt that takes more than 30 minutes is stopped and marked "did not finish". The sheet is rewritten after each prompt, so you can open it while the run is still going.
 

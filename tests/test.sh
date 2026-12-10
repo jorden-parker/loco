@@ -507,6 +507,13 @@ grep -q 'src="home/mockups/plans/plans.png"' "$workspace/sample-run/index.html" 
 [[ -s $workspace/sample-run/plans.jsonl && -s $workspace/sample-run/home/mockups/plans/plans.json && ! -e $LOCO_HOME/mockups/plans ]] || { echo "FAIL: a sample run keeps its transcript and mockups in its own folder" >&2; exit 1; }
 echo "ok: a sample run makes a sheet of its mockups and keeps them out of loco's home"
 
+mkdir -p "$workspace/unmoved/config/loco"
+echo kept >"$workspace/unmoved/config/loco/marker"
+echo '[]' >"$workspace/no-samples.json"
+XDG_CONFIG_HOME="$workspace/unmoved/config" LOCO_HOME="$workspace/unmoved/loco" node "$repository/mockup/sample.mjs" samples="$workspace/no-samples.json" >/dev/null 2>&1
+[[ $(cat "$workspace/unmoved/loco/marker" 2>/dev/null) == kept && -d $workspace/unmoved/loco/samples && ! -e $workspace/unmoved/config/loco ]] || { echo "FAIL: a sample run moves an old loco home before it writes to the new one" >&2; exit 1; }
+echo "ok: a sample run moves an old loco home before it writes to the new one"
+
 : >"$requests"
 loco harness=claude thinking=off -p "hello" >/dev/null
 expect 'map(select(.path == "/v1/messages")) | length > 0 and all(.body.thinking == null and .body.output_config.effort == null)' "loco harness=claude thinking=off turns thinking off"

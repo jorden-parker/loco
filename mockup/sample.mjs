@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -180,6 +180,7 @@ async function main() {
   if (unknown.length > 0) fail(`no sample named ${unknown.join(", ")}; the samples are ${everySample.map((sample) => sample.name).join(", ")}`);
   const samples = everySample.filter((sample) => !wanted || wanted.includes(sample.name));
   const started = new Date().toISOString();
+  if (!settings.out) execFileSync(join(repository, "libexec", "move-loco-home"), { stdio: "inherit" });
   const runFolder = resolve(settings.out ?? join(process.env.LOCO_HOME ?? join(homedir(), ".loco"), "samples", started.slice(0, 16).replace(/[T:]/g, "-")));
   await mkdir(join(runFolder, "home"), { recursive: true });
   const summaries = [];
