@@ -155,6 +155,17 @@ test("three or more Tables with the same columns are pointed out, because the pa
   assert.equal(designProblemsOf(page(invoices("Overdue"), invoices("Recently paid"))), "");
 });
 
+test("a Table of more than 3 columns on a phone page is pointed out, because it scrolls sideways", () => {
+  const habits = (...columns) => ({ type: "Table", props: { columns, rows: ["Morning pages", "Gratitude", "Meditation", "No phone", "Evening walk"].map((habit) => columns.map(() => habit)) } });
+  const page = (navigation, table) => ({ type: "AppShell", props: { appName: "Rhythm", nav: ["Home", "Habits", "Stats"], navigation }, children: [{ type: "PageHeader", props: { title: "Home" } }, card("Today", table)] });
+  assert.equal(
+    designProblemsOf(page("tabs", habits("Habit", "Status", "Last done", "Streak", "Priority"))),
+    'the Table starting with "Habit" has 5 columns on a phone page, so it scrolls sideways; keep its 3 most useful columns, or show each row as a Card or a Checkbox',
+  );
+  assert.equal(designProblemsOf(page("sidebar", habits("Habit", "Status", "Last done", "Streak", "Priority"))), "");
+  assert.equal(designProblemsOf(page("tabs", habits("Habit", "Status", "Streak"))), "");
+});
+
 test("an app name that is a description with Flow, Hub, Pro, App or -ify on the end is pointed out", () => {
   const page = (appName) => ({ type: "AppShell", props: { appName, nav: ["Invoices", "Clients"] }, children: [{ type: "PageHeader", props: { title: "Invoices" } }] });
   for (const name of ["InvoiceFlow", "invoice-flow", "Invoice Hub", "PlumbPro", "Habitify"]) {

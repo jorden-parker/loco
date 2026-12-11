@@ -1,7 +1,8 @@
+import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { lookNames } from "./catalog.mjs";
 import { slugFor, whatIsWrongWithTheName } from "./names.mjs";
-import { readInsideProject, writeInsideProject } from "./safe-write.mjs";
+import { isRealFolder, projectFolderName, readInsideProject, writeInsideProject } from "./safe-write.mjs";
 
 export const themeFileName = "theme.json";
 const colourTokens = [
@@ -47,6 +48,9 @@ const brandLines = [
 const brandLineNames = brandLines.map(({ line }) => line);
 const adjectivesEveryProductClaims = ["simple", "modern", "professional", "clean", "sleek", "intuitive", "user-friendly"];
 const fewestThingsInAWorld = 3;
+const fewestSharedChoicesThatLookTheSame = 2;
+const leastChromaOfAHue = 0.03;
+const widestSameHue = 20;
 const allOf = new Intl.ListFormat("en-GB", { type: "conjunction" });
 const isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 const isNumberBetween = (value, least, most) => typeof value === "number" && value >= least && value <= most;
@@ -330,6 +334,7 @@ const middleOfTheGrid = 16;
 const farthestOffCentre = 3;
 const leastReachOfALogo = 20;
 const edgeOfTheGrid = 32;
+const widestALogoCanBe = 30;
 const pairsOf = (numbers) => numbers.flatMap((number, index) => (index % 2 === 0 ? [[number, numbers[index + 1]]] : []));
 const partWayBetween = (from, to, share) => [from[0] + (to[0] - from[0]) * share, from[1] + (to[1] - from[1]) * share];
 const alongACurve = (controls, share) => (controls.length === 1 ? controls[0] : alongACurve(controls.slice(1).map((control, index) => partWayBetween(controls[index], control, share)), share));
@@ -394,7 +399,14 @@ function boundsOf(shape) {
 }
 
 const widestHalfStroke = 2;
+const aLogoOutOfPlace = "the logo covers ";
 const holds = (outer, inner) => outer.left <= inner.left && outer.top <= inner.top && outer.right >= inner.right && outer.bottom >= inner.bottom;
+
+function moveInWords(across, down) {
+  const steps = [[across, "x"], [down, "y"]].filter(([by]) => by !== 0);
+  const inWordsOf = ([by, axis], withItsVerb) => `${withItsVerb ? (by > 0 ? "add " : "subtract ") : ""}${Math.abs(by)} ${by > 0 ? "to" : "from"} every ${axis}`;
+  return steps.map((step, index) => inWordsOf(step, index === 0 || Math.sign(step[0]) !== Math.sign(steps[0][0]))).join(" and ");
+}
 
 function logoProblemsIn(logo = []) {
   const problems = [];
@@ -434,8 +446,13 @@ function logoProblemsIn(logo = []) {
     (top + bottom) / 2 < middleOfTheGrid - farthestOffCentre ? "up" : (top + bottom) / 2 > middleOfTheGrid + farthestOffCentre ? "down" : null,
     (left + right) / 2 < middleOfTheGrid - farthestOffCentre ? "to the left" : (left + right) / 2 > middleOfTheGrid + farthestOffCentre ? "to the right" : null,
   ].filter(Boolean);
-  if (left < 0 || top < 0 || right > edgeOfTheGrid || bottom > edgeOfTheGrid) problems.push(`the logo covers ${covers}, so part of it is outside the grid and is cut off; keep every shape between 1 and 31`);
-  else if (offCentre.length > 0) problems.push(`the logo covers ${covers}, so it sits ${offCentre.join(" and ")}; centre it on ${middleOfTheGrid}, ${middleOfTheGrid} and let it reach from about 3 to 29`);
+  const [width, height] = [right - left, bottom - top];
+  const move = `${moveInWords(Math.round(middleOfTheGrid - (left + right) / 2), Math.round(middleOfTheGrid - (top + bottom) / 2))} (a circle's cx and cy, a rect's x and y, each point of a path)`;
+  const isCutOff = left < 0 || top < 0 || right > edgeOfTheGrid || bottom > edgeOfTheGrid;
+  if (isCutOff && (width > widestALogoCanBe || height > widestALogoCanBe)) {
+    problems.push(`${aLogoOutOfPlace}${covers}, so part of it is outside the grid and is cut off, and at ${toOneDecimal(width)} wide and ${toOneDecimal(height)} tall it can't fit; make it smaller: a circle that fills the grid has cx 16, cy 16 and r 14, and a path stays between 3 and 29`);
+  } else if (isCutOff) problems.push(`${aLogoOutOfPlace}${covers}, so part of it is outside the grid and is cut off; move it inside: ${move}`);
+  else if (offCentre.length > 0) problems.push(`${aLogoOutOfPlace}${covers}, so it sits ${offCentre.join(" and ")}; move it to the middle: ${move}`);
   else if (right - left < leastReachOfALogo && bottom - top < leastReachOfALogo) {
     problems.push(`the logo covers only ${toOneDecimal(right - left)} by ${toOneDecimal(bottom - top)} of the ${edgeOfTheGrid} by ${edgeOfTheGrid} grid, so it looks small beside the name; let it reach from about 3 to 29`);
   }
@@ -468,6 +485,37 @@ function copiedFromTheSkillsExample(theme) {
     hasItsColours && `primary ${theme.colours.primary} and background ${theme.colours.background} are the colours of Kiln, a pottery studio; take the primary hue from a thing on your own World line`,
     hasItsColours && hasItsTypefaces && "the heading and body typefaces are Kiln's pair too; pick the heading from the row whose lettering is on your World line's things",
   ].filter(Boolean);
+}
+
+function haveTheSameHue(first, second) {
+  const [one, other] = [first, second].map((hex) => oklabOf(hex).slice(1));
+  if (Math.hypot(...one) < leastChromaOfAHue || Math.hypot(...other) < leastChromaOfAHue) return false;
+  const apart = Math.abs(Math.atan2(one[1], one[0]) - Math.atan2(other[1], other[0])) * (180 / Math.PI);
+  return Math.min(apart, 360 - apart) <= widestSameHue;
+}
+
+async function themesOfOtherProducts(directory, project, theme) {
+  if (!(await isRealFolder(directory))) return [];
+  const brandName = theme.brand?.name?.toLowerCase();
+  const others = (await readdir(directory)).filter((other) => other !== project && projectFolderName.test(other)).sort();
+  const themes = await Promise.all(others.map(async (other) => ({ project: other, theme: (await isRealFolder(join(directory, other))) ? await readTheme(directory, other) : null })));
+  return themes.filter((other) => other.theme && !(brandName && other.theme.brand?.name?.toLowerCase() === brandName));
+}
+
+function sharedWithAnotherProduct(theme, others) {
+  const [heading] = (theme.fonts?.heading ?? "").split(",").map((family) => family.trim().replace(/^['"]|['"]$/g, ""));
+  for (const other of others) {
+    const shared = [
+      heading && firstFamilyOf(other.theme.fonts?.heading) === heading.toLowerCase() && `fonts.heading ${heading} is the heading typeface of "${other.project}" too; pick the row whose lettering is on a thing of this product's own World line`,
+      theme.colours?.primary &&
+        other.theme.colours?.primary &&
+        haveTheSameHue(theme.colours.primary, other.theme.colours.primary) &&
+        `primary ${theme.colours.primary} is the hue of "${other.project}" too (${other.theme.colours.primary}); take the hue from a thing on this product's own World line`,
+      theme.look && theme.radius !== undefined && other.theme.look === theme.look && other.theme.radius === theme.radius && `look ${theme.look} with radius ${theme.radius} is the shape of "${other.project}" too; take the corners and the look from this product's own People line`,
+    ].filter(Boolean);
+    if (shared.length >= fewestSharedChoicesThatLookTheSame) return shared;
+  }
+  return [];
 }
 
 function missingFrom(theme) {
@@ -581,6 +629,7 @@ export async function saveTheme({ directory, input, defaultProject }) {
   const copied = copiedFromTheSkillsExample(theme);
   const brandProblems = brandProblemsIn(theme.brand, project);
   const typefaceProblems = typefaceProblemsIn(theme);
+  const sharedChoices = sharedWithAnotherProduct(theme, await themesOfOtherProducts(directory, project, theme));
   const warnsOfASurface = warnings.some((warning) => surfacesWithText.some((surface) => warning.includes(` on ${surface} `)));
   return {
     isError: false,
@@ -597,7 +646,9 @@ export async function saveTheme({ directory, input, defaultProject }) {
         : []),
       ...(typefaceProblems.length > 0 ? [`Typefaces to fix, by calling save_theme with fonts:\n${typefaceProblems.map((problem) => `- ${problem}`).join("\n")}`] : []),
       ...(logoProblems.length > 0 ? [`Logo to fix, by calling save_theme with a new logo:\n${logoProblems.map((problem) => `- ${problem}`).join("\n")}`] : []),
+      ...(logoProblems.some((problem) => problem.startsWith(aLogoOutOfPlace)) ? ["If a shape is hard to place, use one part from the design skill's logo table exactly as written: each is centred already."] : []),
       ...(copied.length > 0 ? [`Copied from the design skill's example, so change it:\n${copied.map((choice) => `- ${choice}`).join("\n")}`] : []),
+      ...(sharedChoices.length > 0 ? [`Same as another product in the mockups folder, so change it unless the two are one brand:\n${sharedChoices.map((choice) => `- ${choice}`).join("\n")}`] : []),
       ...(missing.length > 0 ? [`Still missing: ${missing.join(", ")}. Send ${missing.length > 1 ? "them" : "it"} in another save_theme call, and nothing else.`] : []),
       `To see the theme, call show_mockup with project "${project}".`,
     ].join("\n"),

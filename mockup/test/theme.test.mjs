@@ -273,7 +273,7 @@ test("a logo that sits off-centre or small on its grid, or hides a shape under o
   ];
   const offCentre = await saveTheme({ directory, input: { ...sunrise, project: "cornered", logo: cornered } });
   assert.match(offCentre.text, /Logo to fix, by calling save_theme with a new logo:/);
-  assert.match(offCentre.text, /- the logo covers 1 to 23 across and 1 to 23 down on the 32 by 32 grid, so it sits up and to the left; centre it on 16, 16 and let it reach from about 3 to 29/);
+  assert.match(offCentre.text, /- the logo covers 1 to 23 across and 1 to 23 down on the 32 by 32 grid, so it sits up and to the left; move it to the middle: add 4 to every x and 4 to every y \(a circle's cx and cy, a rect's x and y, each point of a path\)/);
   assert.match(offCentre.text, /- shape 2 is drawn in primary on top of shape 1, which is primary too, so it can't be seen; draw it in primary-foreground/);
   const small = await saveTheme({ directory, input: { ...sunrise, project: "small", logo: [{ shape: "rect", x: 10, y: 11, width: 12, height: 10 }] } });
   assert.match(small.text, /- the logo covers only 12 by 10 of the 32 by 32 grid, so it looks small beside the name; let it reach from about 3 to 29/);
@@ -434,4 +434,45 @@ test("a text colour too grey for the secondary text mixed from it is pointed out
   assert.doesNotMatch(nearBlack.text, /secondary text/);
   const dim = await saveTheme({ directory, input: { project: "night", ...sunrise, mode: "dark", dark: { primary: "#4ade80", background: "#0b0f0c", foreground: "#8a8f8b" } } });
   assert.match(dim.text, /- dark: secondary text is mixed from foreground #8a8f8b and background #0b0f0c, and on a muted surface it has a contrast of [0-9.]+:1; text needs at least 4\.5:1, so make foreground lighter/);
+});
+
+test("a logo that is off-centre or off the grid is answered with the exact move, and with a way out", async () => {
+  const directory = await newMockupsFolder();
+  const peak = (d) => ({ shape: "path", d, stroke: "#4a633b", strokeWidth: 3.5, fill: "none" });
+  const logoReportOf = async (logo) => (await saveTheme({ directory, input: { ...sunrise, project: "tally", logo } })).text;
+  const sittingDown = await logoReportOf([peak("M6 25 L14 11 L24 25 Z"), { shape: "circle", cx: 25, cy: 25, r: 5 }]);
+  assert.match(sittingDown, /- the logo covers 4\.3 to 30 across and 9\.3 to 30 down on the 32 by 32 grid, so it sits down; move it to the middle: subtract 1 from every x and 4 from every y \(a circle's cx and cy, a rect's x and y, each point of a path\)/);
+  assert.match(sittingDown, /\nIf a shape is hard to place, use one part from the design skill's logo table exactly as written: each is centred already\./);
+  const offTheGrid = await logoReportOf([{ shape: "circle", cx: 24, cy: 24, r: 10 }]);
+  assert.match(offTheGrid, /- the logo covers 14 to 34 across and 14 to 34 down on the 32 by 32 grid, so part of it is outside the grid and is cut off; move it inside: subtract 8 from every x and 8 from every y \(/);
+  const tooBig = await logoReportOf([{ shape: "circle", cx: 9, cy: 16, r: 16 }]);
+  assert.match(tooBig, /- the logo covers -7 to 25 across and 0 to 32 down on the 32 by 32 grid, so part of it is outside the grid and is cut off, and at 32 wide and 32 tall it can't fit; make it smaller: a circle that fills the grid has cx 16, cy 16 and r 14, and a path stays between 3 and 29/);
+  const invisible = await logoReportOf([{ shape: "circle", cx: 16, cy: 16, r: 14 }, { shape: "circle", cx: 16, cy: 16, r: 5 }]);
+  assert.doesNotMatch(invisible, /hard to place/);
+});
+
+test("a theme that shares its heading typeface, hue or shape with another product in the folder is told which, and whose", async () => {
+  const directory = await newMockupsFolder();
+  const tally = { brand: { ...crumb, name: "Tally" }, look: "friendly", colours: { primary: "#4a633b", background: "#faf6f3", foreground: "#342a25" }, fonts: { heading: "Charter, 'Bitstream Charter', serif", body: "Georgia, serif" }, radius: 20, logo: sunrise.logo };
+  const first = await saveTheme({ directory, input: { project: "tally", ...tally } });
+  assert.doesNotMatch(first.text, /Same as another product/);
+  const rhythm = await saveTheme({
+    directory,
+    input: { project: "habit-tracker", ...tally, brand: { ...crumb, name: "Rhythm" }, colours: { primary: "#8a4f1d", background: "#fcf9f6", foreground: "#3d2e24" }, fonts: { heading: "Charter, Cambria, serif", body: "Gill Sans, sans-serif" } },
+  });
+  assert.match(rhythm.text, /Same as another product in the mockups folder, so change it unless the two are one brand:\n/);
+  assert.match(rhythm.text, /- fonts\.heading Charter is the heading typeface of "tally" too; pick the row whose lettering is on a thing of this product's own World line/);
+  assert.match(rhythm.text, /- look friendly with radius 20 is the shape of "tally" too; take the corners and the look from this product's own People line/);
+  assert.doesNotMatch(rhythm.text, /is the hue of/);
+  const moss = await saveTheme({
+    directory,
+    input: { project: "garden", ...sunrise, brand: { ...crumb, name: "Moss" }, colours: { primary: "#3f6b35", background: "#f6faf3", foreground: "#1d2a19" }, fonts: { heading: "Charter, serif", body: "Optima, sans-serif" } },
+  });
+  assert.match(moss.text, /- primary #3f6b35 is the hue of "tally" too \(#4a633b\); take the hue from a thing on this product's own World line/);
+  assert.doesNotMatch(moss.text, /is the shape of/);
+  const onlyTheHue = await saveTheme({ directory, input: { project: "pond", ...sunrise, look: "classic", radius: 6, brand: { ...crumb, name: "Pond" }, colours: { primary: "#3f6b35", background: "#f6faf3", foreground: "#1d2a19" } } });
+  assert.doesNotMatch(onlyTheHue.text, /Same as another product/);
+  const ofOneBrand = await newMockupsFolder();
+  await saveTheme({ directory: ofOneBrand, input: { project: "tally", ...tally } });
+  assert.doesNotMatch((await saveTheme({ directory: ofOneBrand, input: { project: "tally-pricing", ...tally } })).text, /Same as another product/);
 });

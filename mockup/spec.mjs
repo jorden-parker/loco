@@ -365,6 +365,7 @@ function designProblems(spec) {
   const statsInCards = new Map();
   const visited = new Set();
   let hasPageHeader = false;
+  const isAPhonePage = spec.elements[spec.root].type === "AppShell" && spec.elements[spec.root].props.navigation === "tabs";
   const visit = (key, isNarrow, columnsShared, cardAround) => {
     if (visited.has(key)) return;
     visited.add(key);
@@ -380,6 +381,9 @@ function designProblems(spec) {
     if (type === "Card" && props.title && inside.length > 0 && inside.every((element) => element.type === "Text") && numberAlone.test(inside[0].props.text)) numberCards.push(props.title);
     if (type === "Table" && [1, 2].includes(props.rows.length)) problems.push(`the Table has only ${props.rows.length} row${props.rows.length > 1 ? "s" : ""}; show 5 to 8 realistic rows`);
     if (type === "Table") tablesByTheirColumns.set(props.columns.join("|"), [...(tablesByTheirColumns.get(props.columns.join("|")) ?? []), cardAround ?? props.columns[0]]);
+    if (type === "Table" && isAPhonePage && props.columns.length > mostColumnsOfANarrowTable) {
+      problems.push(`the Table starting with "${props.columns[0]}" has ${props.columns.length} columns on a phone page, so it scrolls sideways; keep its ${mostColumnsOfANarrowTable} most useful columns, or show each row as a Card or a Checkbox`);
+    }
     if (type === "Table" && columnsShared > 1 && props.columns.length > mostColumnsOfANarrowTable) {
       problems.push(`the Table starting with "${props.columns[0]}" has ${props.columns.length} columns in a Grid of ${columnsShared} columns, which cuts its last columns off; give a Table of more than ${mostColumnsOfANarrowTable} columns the full width`);
     }

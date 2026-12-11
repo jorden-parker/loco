@@ -64,3 +64,18 @@ test("every whole theme written out in the design skill passes the accessibility
       }
     }
   }));
+
+test("a table too wide for a phone page can be scrolled with the keyboard, so it isn't an accessibility problem", needsBrowser, () =>
+  withStudio(async (studio) => {
+    const habits = {
+      type: "Table",
+      props: { columns: ["Habit", "Status", "Last done", "Streak", "Priority"], rows: ["Morning pages", "Gratitude", "Meditation", "No phone", "Evening walk"].map((habit) => [habit, "Active", "2 days ago", "3", "High"]) },
+    };
+    const phonePage = {
+      type: "AppShell",
+      props: { appName: "Rhythm", nav: ["Home", "Habits", "Stats"], active: "Home", navigation: "tabs" },
+      children: [{ type: "PageHeader", props: { title: "My habits" } }, { type: "Card", props: { title: "Today" }, children: [habits] }],
+    };
+    const result = await studio.show("home", phonePage, "rhythm");
+    assert.deepEqual(accessibilityProblemsIn(result.text), []);
+  }));

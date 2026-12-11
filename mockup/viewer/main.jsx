@@ -166,7 +166,7 @@ function TableCell({ text }) {
 
 function TableWithStatusBadges({ props }) {
   return (
-    <div data-slot="table-container" className="w-full overflow-x-auto rounded-md border">
+    <div data-slot="table-container" tabIndex={0} role="region" aria-label={props.caption ?? `Table of ${(props.columns ?? []).join(", ")}`} className="w-full overflow-x-auto rounded-md border focus-visible:outline-2 focus-visible:outline-ring">
       <table className="w-full text-left text-sm">
         {props.caption && <caption className="caption-bottom py-2 text-xs text-muted-foreground">{props.caption}</caption>}
         <thead>

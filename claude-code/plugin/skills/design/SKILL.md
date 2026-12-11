@@ -11,7 +11,7 @@ This page is your instructions, and you do every step yourself. Now that you hav
 
 ## 1. Brand
 
-Write these seven lines and show them to the user, before any visual choice. They are save_theme's `brand`, sent first in the same call as the look. Take them from what the user said. Decide the rest yourself from what the product does: don't stop to ask. The examples are Kiln's, a pottery studio's booking app.
+Write these seven lines and show them to the user, before any visual choice. They are save_theme's `brand`, sent first in the same call as the look. Take them from what the user said. Decide the rest yourself from what the product does: don't stop to ask. The examples are Kiln's, a pottery studio.
 
 - **Product**: what it does, in one plain sentence. "Books a wheel at a pottery studio."
 - **People**: who uses it, on what device, in what state of mind. "A hobby potter, on a phone, with clay on their hands."
@@ -27,7 +27,7 @@ The logo is the brand's one idea, drawn small. `logo` is 1 to 4 shapes on a 32 b
 
 1. Write three ideas: the thing the product handles (a receipt, a pot), what it does for its people (a check, a rising line), and the name (its first letter, or what the word means).
 2. Keep the idea only this product could have. Drop the one every product in its field uses: a lightbulb, a globe, a rocket, a gear, a plain letter in a circle.
-3. Say in one line what the mark shows, then build it from the parts below, moved or resized. You can't see what you draw, so don't invent a long path.
+3. Say in one line what the mark shows, then build it from the parts below, as written: each is centred already. You can't see what you draw, so don't invent a long path, and move a part only by the numbers the tool gives.
 
 - Shapes: `circle` (cx, cy, r), `rect` (x, y, width, height, radius), `path` (d) and `text` (1 to 3 letters, in the heading typeface).
 - A shape is filled with `primary` unless you set `fill`. A line takes `stroke`, a `strokeWidth` of 3 to 4 and `"fill": "none"`. A detail on top of a filled shape takes `primary-foreground`, or it can't be seen.
@@ -126,6 +126,7 @@ Then read the result, and do what it says:
 
 - "Brand first" or "Brand to fix": call save_theme again with those brand lines, written for this product.
 - "Colours to fix", "Typefaces to fix", "Logo to fix" or "Left out": call save_theme again with only those values, corrected.
+- "Same as another product": change those, unless it is the same brand.
 - "Still missing": call save_theme again with only the missing part.
 - Then show a page: call show_mockup with the project the result names.
 - If show_mockup lists "Accessibility problems to fix" with two colours, those two are too close. If one is your `primary`, call save_theme with a darker `primary`. If not, it is text mixed from `foreground`: send a darker `foreground` (lighter in dark mode). Then show the page again.

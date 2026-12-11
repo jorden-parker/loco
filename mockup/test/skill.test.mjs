@@ -87,6 +87,8 @@ test("the design skill has the model say what its mark shows and build it from p
   const instructions = await readFile(join(skill, "SKILL.md"), "utf8");
   const logo = instructions.slice(instructions.indexOf("## 2."), instructions.indexOf("## 3."));
   assert.match(logo, /Say in one line what the mark shows, then build it from the parts below/);
+  assert.match(logo, /as written: each is centred already/);
+  assert.match(logo, /move a part only by the numbers the tool gives/);
   assert.match(logo, /You can't see what you draw/);
   assert.match(logo, /Centre the mark on 16, 16/);
 });
@@ -119,7 +121,7 @@ test("no mark the skill draws out, and no part of its logo kit, is reported as a
 
 test("the design skill is enough on its own: it holds a whole theme, and says save_theme is the only way to save one", async () => {
   const instructions = await readFile(join(skill, "SKILL.md"), "utf8");
-  assert.ok(instructions.length < 10800, `SKILL.md is ${instructions.length} characters`);
+  assert.ok(instructions.length < 10900, `SKILL.md is ${instructions.length} characters`);
   assert.match(instructions, /don't write files/);
   assert.match(instructions, /don't load the skill again/);
   assert.match(instructions, /don't stop to ask/);
