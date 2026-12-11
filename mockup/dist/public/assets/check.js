@@ -36,6 +36,22 @@ function problemsIn(page, width) {
   return problems.slice(0, mostProblemsPerWidth);
 }
 
+const genericFamily = /^(serif|sans-serif|monospace|cursive|fantasy|system-ui|ui-[a-z-]+)$/i;
+const typefaceProbe = document.createElement("canvas").getContext("2d");
+
+function widthIn(families) {
+  typefaceProbe.font = `72px ${families}`;
+  return typefaceProbe.measureText("mmmmmmmmmmlli10WQ@").width;
+}
+
+const isInstalled = (typeface) => ["monospace", "serif"].some((fallback) => widthIn(`"${typeface}", ${fallback}`) !== widthIn(fallback));
+
+function missingTypefacesIn(page) {
+  const styles = getComputedStyle(page.ownerDocument.documentElement);
+  const firstChoices = ["--font-heading", "--font-body"].map((property) => styles.getPropertyValue(property).split(",")[0].trim().replace(/^"|"$/g, ""));
+  return [...new Set(firstChoices)].filter((typeface) => typeface && !genericFamily.test(typeface) && !isInstalled(typeface));
+}
+
 function rendered(frame) {
   return new Promise((resolve) => {
     let attempts = 0;
@@ -51,14 +67,14 @@ function rendered(frame) {
 async function measured([name, width]) {
   const frame = document.createElement("iframe");
   frame.style.cssText = `width:${width}px;height:900px;border:0;display:block`;
-  frame.src = `/?frame=1&theme=Light#${mockupPath}`;
+  frame.src = `/?frame=1#${mockupPath}`;
   document.body.append(frame);
   const page = await rendered(frame);
-  return [name, page ? problemsIn(page, width) : ["nothing is visible"], page?.scrollHeight ?? 0];
+  return [name, page ? problemsIn(page, width) : ["nothing is visible"], page?.scrollHeight ?? 0, page ? missingTypefacesIn(page) : []];
 }
 
 const results = await Promise.all(Object.entries(widths).map(measured));
-const report = { ...Object.fromEntries(results.map(([name, problems]) => [name, problems])), height: results[0][2] };
+const report = { ...Object.fromEntries(results.map(([name, problems]) => [name, problems])), height: results[0][2], missingTypefaces: results[0][3] };
 const output = document.createElement("pre");
 output.id = "layout-report";
 output.textContent = btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(report))));

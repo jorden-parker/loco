@@ -101,4 +101,4 @@ if node_path=$(command -v node); then
 else
   echo "loco: node not found, so this session has no show_mockup tool; install Node.js to get it" >&2
 fi
-exec claude --setting-sources user,project,local --settings "$settings" --plugin-dir "$repository/claude-code/plugin" ${mockup_arguments[@]+"${mockup_arguments[@]}"} ${claude_arguments[@]+"${claude_arguments[@]}"}
+exec claude --setting-sources user,project,local --settings "$settings" --plugin-dir "$repository/claude-code/plugin" --add-dir "$repository/claude-code/plugin/skills" ${mockup_arguments[@]+"${mockup_arguments[@]}"} ${claude_arguments[@]+"${claude_arguments[@]}"}

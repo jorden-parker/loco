@@ -46,7 +46,6 @@ test("the mcp server speaks the protocol and offers show_mockup", async () => {
     assert.deepEqual((await client.request("ping")).result, {});
 
     const { tools } = (await client.request("tools/list")).result;
-    assert.deepEqual(tools.map((tool) => tool.name), ["show_mockup", "save_brief"]);
     assert.deepEqual(tools[1].inputSchema.required, ["name", "purpose", "people", "jobs", "data"]);
     assert.match(tools[0].description, /Card/);
     assert.deepEqual(tools[0].inputSchema.required, ["name", "spec"]);
@@ -86,6 +85,12 @@ test("the mcp server speaks the protocol and offers show_mockup", async () => {
     })).result;
     assert.equal(brief.isError, false, brief.content[0].text);
     await lstat(join(client.mockupsFolder, "notes", "brief.md"));
+
+    assert.deepEqual(tools.map((tool) => tool.name), ["show_mockup", "save_brief", "save_theme"]);
+    const theme = (await client.request("tools/call", { name: "save_theme", arguments: { colours: { primary: "#1D4ED8" }, radius: 4 } })).result;
+    assert.equal(theme.isError, false, theme.content[0].text);
+    assert.deepEqual(JSON.parse(await readFile(join(client.mockupsFolder, basename(client.project).toLowerCase(), "theme.json"), "utf8")), { colours: { primary: "#1d4ed8" }, radius: 4 });
+    assert.equal((await client.request("tools/call", { name: "save_theme", arguments: { colours: { primary: "nope" }, project: "empty" } })).result.isError, true);
 
     const unknownTool = await client.request("tools/call", { name: "nope", arguments: {} });
     assert.equal(unknownTool.error.code, -32602);

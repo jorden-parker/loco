@@ -1,9 +1,11 @@
 import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 const mockupsFolder = join(process.env.LOCO_HOME ?? join(homedir(), ".loco"), "mockups");
+const skillsFolder = fileURLToPath(new URL("../claude-code/plugin/skills", import.meta.url));
 const harmlessDevices = new Set(["/dev/null", "/dev/stdin", "/dev/stdout", "/dev/stderr", "/dev/tty"]);
 const dangerousCommands = [/\brm\s+-\w*[rf]/, /\bsudo\b/, /\bgit\s+push\b.*(--force|-f\b)/, /\bchmod\b.*777/];
 
@@ -42,11 +44,11 @@ export default function (pi: ExtensionAPI) {
       ...(typeof input.path === "string" ? [input.path] : []),
       ...(event.toolName === "bash" && typeof input.command === "string" ? pathsInCommand(input.command) : []),
     ];
-    const readableFolder = realPathOfNearestExisting(mockupsFolder);
-    const isReadableMockup = (path: string) => event.toolName === "read" && !isOutside(path, readableFolder);
+    const readableFolders = [mockupsFolder, skillsFolder].map(realPathOfNearestExisting);
+    const isReadableByLoco = (path: string) => event.toolName === "read" && readableFolders.some((folder) => !isOutside(path, folder));
     const outsidePaths = requestedPaths.filter((path) => {
       const resolvedPath = resolveAgainst(path, ctx.cwd);
-      return isOutside(resolvedPath, projectDirectory) && !isReadableMockup(resolvedPath);
+      return isOutside(resolvedPath, projectDirectory) && !isReadableByLoco(resolvedPath);
     });
     const isDangerous =
       event.toolName === "bash" && typeof input.command === "string" && dangerousCommands.some((pattern) => pattern.test(input.command as string));

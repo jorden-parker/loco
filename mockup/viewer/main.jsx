@@ -1,4 +1,4 @@
-import { StrictMode, useEffect, useState } from "react";
+import { createContext, StrictMode, useContext, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { defineRegistry, JSONUIProvider, Renderer } from "@json-render/react";
 import { shadcnComponents } from "@json-render/shadcn";
@@ -41,12 +41,54 @@ function CardWithRoomyContent({ props, ...rest }) {
   return <ShadcnCard {...rest} props={{ ...props, className }} />;
 }
 
+const ProjectTheme = createContext(null);
+const colourOfLogoShape = (colour) => (colour === "none" || colour.startsWith("#") ? colour : `var(--logo-${colour}, var(--${colour}))`);
+
+function LogoMark({ shapes, className }) {
+  return (
+    <svg data-slot="logo-mark" viewBox="0 0 32 32" aria-hidden="true" className={`shrink-0 ${className}`}>
+      {shapes.map((shape, index) => {
+        const sitsOnAnEarlierShape = shape.shape === "text" && index > 0;
+        const paint = {
+          fill: colourOfLogoShape(shape.fill ?? (shape.stroke ? "none" : sitsOnAnEarlierShape ? "primary-foreground" : "primary")),
+          stroke: colourOfLogoShape(shape.stroke ?? "none"),
+          strokeWidth: shape.strokeWidth,
+          opacity: shape.opacity,
+        };
+        if (shape.shape === "circle") return <circle key={index} cx={shape.cx} cy={shape.cy} r={shape.r} {...paint} />;
+        if (shape.shape === "rect") return <rect key={index} x={shape.x} y={shape.y} width={shape.width} height={shape.height} rx={shape.radius} {...paint} />;
+        if (shape.shape === "path") return <path key={index} d={shape.d} strokeLinecap="round" strokeLinejoin="round" {...paint} />;
+        return <text key={index} data-slot="logo-letter" x={shape.x ?? 16} y={shape.y ?? 16} fontSize={shape.size ?? 18} fontWeight={shape.weight ?? 700} textAnchor="middle" dominantBaseline="central" {...paint}>{shape.text}</text>;
+      })}
+    </svg>
+  );
+}
+
+const logoSizes = { sm: ["size-6", "text-base"], md: ["size-9", "text-xl"], lg: ["size-14", "text-3xl"] };
+
+function Logo({ props }) {
+  const projectsLogo = useContext(ProjectTheme)?.logo;
+  const name = props.name?.trim() ?? "";
+  const lettermark = [{ shape: "rect", x: 0, y: 0, width: 32, height: 32, radius: 8 }, { shape: "text", text: name.slice(0, 1).toUpperCase() }];
+  const [markSize, nameSize] = logoSizes[props.size] ?? logoSizes.md;
+  return (
+    <div className="flex items-center gap-2.5">
+      <LogoMark shapes={projectsLogo ?? lettermark} className={markSize} />
+      {name && <span data-slot="logo-name" className={`font-semibold tracking-tight ${nameSize}`}>{name}</span>}
+    </div>
+  );
+}
+
 function AppShell({ props, children }) {
+  const logo = useContext(ProjectTheme)?.logo;
   const active = props.active ?? props.nav[0];
   return (
     <div className="flex min-h-screen flex-col md:flex-row">
       <aside data-slot="sidebar" className="shrink-0 border-b bg-sidebar p-3 md:w-56 md:border-r md:border-b-0">
-        <p data-slot="app-name" className="px-2 py-2 text-sm font-semibold tracking-tight">{props.appName}</p>
+        <p data-slot="app-name" className="flex items-center gap-2 px-2 py-2 text-sm font-semibold tracking-tight">
+          {logo && <LogoMark shapes={logo} className="size-5" />}
+          {props.appName}
+        </p>
         <nav className="flex gap-1 overflow-x-auto md:flex-col">
           {props.nav.map((item) => (
             <button
@@ -132,7 +174,7 @@ function TableWithStatusBadges({ props }) {
 }
 
 const { registry } = defineRegistry(catalog, {
-  components: { ...shadcnComponents, Card: CardWithRoomyContent, Grid: ResponsiveGrid, Stack: FullWidthStack, Table: TableWithStatusBadges, AppShell, PageHeader, Stat },
+  components: { ...shadcnComponents, Card: CardWithRoomyContent, Grid: ResponsiveGrid, Stack: FullWidthStack, Table: TableWithStatusBadges, AppShell, Logo, PageHeader, Stat },
 });
 const componentsThatShowOnlyABoundValue = new Set(["Input", "Textarea", "Select", "Radio", "Slider", "ToggleGroup", "Tabs", "ButtonGroup"]);
 const propsThatHoldAValue = ["value", "selected"];
@@ -153,7 +195,7 @@ function withGivenValuesShown(spec) {
 const asDesigned = "As designed";
 const refreshMilliseconds = 1000;
 const widths = { Desktop: "100%", Tablet: "768px", Mobile: "390px" };
-const themes = ["Light", "Dark"];
+const themes = [asDesigned, "Light", "Dark"];
 const pathOf = (mockup) => `${mockup.project}/${mockup.name}`;
 const controlsThatOpenPages = "a, button:not([role], [aria-expanded], [aria-pressed])";
 
@@ -203,18 +245,23 @@ function useStoredChoice(key, choices) {
 }
 
 function useTheme(theme) {
-  useEffect(() => document.documentElement.classList.toggle("dark", theme === "Dark"), [theme]);
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", theme === "Dark");
+  }, [theme]);
 }
 
 function MockupFrame() {
   const mockups = useMockupList();
   const path = useHashName();
   const selected = mockups.find((mockup) => pathOf(mockup) === path);
-  const spec = useSpec(path, selected?.updated);
+  const spec = useSpec(path, `${selected?.updated}-${selected?.themed}`);
+  const projectTheme = spec?.projectTheme ?? null;
   const choices = new URLSearchParams(location.search);
-  useTheme(choices.get("theme"));
-  const colourTheme = themeNames.includes(choices.get("colour")) ? choices.get("colour") : spec?.theme;
-  const look = lookNames.includes(choices.get("look")) ? choices.get("look") : spec?.look;
+  const isDarkByDesign = projectTheme?.mode === "dark" && choices.get("theme") !== "Light";
+  useTheme(isDarkByDesign ? "Dark" : choices.get("theme"));
+  const chosenColourTheme = themeNames.includes(choices.get("colour")) ? choices.get("colour") : null;
+  const colourTheme = chosenColourTheme ?? spec?.theme;
+  const look = lookNames.includes(choices.get("look")) ? choices.get("look") : (projectTheme?.look ?? spec?.look);
   useEffect(() => {
     document.documentElement.dataset.theme = colourTheme ?? "neutral";
     document.documentElement.dataset.look = look ?? "classic";
@@ -229,10 +276,13 @@ function MockupFrame() {
   };
   return (
     <main onClick={openPageNamedAfterControl} className={fillsThePage ? "min-h-screen" : "min-h-screen p-6"}>
+      {projectTheme && <style>{`${chosenColourTheme ? "" : projectTheme.colourStyles}\n${projectTheme.typeStyles}`}</style>}
       {spec && (
-        <JSONUIProvider key={`${path}-${selected?.updated}`} registry={registry} initialState={spec.state ?? {}}>
-          <Renderer spec={spec} registry={registry} />
-        </JSONUIProvider>
+        <ProjectTheme value={projectTheme}>
+          <JSONUIProvider key={`${path}-${selected?.updated}`} registry={registry} initialState={spec.state ?? {}}>
+            <Renderer spec={spec} registry={registry} />
+          </JSONUIProvider>
+        </ProjectTheme>
       )}
     </main>
   );
@@ -273,7 +323,7 @@ function Studio() {
   const mockups = useMockupList();
   const hashName = useHashName();
   const [width, setWidth] = useStoredChoice("mockup-width", Object.keys(widths));
-  const [theme, setTheme] = useStoredChoice("mockup-theme", themes);
+  const [theme, setTheme] = useStoredChoice("mockup-mode", themes);
   const [colourTheme, setColourTheme] = useStoredChoice("mockup-colour-theme", [asDesigned, ...themeNames]);
   const [look, setLook] = useStoredChoice("mockup-look", [asDesigned, ...lookNames]);
   useTheme(theme);

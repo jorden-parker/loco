@@ -1,6 +1,6 @@
 import { basename, join } from "node:path";
 import { createInterface } from "node:readline";
-import { lookNames, startStudio, themeNames, toolDescription } from "./studio.mjs";
+import { lookNames, saveTheme, startStudio, themeInputSchema, themeNames, themeToolDescription, toolDescription } from "./studio.mjs";
 import { briefInputSchema, briefToolDescription, saveBrief } from "./brief.mjs";
 
 const mockupsFolder = process.argv[2] ?? join(process.cwd(), "mockups");
@@ -21,6 +21,7 @@ const showMockupTool = {
   },
 };
 const saveBriefTool = { name: "save_brief", description: briefToolDescription(mockupsFolder), inputSchema: briefInputSchema };
+const saveThemeTool = { name: "save_theme", description: themeToolDescription(mockupsFolder), inputSchema: themeInputSchema };
 let studio;
 
 class ProtocolError extends Error {
@@ -39,6 +40,10 @@ async function callTool({ name, arguments: input } = {}) {
     const result = await saveBrief({ directory: mockupsFolder, input });
     return textResult(result.text, result.isError);
   }
+  if (name === saveThemeTool.name) {
+    const result = await saveTheme({ directory: mockupsFolder, input, defaultProject: basename(process.cwd()) });
+    return textResult(result.text, result.isError);
+  }
   if (name !== showMockupTool.name) throw new ProtocolError(-32602, `Unknown tool: ${name}`);
   if (typeof input?.name !== "string" || input.spec === undefined || !["string", "undefined"].includes(typeof input.project)) {
     return textResult("show_mockup needs a string name, a spec and, if given, a string project.", true);
@@ -55,7 +60,7 @@ const handlers = {
     serverInfo: { name: "mockup", version: "1.0.0" },
   }),
   ping: () => ({}),
-  "tools/list": () => ({ tools: [showMockupTool, { ...saveBriefTool, description: briefToolDescription(mockupsFolder) }] }),
+  "tools/list": () => ({ tools: [showMockupTool, { ...saveBriefTool, description: briefToolDescription(mockupsFolder) }, saveThemeTool] }),
   "tools/call": callTool,
 };
 

@@ -102,7 +102,7 @@ Thinking levels are `off`, `low`, `high` and `xhigh`, for example `libexec/run-p
 
 `run-pi` loads `pi/safe-settings.ts`, an extension that asks you before Pi:
 
-- reads, writes, edits or lists a path outside the folder you started Pi in. Symlinks and `..` are followed to where they really point.
+- reads, writes, edits or lists a path outside the folder you started Pi in. Symlinks and `..` are followed to where they really point. Reading loco's mockups folder and its design skill is allowed without asking.
 - runs a bash command that names a path outside that folder (an absolute path, `~` or `..`), or one that starts with `sudo`, `rm -r`/`rm -f`, `git push --force` or `chmod 777`.
 
 In print mode (`-p`) there is no one to ask, so those tool calls are blocked. The bash check reads the command's words, so a command that builds a path at run time, such as `cat $HOME/x`, can get past it. The extension applies to `run-pi` and `loco harness=pi` sessions only, not to plain `pi`.
@@ -111,15 +111,15 @@ Pi gives up on a server that stays silent for 5 minutes, and LM Studio sends not
 
 ## Mockups
 
-Both harnesses get a `show_mockup` tool, so the model can show you a UI mockup without writing code. It describes the screen as a short JSON tree of components: shadcn/ui ones (Card, Table, Input, Tabs and 28 more) rendered by [json-render](https://github.com/vercel-labs/json-render), plus three page pieces of loco's own (AppShell, PageHeader, Stat). The tool:
+Both harnesses get a `show_mockup` tool, so the model can show you a UI mockup without writing code. It describes the screen as a short JSON tree of components: shadcn/ui ones (Card, Table, Input, Tabs and 28 more) rendered by [json-render](https://github.com/vercel-labs/json-render), plus four page pieces of loco's own (AppShell, PageHeader, Stat, Logo). The tool:
 
 1. reads the spec forgivingly (see [Forgiving input](#forgiving-input)) and checks every element against the component catalog. It rejects a spec only when nothing in it can be shown.
 2. saves it to `~/.loco/mockups/<project>/<name>.json`, so mockups stay out of your repositories. Each project gets its own folder; the model passes a project name, or the tool uses the name of the folder you started the session in. The file holds the tree with only the props the model set, one element per line, so it is short for the model to read back.
-3. serves a viewer at `http://127.0.0.1:4747` (or a free port if 4747 is taken) and returns the link, with a list of the mockups already in that project. The page lists every mockup, grouped by project, and switches to a new one as soon as the model shows it. Its toolbar shows the mockup at desktop, tablet (768 px) or phone (390 px) width, in light or dark mode, and in any colour theme or [look](#looks). Grids collapse to one column at phone width. The tool also returns a link to the mockup as a [prototype](#prototype).
+3. serves a viewer at `http://127.0.0.1:4747` (or a free port if 4747 is taken) and returns the link, with a list of the mockups already in that project. The page lists every mockup, grouped by project, and switches to a new one as soon as the model shows it. Its toolbar shows the mockup at desktop, tablet (768 px) or phone (390 px) width, as designed or in light or dark mode, and in any colour theme or [look](#looks). Grids collapse to one column at phone width. The tool also returns a link to the mockup as a [prototype](#prototype).
 4. checks the design against its own rules and tells the model what to fix (see [Design rules](#design-rules)).
 5. checks the result in a headless browser, if you have one (see [Checking its own work](#checking-its-own-work)).
 
-Ask in plain words, or use the commands, which tell the model what to do step by step. Claude Code puts the plugin's name in front of plugin commands, so they are `/loco:mockup` and `/loco:brief` there; typing `/mockup` or `/brief` in the `/` menu finds them. In Pi they are `/mockup` and `/brief`.
+Ask in plain words, or use the commands, which tell the model what to do step by step. Claude Code puts the plugin's name in front of plugin commands, so they are `/loco:mockup`, `/loco:theme` and `/loco:brief` there; typing `/mockup`, `/theme` or `/brief` in the `/` menu finds them. In Pi they are `/mockup`, `/theme` and `/brief`.
 
 | To | Run |
 | --- | --- |
@@ -157,7 +157,7 @@ It still rejects a spec that isn't JSON at all, or where the page itself or an e
 
 Small models lay out screens badly from primitives, so the tool does part of the design for them:
 
-- `AppShell` is an app frame with a sidebar, `PageHeader` a title with action buttons, and `Stat` a key number with its change. The tool's example is a whole screen built from them.
+- `AppShell` is an app frame with a sidebar, `Logo` the product's mark and name, `PageHeader` a title with action buttons, and `Stat` a key number with its change. The tool's example is a whole screen built from them.
 - Status words in a table cell, such as Paid, Pending or Overdue, become coloured badges.
 - A column fills the page width, and cards and form fields in a row share it. Before, a grid inside a column was squashed to the width of its text.
 - The description carries a few short design rules, such as one primary button per screen and each section in its own titled card.
@@ -166,6 +166,8 @@ Small models lay out screens badly from primitives, so the tool does part of the
 ### Themes
 
 `show_mockup` takes a `theme`: `neutral`, `blue`, `green`, `orange`, `rose` or `violet`. It sets the accent colour of buttons, the sidebar and focus rings, in light and dark mode. A mockup sent without one takes the theme of the newest mockup in its project, so a project stays consistent. The viewer's toolbar has a colour menu to try any mockup in another theme; "As designed" shows the saved one. These are loco's own colour values, in the style of shadcn's themes, not copies of them.
+
+These six are presets. A project can have a theme of its own instead, which the model designs (see [A project's own theme](#a-projects-own-theme)).
 
 ### Looks
 
@@ -181,7 +183,45 @@ Small models lay out screens badly from primitives, so the tool does part of the
 
 A look is saved with the mockup and works like the theme: a mockup sent without one takes the look of the newest mockup in its project, and the viewer's toolbar has a Look menu to try any mockup in another one. Each look works in light and dark mode and with every theme. Looks use fonts already on your machine, so `friendly` and `editorial` differ a little between macOS, Windows and Linux.
 
-For a new idea, `/loco:mockup` first asks you who will use it and on what device, three words for how it should feel, and a product it should feel like. It picks the theme and the look from your answer. To skip the questions, say how it should feel in the prompt, or add "don't ask". Given a brief, it reads the brief's Feel section instead.
+For a new idea, `/loco:mockup` first asks you who will use it and on what device, three words for how it should feel, and a product it should feel like. It then designs the project's own theme from your answer. To skip the questions, say how it should feel in the prompt, or add "don't ask". Given a brief, it reads the brief's Feel section instead.
+
+### A project's own theme
+
+The presets above make every product look like one of a few. So the model can design a theme for each project with the `save_theme` tool: its typefaces, colours, corners and logo. `/loco:mockup` does this before the first mockup of a project that has none, and `/loco:theme <what you want>` creates or changes one at any time, such as `/loco:theme warmer, and a serif for headings`.
+
+The theme is saved to `~/.loco/mockups/<project>/theme.json`, and every mockup in the project is shown in it, in place of the presets. Saving it again restyles them all, and open viewers update by themselves.
+
+| Field | What the model sets |
+| --- | --- |
+| `colours`, `dark` | shadcn/ui colour tokens as hex, for light and dark mode. It sets `primary`, `background` and `foreground`; the tool works out the other tokens (card, muted, border, sidebar and the rest) from those, and the text colour on `primary`. Any token it does set wins |
+| `fonts` | `heading` and `body`, as CSS font-family lists |
+| `headingWeight`, `radius` | The weight of headings, and the corner radius in pixels |
+| `logo` | Up to 12 shapes (circle, rect, path, text) on a 32 by 32 grid. `AppShell` shows the mark beside the app name, and the `Logo` component shows it large with the name, for sign-in and landing pages |
+| `look` | The preset look underneath |
+| `mode` | `dark` for a product that is dark by default |
+
+- **Changing a theme:** the model sends only what changes, and `null` removes a value. Everything else keeps its saved value.
+- **Typefaces come from your computer.** The tool downloads nothing, so a font list names typefaces that ship with macOS, Windows or Linux. When a mockup is shown, the tool checks whether the first typeface in each list is installed, and tells the model if it isn't.
+- **Readable colours:** the tool tells the model when text has less than 4.5:1 contrast with its background, or when the primary colour barely differs from the page.
+- **Dark mode:** without `dark` colours, the tool makes a dark version from `primary`. The viewer's Mode control shows a mockup as designed, or in light or dark mode.
+- **Forgiving, and safe to draw:** a value that can't be used is left out and reported, and the rest is saved. Colours must be hex, font lists plain typeface names, and logo shapes numbers and SVG path commands, so a theme can't carry CSS or markup of its own into the viewer.
+- The viewer's Colour menu still shows any mockup in a preset colour, and the Look menu in another look.
+
+### Design skill
+
+How well the model designs depends on what it knows, so the plugin has a `design` skill (`claude-code/plugin/skills/design/`). `/loco:mockup` and `/loco:theme` tell the model to use it, and the model can also load it by itself when you ask about a project's look. It holds the steps (know the product, write the direction in one line, choose, save, look at the result) and five references that the model reads when it needs them:
+
+| Reference | What it teaches |
+| --- | --- |
+| `themes.md` | Every field of `save_theme`, and how to create, change and fix a theme |
+| `typography.md` | Font lists by character that work without downloads, the typefaces that ship with macOS and Windows, and pairings |
+| `colour.md` | A palette from one brand colour, for light and dark mode, with contrast rules |
+| `logos.md` | Rules for a mark, the shapes, and eight marks to learn from |
+| `directions.md` | Four finished themes for four products, with the reasoning behind each |
+
+A test saves every theme and logo written in the skill with the real tool, so the examples can't drift from what the tool accepts. `SOURCES.md` in the same folder lists where the rules come from, such as shadcn/ui's theming docs, WCAG 2.2, Modern Font Stacks, Radix Colors, and Apple's and Microsoft's design guidelines. The rules are written in loco's own words.
+
+Claude Code loads the skill with the plugin, and gets `--add-dir` for the skill folder so the model can read the references without asking. Pi gets it with `--skill`, and its path guard lets the `read` tool into the folder.
 
 ### Design rules
 
@@ -240,9 +280,9 @@ Then start a **new session** and run `/loco:mockup ~/.loco/mockups/<name>/brief.
 
 Older versions saved mockups in a `mockups/` folder inside each project. Those don't show in the viewer; move a project's folder into `~/.loco/mockups/` to see it again.
 
-Claude Code sessions get `--add-dir ~/.loco/mockups`, and Pi's path guard lets the `read` tool into that folder, so the model can read an earlier mockup without asking. Writing there with other tools still asks.
+Claude Code sessions get `--add-dir ~/.loco/mockups`, and Pi's path guard lets the `read` tool into that folder, so the model can read an earlier mockup or the project's theme without asking. Writing there with other tools still asks.
 
-Claude Code asks before the first call of each tool, like any MCP tool. The two tool descriptions add about 3,000 tokens to every request, about 700 of them the design rules and examples. They leave out the props and advice a static mockup can't use, such as validation checks and state binding.
+Claude Code asks before the first call of each tool, like any MCP tool. The three tool descriptions (`show_mockup`, `save_theme` and `save_brief`) add about 3,600 tokens to every request, about 700 of them the design rules and examples. They leave out the props and advice a static mockup can't use, such as validation checks and state binding.
 
 The tool is built to stay on your machine:
 
@@ -253,7 +293,7 @@ The tool is built to stay on your machine:
 - The packages are only needed to change the tool, and they are pinned in `mockup/pnpm-lock.yaml`. `mockup/pnpm-workspace.yaml` makes pnpm refuse versions published less than 7 days ago, since most malicious releases are caught within days; a package whose publishing became less trusted than in earlier versions (for example, losing its provenance); subdependencies fetched from git or tarball URLs; and packages that want to run build scripts. It also leaves out `fsevents`, which only file watching needs.
 - It keeps the package count small: 121 packages, all pinned. Direct dependencies are pinned to exact versions, and the MCP server speaks the protocol itself in about 80 lines of Node.js instead of using the MCP SDK, which would add 90 packages for HTTP and OAuth features the tool doesn't use. Every package has a verified npm registry signature. Three build tools ship native binaries; two have build provenance, and `lightningcss`, which Tailwind and Vite need, has never published any. It runs only when you rebuild the bundles while changing the tool, never on a machine that just uses it.
 
-Claude Code starts the tool as an MCP server over stdin and stdout (`mockup/dist/mcp.mjs`, built from `mockup/mcp.mjs`). It exits when Claude Code closes the connection, so the viewer doesn't outlive the session. Pi has no MCP support, so `run-pi` loads both tools as an extension (`pi/mockup.ts`) and both commands as prompt templates from `claude-code/plugin/commands/`. Both harnesses use the bundled `mockup/studio.mjs` and `mockup/brief.mjs`. To change the tool you need pnpm 10.26 or later, since older versions ignore the settings above. Run `pnpm install` in `mockup/`, make the change, then run `pnpm --dir mockup test`: it rebuilds the bundles and tests them. Commit `mockup/dist/` with the change.
+Claude Code starts the tool as an MCP server over stdin and stdout (`mockup/dist/mcp.mjs`, built from `mockup/mcp.mjs`). It exits when Claude Code closes the connection, so the viewer doesn't outlive the session. Pi has no MCP support, so `run-pi` loads the three tools as an extension (`pi/mockup.ts`), the three commands as prompt templates from `claude-code/plugin/commands/`, and the design skill from `claude-code/plugin/skills/`. Both harnesses use the bundled `mockup/studio.mjs` and `mockup/brief.mjs`. To change the tool you need pnpm 10.26 or later, since older versions ignore the settings above. Run `pnpm install` in `mockup/`, make the change, then run `pnpm --dir mockup test`: it rebuilds the bundles and tests them. Commit `mockup/dist/` with the change.
 
 To audit the packages again, run these in `mockup/`: `pnpm audit` (known vulnerabilities), `npm audit signatures` (registry signatures and provenance) and `pnpm install --frozen-lockfile` (checks the lockfile against the settings above). To update a package, change its exact version in `mockup/package.json` to one that is at least 7 days old, run `pnpm install` there, then `pnpm --dir mockup test`.
 
@@ -265,7 +305,7 @@ To judge a change to the tool, its rules or its components, run the same prompts
 node mockup/sample.mjs
 ```
 
-It runs 8 fixed prompts through `/loco:mockup`, one after another: a dashboard, a list, a detail page, settings, a sign-in page, a phone home screen, a pricing page and a short product spec that needs several pages. Each prompt ends with "Don't ask me anything first; choose the look yourself.", because nobody is there to answer the model's questions. It then writes a sheet, `index.html`, and prints its path. The sheet shows a screenshot of every mockup with the design and layout problems the tool still found in it, and these counts for each prompt and for the whole run: mockups, calls to `show_mockup`, calls that showed nothing, calls that needed repairs, problems left and seconds.
+It runs 8 fixed prompts through `/loco:mockup`, one after another: a dashboard, a list, a detail page, settings, a sign-in page, a phone home screen, a pricing page and a short product spec that needs several pages. Each prompt ends with "Don't ask me anything first; choose the look yourself.", because nobody is there to answer the model's questions. The model may use the design skill and `save_theme`, as in a normal session. It then writes a sheet, `index.html`, and prints its path. The sheet shows a screenshot of every mockup with the design and layout problems the tool still found in it, and these counts for each prompt and for the whole run: mockups, calls to `show_mockup`, calls that showed nothing, calls that needed repairs, problems left and seconds.
 
 | Setting | What it does |
 | --- | --- |

@@ -2,7 +2,7 @@ import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { Type } from "@earendil-works/pi-ai";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { lookNames, startStudio, themeNames, toolDescription } from "../mockup/dist/studio.mjs";
+import { lookNames, saveTheme, startStudio, themeInputSchema, themeNames, themeToolDescription, toolDescription } from "../mockup/dist/studio.mjs";
 import { briefInputSchema, briefToolDescription, saveBrief } from "../mockup/dist/brief.mjs";
 
 const mockupsFolder = join(process.env.LOCO_HOME ?? join(homedir(), ".loco"), "mockups");
@@ -36,6 +36,18 @@ export default function (pi: ExtensionAPI) {
     parameters: Type.Unsafe<Record<string, unknown>>(briefInputSchema),
     async execute(_toolCallId, params) {
       const result = await saveBrief({ directory: mockupsFolder, input: params });
+      if (result.isError) throw new Error(result.text);
+      return { content: [{ type: "text", text: result.text }], details: {} };
+    },
+  });
+
+  pi.registerTool({
+    name: "save_theme",
+    label: "Save theme",
+    description: themeToolDescription(mockupsFolder),
+    parameters: Type.Unsafe<Record<string, unknown>>(themeInputSchema),
+    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+      const result = await saveTheme({ directory: mockupsFolder, input: params, defaultProject: basename(ctx.cwd) });
       if (result.isError) throw new Error(result.text);
       return { content: [{ type: "text", text: result.text }], details: {} };
     },

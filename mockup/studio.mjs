@@ -5,10 +5,11 @@ import { fileURLToPath } from "node:url";
 import { lookNames, themeNames } from "./catalog.mjs";
 import { browserPath, checkInBrowser } from "./browser.mjs";
 import { pageOpenedBy, slugFor } from "./names.mjs";
-import { projectFolderName, writeInsideProject } from "./safe-write.mjs";
+import { isRealFolder, projectFolderName, readInsideProject, writeInsideProject } from "./safe-write.mjs";
 import { componentNames, prepareSpec, savedFileFor, toolDescription } from "./spec.mjs";
+import { readTheme, saveTheme, stylesOf, themeFileName, themeInputSchema, themeToolDescription } from "./theme.mjs";
 
-export { browserPath, componentNames, lookNames, pageOpenedBy, prepareSpec, themeNames, toolDescription };
+export { browserPath, componentNames, lookNames, pageOpenedBy, prepareSpec, saveTheme, themeInputSchema, themeNames, themeToolDescription, toolDescription };
 
 const viewerDirectory = fileURLToPath(new URL("./public/", import.meta.url));
 const mockupFileName = /^[a-z0-9-]+\.json$/;
@@ -18,17 +19,14 @@ const contentTypes = { ".html": "text/html", ".js": "text/javascript", ".css": "
 const contentSecurityPolicy = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
 const localHostNames = new Set(["127.0.0.1", "localhost"]);
 
-async function isRealFolder(path) {
-  return (await lstat(path).catch(() => null))?.isDirectory() ?? false;
-}
-
 async function listProject(directory, project) {
   if (!(await isRealFolder(join(directory, project)))) return [];
   const fileNames = await readdir(join(directory, project)).catch(() => []);
+  const themed = (await lstat(join(directory, project, themeFileName)).catch(() => null))?.mtimeMs ?? 0;
   const mockups = await Promise.all(
-    fileNames.filter((fileName) => mockupFileName.test(fileName)).map(async (fileName) => {
+    fileNames.filter((fileName) => mockupFileName.test(fileName) && fileName !== themeFileName).map(async (fileName) => {
       const stats = await lstat(join(directory, project, fileName));
-      return stats.isFile() ? { project, name: fileName.slice(0, -".json".length), updated: stats.mtimeMs } : null;
+      return stats.isFile() ? { project, name: fileName.slice(0, -".json".length), updated: stats.mtimeMs, themed } : null;
     }),
   );
   return mockups.filter(Boolean);
@@ -39,13 +37,6 @@ async function listMockups(directory) {
   const projects = (await readdir(directory)).filter((project) => projectFolderName.test(project));
   const mockups = (await Promise.all(projects.map((project) => listProject(directory, project)))).flat();
   return mockups.sort((first, second) => second.updated - first.updated);
-}
-
-async function readMockup(directory, project, fileName) {
-  if (!(await isRealFolder(directory)) || !(await isRealFolder(join(directory, project)))) return null;
-  const path = join(directory, project, fileName);
-  const stats = await lstat(path).catch(() => null);
-  return stats?.isFile() ? readFile(path) : null;
 }
 
 async function respond(request, response, directory) {
@@ -59,10 +50,12 @@ async function respond(request, response, directory) {
   if (path === "/mockups") return send(200, JSON.stringify(await listMockups(directory)), "application/json");
   if (path.startsWith("/mockups/")) {
     const [, project, fileName] = path.match(mockupPath) ?? [];
-    const saved = project && (await readMockup(directory, project, fileName));
+    const saved = project && fileName !== themeFileName && (await readInsideProject(directory, project, fileName));
     if (!saved) return send(404, "not found");
     const { spec, theme, look } = prepareSpec(JSON.parse(saved));
-    return send(200, JSON.stringify({ ...spec, theme: theme ?? "neutral", look: look ?? "classic" }), "application/json");
+    const projectsOwn = await readTheme(directory, project);
+    const projectTheme = projectsOwn ? { look: projectsOwn.look, mode: projectsOwn.mode, logo: projectsOwn.logo, ...stylesOf(projectsOwn) } : undefined;
+    return send(200, JSON.stringify({ ...spec, theme: theme ?? "neutral", look: look ?? "classic", projectTheme }), "application/json");
   }
   const viewerFile = path === "/" ? "index.html" : assetPath.test(path) ? path.slice(1) : null;
   if (!viewerFile) return send(404, "not found");
@@ -96,7 +89,7 @@ export async function startStudio({ directory, defaultProject, port = 4747 }) {
 
   async function projectStyle(project) {
     const [newest] = (await listProject(directory, project)).sort((first, second) => second.updated - first.updated);
-    const saved = newest && (await readMockup(directory, project, `${newest.name}.json`));
+    const saved = newest && (await readInsideProject(directory, project, `${newest.name}.json`));
     try {
       return prepareSpec(JSON.parse(saved));
     } catch {
@@ -110,6 +103,9 @@ export async function startStudio({ directory, defaultProject, port = 4747 }) {
     const lines = [];
     const problems = Object.entries(check.problems).flatMap(([width, found]) => found.map((problem) => `- ${width} width: ${problem}`));
     lines.push(problems.length > 0 ? `Layout problems to fix, by showing an improved spec once:\n${problems.join("\n")}` : "Layout check: no problems at desktop or phone width.");
+    if (check.missingTypefaces.length > 0) {
+      lines.push(`Typefaces to change with save_theme: ${check.missingTypefaces.map((typeface) => `"${typeface}"`).join(", ")} isn't installed on this computer, so the next one in its list is shown. Put an installed one first.`);
+    }
     if (check.screenshot && !(await writeInsideProject(directory, project, `${slug}.png`, check.screenshot))) {
       lines.push(`Screenshot: ${join(directory, project, `${slug}.png`)}. Read it to check the design, and show an improved spec once if it looks wrong.`);
     }
@@ -121,8 +117,10 @@ export async function startStudio({ directory, defaultProject, port = 4747 }) {
     if (prepared.problems.length > 0) {
       return { isError: true, text: `The mockup was not shown. Fix these problems and call show_mockup again:\n${[...prepared.problems, ...prepared.notes].map((problem) => `- ${problem}`).join("\n")}` };
     }
-    const slug = slugFor(name, "mockup");
+    const givenSlug = slugFor(name, "mockup");
+    const slug = `${givenSlug}.json` === themeFileName ? `${givenSlug}-page` : givenSlug;
     const projectSlug = slugFor(project ?? "", "mockups");
+    const hasOwnTheme = (await readTheme(directory, projectSlug)) !== null;
     const projectsOwn = await projectStyle(projectSlug);
     const chosenTheme = [theme, prepared.theme, projectsOwn.theme].find((candidate) => themeNames.includes(candidate)) ?? "neutral";
     const chosenLook = [look, prepared.look, projectsOwn.look].find((candidate) => lookNames.includes(candidate)) ?? "classic";
@@ -139,6 +137,7 @@ export async function startStudio({ directory, defaultProject, port = 4747 }) {
         ...repairs,
         ...design,
         ...(await checked(projectSlug, slug)),
+        ...(hasOwnTheme ? [] : [`Project "${projectSlug}" has no theme of its own, so it is shown in the ${chosenLook} look. To give it its own typefaces, colours, corners and logo, call save_theme, as the design skill describes.`]),
         `Mockups in project "${projectSlug}": ${names.join(", ")}`,
       ].join("\n"),
     };

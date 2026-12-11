@@ -16,6 +16,10 @@ const pageComponentDefinitions = {
     props: z.object({ title: z.string(), description: z.string().nullable(), action: z.string().nullable(), secondaryAction: z.string().nullable() }),
     description: "Page title with its action buttons on the right. Start every page with one.",
   },
+  Logo: {
+    props: z.object({ name: z.string().nullable(), size: z.enum(["sm", "md", "lg"]).nullable() }),
+    description: "The product's logo mark and name, for the top of a sign-in or landing page. AppShell already shows the mark.",
+  },
   Stat: {
     props: z.object({ label: z.string(), value: z.string(), change: z.string().nullable(), trend: z.enum(["up", "down", "flat"]).nullable() }),
     description: "A key number, such as revenue, with how it changed. Put 2 to 4 in a Grid.",

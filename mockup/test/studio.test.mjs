@@ -39,7 +39,7 @@ test("a spec that is not an object is reported", () => {
 test("the tool description names every component and stays short", () => {
   const description = toolDescription();
   for (const name of componentNames) assert.match(description, new RegExp(`\\b${name}\\b`));
-  assert.ok(description.length < 9800, `description is ${description.length} characters`);
+  assert.ok(description.length < 9900, `description is ${description.length} characters`);
 });
 
 test("the tool description leaves out what a static mockup can't use", () => {
@@ -56,7 +56,7 @@ test("the tool description asks for strict JSON and the returned link, and gives
   for (const theme of themeNames) assert.match(description, new RegExp(`\\b${theme}\\b`));
   assert.deepEqual(lookNames, ["classic", "friendly", "technical", "editorial", "bold"]);
   for (const look of lookNames) assert.match(description, new RegExp(`\\b${look}\\b`));
-  assert.match(description, /look that fits how the product should feel/);
+  assert.match(description, /theme of its own with save_theme/);
 });
 
 test("the tool description teaches design fundamentals and page recipes", () => {

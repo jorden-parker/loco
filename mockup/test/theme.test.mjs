@@ -1,0 +1,216 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { lstat, mkdtemp, readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
+import { browserPath, prepareSpec, saveTheme, startStudio, themeInputSchema, themeToolDescription } from "../dist/studio.mjs";
+
+const homePage = { type: "AppShell", props: { appName: "Tally", nav: ["Home", "Habits"] }, children: [{ type: "PageHeader", props: { title: "Home" } }] };
+const sunrise = {
+  look: "friendly",
+  colours: { primary: "#FF6B4A", background: "#FFF8F3", foreground: "#2B1D16" },
+  fonts: { heading: "Avenir Next, Avenir, sans-serif", body: "Charter, Georgia, serif" },
+  headingWeight: 700,
+  radius: 18,
+  logo: [
+    { shape: "circle", cx: 16, cy: 16, r: 14 },
+    { shape: "text", text: "T", fill: "primary-foreground" },
+  ],
+};
+
+const newMockupsFolder = async () => join(await mkdtemp(join(tmpdir(), "themes-")), "mockups");
+const savedTheme = async (directory, project) => JSON.parse(await readFile(join(directory, project, "theme.json"), "utf8"));
+
+async function withStudio(run) {
+  const directory = await newMockupsFolder();
+  const studio = await startStudio({ directory, defaultProject: "My App", port: 0 });
+  try {
+    await run(studio, directory);
+  } finally {
+    await studio.close();
+  }
+}
+
+test("a theme is saved in its project's folder, and a later call changes only what it sends", async () => {
+  const directory = await newMockupsFolder();
+  const created = await saveTheme({ directory, input: { project: "Habit Tracker", ...sunrise } });
+  assert.equal(created.isError, false, created.text);
+  assert.ok(created.text.includes(join(directory, "habit-tracker", "theme.json")), created.text);
+  assert.deepEqual(await savedTheme(directory, "habit-tracker"), { ...sunrise, colours: { primary: "#ff6b4a", background: "#fff8f3", foreground: "#2b1d16" } });
+
+  const updated = await saveTheme({ directory, input: { project: "habit-tracker", colours: { primary: "#0A7F5A", foreground: null }, dark: { background: "#14100e" }, radius: 4, logo: null } });
+  assert.equal(updated.isError, false, updated.text);
+  const { logo, ...keptWithoutLogo } = sunrise;
+  assert.deepEqual(await savedTheme(directory, "habit-tracker"), { ...keptWithoutLogo, colours: { primary: "#0a7f5a", background: "#fff8f3" }, dark: { background: "#14100e" }, radius: 4 });
+  assert.match(updated.text, /primary #0a7f5a/);
+
+  await saveTheme({ directory, input: { mode: "dark" }, defaultProject: "My App" });
+  assert.deepEqual(await savedTheme(directory, "my-app"), { mode: "dark" });
+});
+
+test("slips in a theme are repaired, what can't be used is left out with a note, and the rest is saved", async () => {
+  const directory = await newMockupsFolder();
+  const result = await saveTheme({
+    directory,
+    input: {
+      project: "shop",
+      colors: { primary: "1D4ED8", primaryForeground: "#FFF", accentColour: "#123456", border: "blue-ish" },
+      fonts: { heading: "Didot; } body { display: none", body: "Georgia" },
+      radius: "12px",
+      look: "glassy",
+      headingWeight: 9000,
+      logo: { shapes: [{ type: "circle", cx: 16, cy: 16, r: 12 }, { shape: "path", d: "M4 28 L16 4 L28 28 Z", stroke: "foreground", strokeWidth: 2, fill: "none" }, { shape: "path", d: "M0 0 url(javascript:x)" }, { shape: "blob" }] },
+    },
+  });
+  assert.equal(result.isError, false, result.text);
+  assert.deepEqual(await savedTheme(directory, "shop"), {
+    colours: { primary: "#1d4ed8", "primary-foreground": "#fff" },
+    fonts: { body: "Georgia" },
+    radius: 12,
+    logo: [{ shape: "circle", cx: 16, cy: 16, r: 12 }, { shape: "path", d: "M4 28 L16 4 L28 28 Z", fill: "none", stroke: "foreground", strokeWidth: 2 }],
+  });
+  for (const leftOut of [/accentColour/, /blue-ish/, /fonts\.heading/, /glassy/, /headingWeight/, /logo shape 3/, /logo shape 4/]) assert.match(result.text, leftOut);
+});
+
+test("a theme with nothing usable is not saved, and the reply says what to send", async () => {
+  const directory = await newMockupsFolder();
+  const result = await saveTheme({ directory, input: { project: "shop", colours: { primary: "red-ish" } } });
+  assert.equal(result.isError, true);
+  assert.match(result.text, /red-ish/);
+  await assert.rejects(lstat(join(directory, "shop", "theme.json")));
+  assert.equal((await saveTheme({ directory, input: "blue" })).isError, true);
+});
+
+test("colours that are hard to read or to see are pointed out, and the theme is still saved", async () => {
+  const directory = await newMockupsFolder();
+  const result = await saveTheme({ directory, input: { project: "pale", colours: { primary: "#FFF3B0", background: "#FFFFFF", foreground: "#B8B8B8" }, dark: { background: "#101010", foreground: "#3a3a3a" } } });
+  assert.equal(result.isError, false, result.text);
+  assert.match(result.text, /foreground #b8b8b8 on background #ffffff has a contrast of 2\.0:1; text needs at least 4\.5:1/);
+  assert.match(result.text, /primary #fff3b0 on background #ffffff has a contrast of 1\.1:1; buttons need at least 2:1/);
+  assert.match(result.text, /dark: foreground #3a3a3a on background #101010/);
+  const fine = await saveTheme({ directory, input: { project: "fine", ...sunrise } });
+  assert.doesNotMatch(fine.text, /contrast/);
+});
+
+test("a project's theme is served with each of its mockups as styles that work out the tokens it left out", () =>
+  withStudio(async (studio, directory) => {
+    await saveTheme({ directory, input: { project: "shop", ...sunrise, colours: { ...sunrise.colours, card: "#FFFFFF" }, dark: { background: "#14100E" } } });
+    await studio.show("home", homePage, "shop");
+    const { projectTheme } = await (await fetch(`${studio.url}/mockups/shop/home.json`)).json();
+    assert.equal(projectTheme.look, "friendly");
+    assert.deepEqual(projectTheme.logo, sunrise.logo);
+    const [light, dark] = projectTheme.colourStyles.split("\n");
+    assert.match(light, /^:root:root:root:not\(\.dark\)\{/);
+    assert.match(light, /--primary:#ff6b4a;/);
+    assert.match(light, /--primary-foreground:#0a0a0a;/);
+    assert.match(light, /--card:#ffffff;/);
+    assert.match(light, /--muted-foreground:color-mix\(in oklab,/);
+    assert.match(light, /--border:color-mix\(in oklab,/);
+    assert.match(dark, /^:root:root:root\.dark\{/);
+    assert.match(dark, /--background:#14100e;/);
+    assert.match(dark, /--primary:#ff6b4a;/);
+    assert.match(dark, /--foreground:#fafafa;/);
+    assert.doesNotMatch(dark, /--card:#ffffff/);
+    assert.match(projectTheme.typeStyles, /--radius:18px/);
+    assert.match(projectTheme.typeStyles, /--font-body:"Charter", "Georgia", serif/);
+    assert.match(projectTheme.typeStyles, /--font-heading:"Avenir Next", "Avenir", sans-serif/);
+    assert.match(projectTheme.typeStyles, /font-weight:700/);
+
+    await saveTheme({ directory, input: { project: "plain", fonts: { body: "Gill Sans" }, colours: { primary: "#1D4ED8" } } });
+    await studio.show("home", homePage, "plain");
+    const plain = (await (await fetch(`${studio.url}/mockups/plain/home.json`)).json()).projectTheme;
+    assert.match(plain.typeStyles, /--font-body:"Gill Sans", system-ui, sans-serif/);
+    assert.match(plain.colourStyles, /--primary-foreground:#ffffff;/);
+    assert.doesNotMatch(plain.colourStyles, /--background:/);
+
+    await saveTheme({ directory, input: { project: "forest", colours: { primary: "#1F3A2E" } } });
+    await studio.show("home", homePage, "forest");
+    const [, forestInTheDark] = (await (await fetch(`${studio.url}/mockups/forest/home.json`)).json()).projectTheme.colourStyles.split("\n");
+    assert.match(forestInTheDark, /--primary:#8f9d97;--primary-foreground:#0a0a0a;/);
+
+    await studio.show("home", homePage, "unthemed");
+    assert.equal((await (await fetch(`${studio.url}/mockups/unthemed/home.json`)).json()).projectTheme, undefined);
+  }));
+
+test("a theme is not listed or served as a mockup, a mockup can't take its name, and saving it marks the project's mockups as changed", () =>
+  withStudio(async (studio, directory) => {
+    await studio.show("home", homePage, "shop");
+    const [before] = await (await fetch(`${studio.url}/mockups`)).json();
+    await saveTheme({ directory, input: { project: "shop", ...sunrise } });
+    const list = await (await fetch(`${studio.url}/mockups`)).json();
+    assert.deepEqual(list.map(({ name }) => name), ["home"]);
+    assert.equal(list[0].updated, before.updated);
+    assert.notEqual(list[0].themed, before.themed);
+    assert.equal((await fetch(`${studio.url}/mockups/shop/theme.json`)).status, 404);
+    const shown = await studio.show("Theme", homePage, "shop");
+    assert.match(shown.text, /#shop\/theme-page/);
+    assert.equal((await savedTheme(directory, "shop")).look, "friendly");
+  }));
+
+test("showing a mockup in a project with no theme says how to give it one, and stops saying so once it has one", () =>
+  withStudio(async (studio, directory) => {
+    assert.match((await studio.show("home", homePage, "shop")).text, /no theme of its own.*save_theme/);
+    await saveTheme({ directory, input: { project: "shop", ...sunrise } });
+    assert.doesNotMatch((await studio.show("home", homePage, "shop")).text, /no theme of its own/);
+  }));
+
+test("the theme tool's description says where themes go and how to write colours, typefaces and a logo, and stays short", () => {
+  const description = themeToolDescription("/home/me/.loco/mockups");
+  for (const expected of ["/home/me/.loco/mockups/<project>/theme.json", "primary", "background", "foreground", "hex", "font-family", "32 by 32", "circle", "path", "design skill"]) {
+    assert.ok(description.includes(expected), `missing ${expected}`);
+  }
+  assert.ok(description.length < 1700, `description is ${description.length} characters`);
+  assert.deepEqual(Object.keys(themeInputSchema.properties), ["project", "look", "mode", "colours", "dark", "fonts", "headingWeight", "radius", "logo"]);
+});
+
+test("colours are mixed in oklab, where a near-grey keeps its hue", async () => {
+  const stylesheet = await readFile(new URL("../viewer/style.css", import.meta.url), "utf8");
+  assert.match(stylesheet, /color-mix\(in oklab/);
+  assert.doesNotMatch(stylesheet, /color-mix\(in oklch/);
+});
+
+test("a Logo is a component, for pages without an app frame", () => {
+  assert.deepEqual(prepareSpec({ type: "Card", props: { title: "Sign in" }, children: [{ type: "Logo", props: { name: "Tally" } }] }).problems, []);
+});
+
+const hasBrowser = browserPath() !== null;
+
+async function renderedPage(url) {
+  const profile = await mkdtemp(join(tmpdir(), "mockup-test-browser-"));
+  const { stdout } = await promisify(execFile)(browserPath(), ["--headless=new", "--no-first-run", `--user-data-dir=${profile}`, "--virtual-time-budget=6000", "--dump-dom", url], { maxBuffer: 16 * 1024 * 1024 });
+  return stdout;
+}
+
+test("a mockup is drawn in its project's theme and with its logo, and the viewer can still try a preset colour", { skip: !hasBrowser && "no Chrome-family browser installed" }, () =>
+  withStudio(async (studio, directory) => {
+    await saveTheme({ directory, input: { project: "shop", ...sunrise } });
+    await studio.show("home", homePage, "shop", "blue", "classic");
+    const asDesigned = await renderedPage(`${studio.url}/?frame=1#shop/home`);
+    assert.match(asDesigned, /<html[^>]*data-look="friendly"/);
+    assert.match(asDesigned, /--primary:#ff6b4a/);
+    assert.match(asDesigned, /--radius:18px/);
+    assert.match(asDesigned, /<svg[^>]*data-slot="logo-mark"[^>]*>\s*<circle/);
+    assert.doesNotMatch(asDesigned, /<html[^>]*class="[^"]*dark/);
+    const inGreen = await renderedPage(`${studio.url}/?frame=1&colour=green#shop/home`);
+    assert.doesNotMatch(inGreen, /--primary:#ff6b4a/);
+    assert.match(inGreen, /--radius:18px/);
+
+    await saveTheme({ directory, input: { project: "shop", mode: "dark" } });
+    const darkByDesign = await renderedPage(`${studio.url}/?frame=1#shop/home`);
+    assert.match(darkByDesign, /<html[^>]*class="[^"]*dark/);
+    assert.match(darkByDesign, /<h1[^>]*>Home<\/h1>/);
+    assert.doesNotMatch(await renderedPage(`${studio.url}/?frame=1&theme=Light#shop/home`), /<html[^>]*class="[^"]*dark/);
+
+    await studio.show("sign-in", { type: "Card", props: { title: "Sign in", maxWidth: "sm", centered: true }, children: [{ type: "Logo", props: { name: "Tally" } }] }, "unthemed");
+    assert.match(await renderedPage(`${studio.url}/?frame=1#unthemed/sign-in`), /data-slot="logo-mark"[\s\S]*>T<\/text>[\s\S]*Tally/);
+  }));
+
+test("a typeface that isn't on this computer is pointed out when a mockup is shown", { skip: !hasBrowser && "no Chrome-family browser installed" }, () =>
+  withStudio(async (studio, directory) => {
+    await saveTheme({ directory, input: { project: "shop", fonts: { heading: "No Such Typeface 123, Georgia, serif", body: "serif" } } });
+    const result = await studio.show("home", homePage, "shop");
+    assert.match(result.text, /"No Such Typeface 123" isn't installed on this computer/);
+    assert.doesNotMatch(result.text, /"serif" isn't installed/);
+  }));

@@ -1,8 +1,16 @@
 import { randomUUID } from "node:crypto";
-import { lstat, mkdir, rename, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 export const projectFolderName = /^[a-z0-9-]+$/;
+
+export const isRealFolder = async (path) => (await lstat(path).catch(() => null))?.isDirectory() ?? false;
+
+export async function readInsideProject(root, project, fileName) {
+  if (!(await isRealFolder(root)) || !(await isRealFolder(join(root, project)))) return null;
+  const path = join(root, project, fileName);
+  return (await lstat(path).catch(() => null))?.isFile() ? readFile(path) : null;
+}
 
 export async function writeInsideProject(root, project, fileName, content) {
   const directory = join(root, project);
