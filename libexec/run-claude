@@ -46,7 +46,7 @@ claude_config_directory=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
 loco_config_directory=${LOCO_HOME:-$HOME/.loco}
 loco_claude_home=$loco_config_directory/claude-code
 mkdir -p "$loco_claude_home"
-for shared_name in CLAUDE.md skills agents commands; do
+for shared_name in CLAUDE.md skills agents commands hooks; do
   if [[ -e $claude_config_directory/$shared_name && ! -e $loco_claude_home/$shared_name && ! -L $loco_claude_home/$shared_name ]]; then
     ln -s "$claude_config_directory/$shared_name" "$loco_claude_home/$shared_name"
   fi
@@ -61,6 +61,8 @@ if [[ -f $loco_config_directory/kept-user-settings.json ]]; then
 fi
 kept_user_settings=$(jq --argjson names "$kept_user_setting_names" 'with_entries(select(.key as $name | $names | index($name)))' \
   "$claude_config_directory/settings.json" 2>/dev/null || echo '{}')
+refresh_env_hooks=$(jq '[.hooks.PreToolUse[]? | .hooks |= map(select(.command // "" | contains("refresh-env.sh"))) | select(.hooks | length > 0)]' \
+  "$claude_config_directory/settings.json" 2>/dev/null || echo '[]')
 loco_plugin_settings=$(jq '{enabledPlugins, extraKnownMarketplaces} | with_entries(select(.value != null))' \
   "$loco_claude_home/.claude/settings.local.json" 2>/dev/null || echo '{}')
 loco_settings=$(jq . "$loco_claude_home/settings.json")
@@ -75,9 +77,10 @@ if [[ -z $shared_memory_directory ]]; then
   shared_memory_directory=$claude_config_directory/projects/${project_root//[^a-zA-Z0-9]/-}/memory
 fi
 settings=$(jq --arg default "$default_model" --arg model "$model" --argjson thinking_env "$thinking_env" --argjson context_env "$context_env" \
-  --argjson kept_user_settings "$kept_user_settings" --argjson loco_plugin_settings "$loco_plugin_settings" \
+  --argjson kept_user_settings "$kept_user_settings" --argjson refresh_env_hooks "$refresh_env_hooks" --argjson loco_plugin_settings "$loco_plugin_settings" \
   --argjson loco_settings "$loco_settings" --arg shared_memory_directory "$shared_memory_directory" \
-  --arg status_line_hook "$repository/libexec/keep-status-line-in-loco" --arg skills_folder "$repository/claude-code/plugin/skills" '
+  --arg status_line_hook "$repository/libexec/keep-status-line-in-loco" \
+  --arg registry_tokens_hook "$repository/libexec/export-registry-tokens" --arg claude_settings_file "$claude_config_directory/settings.json" --arg skills_folder "$repository/claude-code/plugin/skills" '
   def merge($base; $override):
     if ($base | type) == "object" and ($override | type) == "object" then
       reduce ($override | keys_unsorted[]) as $key ($base; .[$key] = merge($base[$key]; $override[$key]))
@@ -92,7 +95,10 @@ settings=$(jq --arg default "$default_model" --arg model "$model" --argjson thin
   | merge(.; $loco_plugin_settings)
   | .autoMemoryDirectory = $shared_memory_directory
   | .permissions.allow += ["Read(/\($skills_folder)/**)"]
-  | .hooks.PreToolUse += [{matcher: "Edit|Write", hooks: [{type: "command", command: ($status_line_hook | @sh)}]}]' \
+  | .hooks.PreToolUse += (if $kept_user_settings | has("hooks") then [] else $refresh_env_hooks end) + [{matcher: "Edit|Write", hooks: [{type: "command", command: ($status_line_hook | @sh)}]}]
+  | [{hooks: [{type: "command", command: "\($registry_tokens_hook | @sh) \($claude_settings_file | @sh)"}]}] as $registry_tokens_hooks
+  | .hooks.SessionStart += $registry_tokens_hooks
+  | .hooks.CwdChanged += $registry_tokens_hooks' \
   "$repository/claude-code/settings.json")
 mockup_arguments=()
 if node_path=$(command -v node); then

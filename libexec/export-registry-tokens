@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+claude_settings_file=${1:?usage: export-registry-tokens <claude-code-settings-file>}
+read_tokens_filter='.env // {} | to_entries[] | select((.key | IN("NODE_AUTH_TOKEN", "UV_INDEX_CODEARTIFACT_USERNAME", "UV_INDEX_CODEARTIFACT_PASSWORD")) and (.value | type) == "string") | "export \(.key)=\(.value | @sh)"'
+jq -rn --arg filter "$read_tokens_filter" --arg file "$claude_settings_file" \
+  '"eval \"$(jq -r \($filter | @sh) \($file | @sh) 2>/dev/null)\""' >>"${CLAUDE_ENV_FILE:?CLAUDE_ENV_FILE is not set}"

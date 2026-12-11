@@ -348,7 +348,7 @@ echo "ok: claude code uses the chosen model"
 echo "ok: claude code falls back to the configured context length"
 
 mkdir -p "$workspace/kept/claude" "$workspace/kept/xdg/loco"
-echo '{"env":{"NODE_AUTH_TOKEN":"from-user-settings"},"statusLine":{"type":"command","command":"echo status"},"permissions":{"allow":["Bash(ls)"],"deny":["Read(secret)"]},"hooks":{"Stop":[]}}' >"$workspace/kept/claude/settings.json"
+echo '{"env":{"NODE_AUTH_TOKEN":"from-user-settings"},"statusLine":{"type":"command","command":"echo status"},"permissions":{"allow":["Bash(ls)"],"deny":["Read(secret)"]},"hooks":{"Stop":[],"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"~/.claude/hooks/refresh-env.sh"},{"type":"command","command":"echo other"}]},{"matcher":"Read","hooks":[{"type":"command","command":"echo read"}]}]}}' >"$workspace/kept/claude/settings.json"
 echo '["statusLine","permissions","env"]' >"$workspace/kept/xdg/loco/kept-user-settings.json"
 PATH="$workspace/claude-stub:$PATH" CLAUDE_CONFIG_DIR="$workspace/kept/claude" LOCO_HOME="$workspace/kept/xdg/loco" "$repository/libexec/run-claude"
 grep -A1 -xF -- --setting-sources "$workspace/claude-args.log" | tail -1 | grep -qxF user,project,local || { echo "FAIL: claude code reads loco's user settings:" $(cat "$workspace/claude-args.log") >&2; exit 1; }
@@ -356,8 +356,24 @@ grep -qxF "CLAUDE_CONFIG_DIR=$workspace/kept/xdg/loco/claude-code" "$workspace/c
 echo "ok: claude code keeps its home in loco's config"
 jq -e '.statusLine.command == "echo status" and (.permissions.allow | index("Bash(ls)") != null) and (.permissions.deny | index("Read(secret)") and index("WebSearch")) and .env.NODE_AUTH_TOKEN == null and .hooks.Stop == null' "$workspace/claude-settings.json" >/dev/null || { echo "FAIL: claude code keeps the chosen user settings but no env vars:" >&2; cat "$workspace/claude-settings.json" >&2; exit 1; }
 echo "ok: claude code keeps the chosen user settings but no env vars"
+[[ $(jq -c '[.hooks.PreToolUse[] | select(any(.hooks[]; .command | contains("refresh-env.sh") or contains("echo")))]' "$workspace/claude-settings.json") == '[{"matcher":"Bash","hooks":[{"type":"command","command":"~/.claude/hooks/refresh-env.sh"}]}]' ]] || { echo "FAIL: claude code keeps only the refresh-env.sh hooks:" >&2; jq .hooks "$workspace/claude-settings.json" >&2; exit 1; }
+echo '["hooks"]' >"$workspace/kept/xdg/loco/kept-user-settings.json"
+PATH="$workspace/claude-stub:$PATH" CLAUDE_CONFIG_DIR="$workspace/kept/claude" LOCO_HOME="$workspace/kept/xdg/loco" "$repository/libexec/run-claude"
+[[ $(jq '[.hooks.PreToolUse[].hooks[] | select(.command | contains("refresh-env.sh"))] | length' "$workspace/claude-settings.json") == 1 ]] || { echo "FAIL: claude code runs each refresh-env.sh hook once when hooks are kept" >&2; exit 1; }
+echo "ok: claude code keeps only the refresh-env.sh hooks"
 
-mkdir -p "$workspace/own/claude/skills/shared-skill" "$workspace/own/claude/agents" "$workspace/own/xdg/loco/claude-code/agents" "$workspace/own/project/.claude"
+registry_env_file="$workspace/kept/claude-env-file.sh"
+: >"$registry_env_file"
+jq -r '.hooks.SessionStart[].hooks[].command, .hooks.CwdChanged[].hooks[].command' "$workspace/claude-settings.json" | while IFS= read -r hook_command; do CLAUDE_ENV_FILE="$registry_env_file" sh -c "$hook_command"; done
+registry_env() { env -i bash -c "source '$registry_env_file'; echo \"\${NODE_AUTH_TOKEN:-unset} \${UV_INDEX_CODEARTIFACT_PASSWORD:-unset} \${ANTHROPIC_BASE_URL:-unset}\""; }
+first_registry_env=$(registry_env)
+jq '.env += {NODE_AUTH_TOKEN: "refreshed token", UV_INDEX_CODEARTIFACT_PASSWORD: "it'\''s new", ANTHROPIC_BASE_URL: "https://anthropic.example"}' "$workspace/kept/claude/settings.json" >"$workspace/kept/refreshed.json"
+mv "$workspace/kept/refreshed.json" "$workspace/kept/claude/settings.json"
+[[ $first_registry_env == "from-user-settings unset unset" && $(registry_env) == "refreshed token it's new unset" ]] || { echo "FAIL: bash commands get claude code's current registry tokens: $first_registry_env / $(registry_env)" >&2; exit 1; }
+echo "ok: bash commands get claude code's current registry tokens"
+
+mkdir -p "$workspace/own/claude/skills/shared-skill" "$workspace/own/claude/hooks" "$workspace/own/claude/agents" "$workspace/own/xdg/loco/claude-code/agents" "$workspace/own/project/.claude"
+echo 'refresh' >"$workspace/own/claude/hooks/refresh-env.sh"
 echo '{"statusLine":{"type":"command","command":"echo claude status"}}' >"$workspace/own/claude/settings.json"
 echo 'claude instructions' >"$workspace/own/claude/CLAUDE.md"
 echo 'claude agent' >"$workspace/own/claude/agents/reviewer.md"
@@ -368,8 +384,8 @@ own_settings="$workspace/own/xdg/loco/claude-code/settings.json"
 jq -e '.statusLine.command == "echo loco status" and .env.API_TIMEOUT_MS == "5" and .permissions.allow == ["Bash(ls)"] and (.permissions.deny | index("WebSearch")) and .env.ANTHROPIC_BASE_URL == "http://localhost:1234"' "$own_settings" >/dev/null || { echo "FAIL: loco keeps your settings over loco's defaults:" >&2; cat "$own_settings" >&2; exit 1; }
 jq -e '.statusLine == null and .env.API_TIMEOUT_MS == null' "$workspace/claude-settings.json" >/dev/null || { echo "FAIL: claude code reads your settings from loco's file, not the launch:" >&2; cat "$workspace/claude-settings.json" >&2; exit 1; }
 echo "ok: loco keeps your settings over loco's defaults"
-[[ $(cat "$workspace/own/xdg/loco/claude-code/CLAUDE.md") == "claude instructions" && -d "$workspace/own/xdg/loco/claude-code/skills/shared-skill" ]] || { echo "FAIL: loco shares claude code's instructions and skills" >&2; exit 1; }
-echo "ok: loco shares claude code's instructions and skills"
+[[ $(cat "$workspace/own/xdg/loco/claude-code/CLAUDE.md") == "claude instructions" && -d "$workspace/own/xdg/loco/claude-code/skills/shared-skill" && $(cat "$workspace/own/xdg/loco/claude-code/hooks/refresh-env.sh") == refresh ]] || { echo "FAIL: loco shares claude code's instructions, skills and hooks" >&2; exit 1; }
+echo "ok: loco shares claude code's instructions, skills and hooks"
 [[ $(cat "$workspace/own/xdg/loco/claude-code/agents/reviewer.md") == "loco agent" ]] || { echo "FAIL: loco's own agents win over claude code's" >&2; exit 1; }
 echo "ok: loco's own agents win over claude code's"
 

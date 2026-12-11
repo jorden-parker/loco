@@ -68,7 +68,7 @@ The settings also adapt Claude Code to LM Studio:
 
 You can edit the file yourself. When an update changes one of loco's settings, the new value replaces the old one only if you never changed it, and your additions to lists such as `permissions.deny` stay. The model you pick, `thinking=` and the context length LM Studio reports are set for each session and win over the file. Project settings win over it, as they do over `~/.claude/settings.json` for plain `claude`.
 
-Your `CLAUDE.md`, skills, agents and commands in `~/.claude` are linked into loco's home the first time you run it. To give `loco` its own, delete the link and put your own file or folder there. `loco` also shares Claude Code's auto memory: it reads and writes the same `~/.claude/projects/<project>/memory` folder, or the `autoMemoryDirectory` set in `~/.claude/settings.json`. Sessions, history and folder trust are kept apart, so `loco` asks to trust each folder once.
+Your `CLAUDE.md`, skills, agents, commands and hooks folder in `~/.claude` are linked into loco's home the first time you run it. To give `loco` its own, delete the link and put your own file or folder there. `loco` also shares Claude Code's auto memory: it reads and writes the same `~/.claude/projects/<project>/memory` folder, or the `autoMemoryDirectory` set in `~/.claude/settings.json`. Sessions, history and folder trust are kept apart, so `loco` asks to trust each folder once.
 
 `loco` doesn't read `~/.claude/settings.json`, so the env vars, plugins and hooks set there stay with plain `claude`. To keep some of them, list their top-level keys in `~/.loco/kept-user-settings.json`:
 
@@ -77,6 +77,10 @@ Your `CLAUDE.md`, skills, agents and commands in `~/.claude` are linked into loc
 ```
 
 `env` is never kept. Where a kept setting is also in loco's settings file, loco's wins; lists such as `permissions.allow` are combined.
+
+### Package registry tokens
+
+Some companies give Claude Code a `refresh-env.sh` PreToolUse hook that writes a fresh CodeArtifact token into the `env` of `~/.claude/settings.json`. `loco` keeps every PreToolUse hook there whose command contains `refresh-env.sh`, without the rest of your hooks, so the token is refreshed in `loco` sessions too. Before each Bash command, `loco` then reads `NODE_AUTH_TOKEN`, `UV_INDEX_CODEARTIFACT_USERNAME` and `UV_INDEX_CODEARTIFACT_PASSWORD` from that file as it is at that moment, so `npm` and `uv` get the token the hook has just written. No other variable is read from it.
 
 ### Plugins
 
