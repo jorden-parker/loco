@@ -468,7 +468,8 @@ function designProblems(spec) {
   const statLabelsByTheirValue = new Map();
   const visited = new Set();
   let hasPageHeader = false;
-  const cardsInTheRootCard = [];
+  const cardsInCards = [];
+  const boardsInCards = [];
   const isInAnAppShell = spec.elements[spec.root].type === "AppShell";
   const isAPhonePage = isInAnAppShell && spec.elements[spec.root].props.navigation === "tabs";
   const idOf = idsByKey(spec);
@@ -506,17 +507,12 @@ function designProblems(spec) {
     if (type === "Table" && columnsShared > 1 && props.columns.length > mostColumnsOfANarrowTable) {
       problems.push(`the Table starting with "${props.columns[0]}" has ${props.columns.length} columns in a Grid of ${columnsShared} columns, which cuts its last columns off; give a Table of more than ${mostColumnsOfANarrowTable} columns the full width`);
     }
-    if (type === "Card" && keyOfCardAround === spec.root) cardsInTheRootCard.push(labelOf({ type, props }));
-    if (type === "Card" && cardAround && keyOfCardAround !== spec.root) {
-      problems.push(`the Card "${labelOf({ type, props })}" (${idOf.get(key)}) is inside the Card "${cardAround}" (${idOf.get(keyOfCardAround)}), which draws a box inside a box; move it out with {"do": "move", "id": "${idOf.get(key)}", "after": "${idOf.get(keyOfCardAround)}"}`);
-    }
-    if (type === "Board" && cardAround) {
-      problems.push(`the Board is inside the Card "${cardAround}", and its columns are boxes already, which draws boxes inside a box; take the Card "${cardAround}" away and leave the Board straight on the page`);
-    }
+    if (type === "Card" && keyOfCardAround) cardsInCards.push([key, keyOfCardAround]);
+    if (type === "Board" && keyOfCardAround) boardsInCards.push(keyOfCardAround);
     if (type === "Chart" && props.labels.length !== props.values.length) {
       problems.push(`the Chart${cardAround ? ` in "${cardAround}"` : ""} has ${props.labels.length} labels and ${props.values.length} values, so they don't line up; give it one value for each label`);
     }
-    if (type === "Stat" && cardAround) statsInCards.set(cardAround, (statsInCards.get(cardAround) ?? 0) + 1);
+    if (type === "Stat" && keyOfCardAround) statsInCards.set(keyOfCardAround, (statsInCards.get(keyOfCardAround) ?? 0) + 1);
     if (type === "Stat" && `${props.value}`.length >= shortestValueThatIsNoCoincidence) statLabelsByTheirValue.set(`${props.value}`, [...(statLabelsByTheirValue.get(`${props.value}`) ?? []), props.label]);
     const wrongWithItsName = type === "AppShell" && typeof props.appName === "string" && whatIsWrongWithTheName(props.appName);
     if (wrongWithItsName) problems.push(`the name "${props.appName}" ${wrongWithItsName}`);
@@ -528,10 +524,12 @@ function designProblems(spec) {
     if (type === "Button" && !props.disabled && (props.variant ?? "primary") === "primary") primaryButtons.push(props.label);
     if (type === "Heading" && props.level === "h1") pageTitleHeadings.push(props.text);
     if (fieldTypes.has(type) && !isNarrow) stretchedFields.push(props.label);
-    const stackedStats = type === "AppShell" || (type === "Stack" && !isRow) ? inside.filter((element) => element.type === "Stat") : [];
+    const stackedStats = type === "AppShell" || (type === "Stack" && !isRow) ? children.filter((child) => spec.elements[child].type === "Stat") : [];
     if (stackedStats.length > 1) {
       const columnsForThem = stackedStats.length <= mostStatsInARow ? stackedStats.length : `${mostStatsInARow - 1} or ${mostStatsInARow}`;
-      problems.push(`${stackedStats.length} Stat (${quoted(stackedStats.map(labelOf))}) are stacked in a column, each as wide as the page; put them side by side in a Grid of ${columnsForThem} columns`);
+      const ids = stackedStats.map((stat) => idOf.get(stat));
+      const asAGrid = `{"do": "replace", "id": "${ids[0]}", "element": {"type": "Grid", "props": {"columns": ${Math.min(ids.length, mostStatsInARow)}}, "children": [${quoted(ids)}]}}`;
+      problems.push(`${stackedStats.length} Stat (${quoted(stackedStats.map((stat) => labelOf(spec.elements[stat])))}) are stacked in a column, each as wide as the page; put them side by side in a Grid of ${columnsForThem} columns with ${asAGrid}`);
     }
     if (type === "Card" || type === "AppShell" || (type === "Stack" && !isRow)) {
       inside.forEach((element, index) => {
@@ -552,14 +550,34 @@ function designProblems(spec) {
   };
   visit(spec.root, false, 1);
   const rootId = idOf.get(spec.root);
-  if (hasPageHeader && !isInAnAppShell) {
+  const frameReplacesTheRoot = hasPageHeader && !isInAnAppShell;
+  if (frameReplacesTheRoot) {
     problems.unshift(`the page has a PageHeader but no AppShell around it, so the app's name, logo and nav don't show; make an AppShell the root with {"do": "replace", "id": "${rootId}", "element": {"type": "AppShell", "props": {"appName": …, "nav": […], "active": …, "navigation": …}}}, which keeps what ${rootId} holds`);
-  } else if (cardsInTheRootCard.length > 0) {
-    const cards = cardsInTheRootCard.length > 1 ? "Cards" : "Card";
-    problems.push(`the Card "${labelOf(spec.elements[spec.root])}" (${rootId}) is the whole page and holds the ${cards} ${quoted(cardsInTheRootCard)}, which draws a box inside a box; swap ${rootId} for a Stack with {"do": "replace", "id": "${rootId}", "element": {"type": "Stack"}}, which keeps what it holds`);
   }
-  for (const [cardTitle, count] of statsInCards) {
-    problems.push(`the Card "${cardTitle}" holds ${count} Stat, and a Stat is a card already, which draws boxes inside a box; take the Card "${cardTitle}" away and leave its Stat in a Grid, straight on the page`);
+  const nameOf = (cardKey) => `the Card "${labelOf(spec.elements[cardKey])}" (${idOf.get(cardKey)})`;
+  const howToTakeAway = (cardKey) =>
+    cardKey === spec.root
+      ? `swap ${rootId} for a Stack with {"do": "replace", "id": "${rootId}", "element": {"type": "Stack"}}, which keeps what it holds`
+      : `take ${idOf.get(cardKey)} away and keep what it holds with {"do": "unwrap", "id": "${idOf.get(cardKey)}"}`;
+  const isLeftToTheFrame = (cardKey) => frameReplacesTheRoot && cardKey === spec.root;
+  const cardsToTakeAway = new Set([...boardsInCards, ...statsInCards.keys()]);
+  for (const cardKey of new Set(boardsInCards)) {
+    if (!isLeftToTheFrame(cardKey)) problems.push(`the Board is inside ${nameOf(cardKey)}, and its columns are boxes already, which draws boxes inside a box; ${howToTakeAway(cardKey)}`);
+  }
+  for (const [cardKey, count] of statsInCards) {
+    if (isLeftToTheFrame(cardKey)) continue;
+    const holdsOnlyStats = spec.elements[cardKey].children.every((child) => spec.elements[child].type === "Stat");
+    const asAGrid = `swap ${idOf.get(cardKey)} for a Grid with {"do": "replace", "id": "${idOf.get(cardKey)}", "element": {"type": "Grid", "props": {"columns": ${Math.min(count, mostStatsInARow)}}}}, which keeps its Stat`;
+    problems.push(`${nameOf(cardKey)} holds ${count} Stat, and a Stat is a card already, which draws boxes inside a box; ${holdsOnlyStats ? asAGrid : howToTakeAway(cardKey)}`);
+  }
+  for (const [key, cardKey] of cardsInCards) {
+    if (cardKey === spec.root || cardsToTakeAway.has(cardKey)) continue;
+    problems.push(`${nameOf(key)} is inside ${nameOf(cardKey)}, which draws a box inside a box; move it out with {"do": "move", "id": "${idOf.get(key)}", "after": "${idOf.get(cardKey)}"}`);
+  }
+  const cardsInTheRootCard = cardsInCards.filter(([, cardKey]) => cardKey === spec.root).map(([key]) => labelOf(spec.elements[key]));
+  if (!frameReplacesTheRoot && !cardsToTakeAway.has(spec.root) && cardsInTheRootCard.length > 0) {
+    const cards = cardsInTheRootCard.length > 1 ? "Cards" : "Card";
+    problems.push(`${nameOf(spec.root)} is the whole page and holds the ${cards} ${quoted(cardsInTheRootCard)}, which draws a box inside a box; ${howToTakeAway(spec.root)}`);
   }
   for (const [value, [kept, repeated]] of statLabelsByTheirValue) {
     if (repeated) problems.push(`the Stat "${kept}" and the Stat "${repeated}" both show "${value}", so the page says one thing twice; keep "${kept}", and give "${repeated}" a number the page doesn't show yet`);
@@ -636,7 +654,7 @@ export function savedFileFor(spec, theme, look) {
   return `{"theme":${JSON.stringify(theme)},"look":${JSON.stringify(look)},"root":\n${withOneElementPerLine(asTree(spec))}\n}\n`;
 }
 
-const kindsOfChange = ["set", "remove", "replace", "add", "move"];
+const kindsOfChange = ["set", "remove", "unwrap", "replace", "add", "move"];
 
 export const changeInputSchema = {
   type: "object",
@@ -651,11 +669,11 @@ export const changeInputSchema = {
           do: {
             type: "string",
             enum: kindsOfChange,
-            description: "set: change props of the element id. remove: take the element id out, with what it holds. replace: put element where id is; an element with no children of its own keeps what id held. add: put element on the page, after one element or into one. move: move the element id, after one element or into one",
+            description: "set: change props of the element id. remove: take the element id out, with what it holds. unwrap: take the element id away and leave what it holds in its place. replace: put element where id is; an element with no children of its own keeps what id held. add: put element on the page, after one element or into one. move: move the element id, after one element or into one",
           },
           id: { type: "string", description: 'The element to change, by its id under "Elements, by id", such as card-1' },
           props: { type: "object", description: "For set: only the props that change. null takes a prop away" },
-          element: { description: "For replace and add: the new element {type, props, children}" },
+          element: { description: "For replace and add: the new element {type, props, children}. A child may be the id of an element on the page, which moves it in" },
           after: { type: "string", description: "For add and move: the id of the element it comes right after" },
           into: { type: "string", description: "For add and move: the id of the element that holds it, as its last child. Give after or into" },
         },
@@ -671,7 +689,8 @@ export function changeToolDescription() {
   return [
     "Change a mockup that show_mockup has shown, without sending its spec again. Use it for every fix: it changes only the elements you name, so the rest of the page stays as it is and can't break.",
     'Each element has an id, such as card-1 or table-1. show_mockup and change_mockup list them under "Elements, by id", where an element is followed by the ones it holds, in square brackets.',
-    'One call makes one or more changes: {"do": "set", "id": …, "props": {…}} changes props, {"do": "remove", "id": …} takes an element out, {"do": "replace", "id": …, "element": {…}} swaps it for a new one, which keeps what the old one held when it has no children of its own, {"do": "add", "element": {…}, "after": …} adds one after another ("into" adds it as the last child), and {"do": "move", "id": …, "after": …} moves one.',
+    'One call makes one or more changes: {"do": "set", "id": …, "props": {…}} changes props, {"do": "remove", "id": …} takes an element out with what it holds, {"do": "unwrap", "id": …} takes an element away and leaves what it holds in its place, {"do": "replace", "id": …, "element": {…}} swaps it for a new one, which keeps what the old one held when it has no children of its own, {"do": "add", "element": {…}, "after": …} adds one after another ("into" adds it as the last child), and {"do": "move", "id": …, "after": …} moves one.',
+    'A new element may name elements that are on the page as its children, by id, which moves them into it: {"do": "add", "element": {"type": "Grid", "props": {"columns": 3}, "children": ["stat-1", "stat-2", "stat-3"]}, "after": "pageheader-1"}.',
     "The answer shows the page again with its checks, and lists the ids as they are now.",
   ].join("\n");
 }
@@ -700,23 +719,51 @@ export function outlineOf(root) {
 
 export const outlineOfSpec = (spec) => outlineOf(asTree(spec));
 
+export function whereTheNextSectionGoes(spec) {
+  const root = asTree(spec);
+  const idOf = new Map([...elementsById(root)].map(([id, element]) => [element, id]));
+  const lastSection = root.children?.at(-1);
+  return lastSection ? `"after": "${idOf.get(lastSection)}"` : `"into": "${idOf.get(root)}"`;
+}
+
+const bareIdsInAList = /(?<=[[,]\s*)[a-z]+-\d+(?=\s*[,\]])/g;
+
+function isJson(text) {
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function asListOfChanges(given) {
-  const changes = typeof given === "string" ? parseLeniently(given)?.value : given;
+  const changes = typeof given === "string" ? parseLeniently(isJson(given) ? given : given.replace(bareIdsInAList, '"$&"'))?.value : given;
   return isRecord(changes) ? [changes] : changes;
 }
 
-const idsWrittenAsChildren = /"children"\s*:\s*\[\s*[a-z]+-\d+\s*[,\]]/;
-const childrenAreElements = '"children" lists ids, and an id is not an element; leave "children" out of the new element and it keeps what the element it replaces holds, or write each child whole as {type, props, children}';
-
 export function changedTree(savedRoot, given) {
-  if (typeof given === "string" && idsWrittenAsChildren.test(given)) return { problems: [childrenAreElements] };
   const changes = asListOfChanges(given);
   if (!Array.isArray(changes) || changes.length === 0) return { problems: ['changes must be a list of at least one change, such as {"do": "set", "id": "card-1", "props": {"title": "Today"}}'] };
   const page = { children: [structuredClone(savedRoot)] };
   const byId = elementsById(page.children[0]);
+  const idOf = new Map([...byId].map(([id, element]) => [element, id]));
   const holderOf = (wanted, within = page) => ((within.children ?? []).includes(wanted) ? within : ((within.children ?? []).map((child) => holderOf(wanted, child)).find(Boolean) ?? null));
   const holds = (element, wanted) => element === wanted || (element.children ?? []).some((child) => holds(child, wanted));
+  const takeOutOfTheirPlaces = (unwanted, exceptIn, within = page) => {
+    if (!within.children) return;
+    within.children = within.children.filter((child) => !unwanted.includes(child));
+    for (const child of within.children) if (child !== exceptIn) takeOutOfTheirPlaces(unwanted, exceptIn, child);
+  };
   const problems = [];
+  const removals = [];
+  const movedIntoANewElement = new Set();
+  const whyItIsGone = (id, element) => {
+    const removal = removals.find((made) => made.element !== element && holds(made.element, element));
+    return removal
+      ? `${id} was taken out by change ${removal.change}, which removed ${removal.id} with what it holds; to take ${removal.id} away and keep what it holds, use {"do": "unwrap", "id": "${removal.id}"}`
+      : `${id} was taken out by an earlier change`;
+  };
   changes.forEach((change, index) => {
     const say = (problem) => problems.push(`change ${index + 1}: ${problem}`);
     if (!isRecord(change) || !kindsOfChange.includes(change.do)) return say(`"do" is ${JSON.stringify(change?.do)}, which is not one of ${eitherOf.format(kindsOfChange)}`);
@@ -724,41 +771,74 @@ export function changedTree(savedRoot, given) {
     const target = change.do === "add" ? null : found(change.id);
     if (change.do !== "add" && !target) return;
     const holder = target && holderOf(target);
+    if (change.do === "remove" && movedIntoANewElement.has(target)) return;
     if (change.do === "set") {
       if (!isRecord(change.props)) return say('set needs "props", the props to change');
       target.props = Object.fromEntries(Object.entries({ ...target.props, ...change.props }).filter(([, value]) => value !== null));
       return;
     }
-    if (change.do === "remove" || change.do === "move") {
-      if (!holder) return say(`${change.id} was taken out by an earlier change`);
-      if (holder === page) return say(`${change.id} is the root of the page, so it can't be ${change.do === "remove" ? "removed" : "moved"}; change its props with set`);
+    const whatTheRootCantBe = { remove: "removed", move: "moved", unwrap: "unwrapped" }[change.do];
+    if (whatTheRootCantBe) {
+      if (!holder) return say(whyItIsGone(change.id, target));
+      if (holder === page) return say(`${change.id} is the root of the page, so it can't be ${whatTheRootCantBe}; change its props with set, or swap it with replace, which keeps what it holds`);
     }
     if (change.do === "remove") {
       holder.children = holder.children.filter((child) => child !== target);
+      removals.push({ id: change.id, element: target, change: index + 1 });
+      return;
+    }
+    if (change.do === "unwrap") {
+      holder.children = holder.children.flatMap((child) => (child === target ? (target.children ?? []) : [child]));
       return;
     }
     const given = typeof change.element === "string" ? parseLeniently(change.element)?.value : change.element;
     const element = change.do === "move" ? target : given;
     if (!isRecord(element) || typeof element.type !== "string") return say(`${change.do} needs "element", the new element {type, props, children}`);
-    if (Array.isArray(element.children) && element.children.some((child) => typeof child === "string")) return say(childrenAreElements);
+    const [idsUnderAnotherName] = change.do === "move" ? [] : Object.entries(element.props ?? {}).filter(([, value]) => Array.isArray(value) && value.length > 0 && value.every((one) => byId.has(one)));
+    if (idsUnderAnotherName) return say(`the ${element.type} holds other elements in "children", not in "${idsUnderAnotherName[0]}"; write "children": ${JSON.stringify(idsUnderAnotherName[1])}`);
+    const takenIn = [];
+    const problemsSoFar = problems.length;
+    const theElementNamed = (id) => {
+      const named = found(id);
+      if (named) takenIn.push(named);
+      return named;
+    };
+    const withTheElementsItNames = (one) =>
+      Array.isArray(one.children) ? { ...one, children: one.children.map((child) => (typeof child === "string" ? theElementNamed(child) : isRecord(child) ? withTheElementsItNames(child) : child)) } : one;
+    const placed = change.do === "move" ? element : withTheElementsItNames(element);
+    if (problems.length > problemsSoFar) return;
+    for (const one of takenIn) movedIntoANewElement.add(one);
+    const theRoot = takenIn.find((one) => holderOf(one) === page);
+    if (theRoot) return say(`${idOf.get(theRoot)} is the root of the page, so it can't go into a new element`);
+    const [inner, outer] = takenIn.flatMap((one) => takenIn.filter((other) => other !== one && holds(other, one)).map((other) => [one, other]))[0] ?? [];
+    if (inner) return say(`${idOf.get(inner)} is inside ${idOf.get(outer)}, and the new element names both; name only ${idOf.get(outer)}`);
     if (change.do === "replace") {
-      if (!holder) return say(`${change.id} was taken out by an earlier change`);
-      const keepsWhatWasHeld = element.children === undefined && (componentDefinitions[element.type]?.slots ?? []).length > 0;
-      const replacement = keepsWhatWasHeld ? { ...element, children: target.children } : element;
+      if (!holder) return say(whyItIsGone(change.id, target));
+      const takenInAroundIt = takenIn.find((one) => one !== target && holds(one, target));
+      if (takenInAroundIt) return say(`${change.id} is inside ${idOf.get(takenInAroundIt)}, which the new element takes in, so the new element can't go where ${change.id} is`);
+      const keepsWhatWasHeld = placed.children === undefined && (componentDefinitions[placed.type]?.slots ?? []).length > 0;
+      const replacement = keepsWhatWasHeld ? { ...placed, children: target.children } : placed;
       holder.children = holder.children.map((child) => (child === target ? replacement : child));
+      takeOutOfTheirPlaces(takenIn, replacement);
       return;
     }
     if (change.after === undefined && change.into === undefined) return say(`${change.do} needs "after" or "into", the id of the element it comes after or goes into`);
-    const anchor = found(change.after ?? change.into);
+    const anchorId = change.after ?? change.into;
+    const anchor = found(anchorId);
     if (!anchor) return;
     if (change.do === "move" && holds(target, anchor)) return say(`${change.id} can't be moved after or into itself or an element it holds`);
-    const newHolder = change.after === undefined ? anchor : holderOf(anchor);
-    if (!newHolder) return say(`${change.after} was taken out by an earlier change`);
+    const afterOrInto = change.after === undefined ? "into" : "after";
+    const takenInAroundIt = takenIn.find((one) => holds(one, anchor) && (one !== anchor || afterOrInto === "into"));
+    if (takenInAroundIt === anchor) return say(`the new element takes in ${anchorId}, so it can't go into it`);
+    if (takenInAroundIt) return say(`${anchorId} is inside ${idOf.get(takenInAroundIt)}, which the new element takes in, so the new element can't go ${afterOrInto} it`);
+    if (!holds(page, anchor)) return say(whyItIsGone(anchorId, anchor));
+    const newHolder = afterOrInto === "into" ? anchor : holderOf(anchor);
     if (newHolder === page) return say(`${change.after} is the root of the page, so nothing comes after it; use "into": ${JSON.stringify(change.after)}`);
     if (change.do === "move") holder.children = holder.children.filter((child) => child !== target);
     const siblings = newHolder.children ?? [];
-    const place = change.after === undefined ? siblings.length : siblings.indexOf(anchor) + 1;
-    newHolder.children = [...siblings.slice(0, place), element, ...siblings.slice(place)];
+    const place = afterOrInto === "into" ? siblings.length : siblings.indexOf(anchor) + 1;
+    newHolder.children = [...siblings.slice(0, place), placed, ...siblings.slice(place)];
+    takeOutOfTheirPlaces(takenIn, placed);
   });
   return { root: page.children[0], problems, made: changes.length };
 }

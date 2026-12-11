@@ -6,8 +6,8 @@ import { lookNames, themeNames } from "./catalog.mjs";
 import { browserPath, checkInBrowser } from "./browser.mjs";
 import { pageOpenedBy, slugFor } from "./names.mjs";
 import { isRealFolder, projectFolderName, readInsideProject, writeInsideProject } from "./safe-write.mjs";
-import { changedTree, changeInputSchema, changeToolDescription, componentNames, outlineOf, outlineOfSpec, prepareSpec, savedFileFor, toolDescription } from "./spec.mjs";
-import { logoPartNames, readTheme, saveTheme, stylesOf, themeFileName, themeInputSchema, themeToolDescription } from "./theme.mjs";
+import { changedTree, changeInputSchema, changeToolDescription, componentNames, outlineOf, outlineOfSpec, prepareSpec, savedFileFor, toolDescription, whereTheNextSectionGoes } from "./spec.mjs";
+import { logoPartNames, readTheme, saveTheme, stylesOf, themeFileName, themeInputSchema, themeToolDescription, wordsForAPhoneIn } from "./theme.mjs";
 
 export { browserPath, changeInputSchema, changeToolDescription, componentNames, logoPartNames, lookNames, pageOpenedBy, prepareSpec, saveTheme, themeInputSchema, themeNames, themeToolDescription, toolDescription };
 
@@ -134,7 +134,16 @@ export async function startStudio({ directory, defaultProject, port = 4747 }) {
     const givenSlug = slugFor(name, "mockup");
     const slug = `${givenSlug}.json` === themeFileName ? `${givenSlug}-page` : givenSlug;
     const projectSlug = slugFor(project ?? "", "mockups");
-    const hasOwnTheme = (await readTheme(directory, projectSlug)) !== null;
+    const ownTheme = await readTheme(directory, projectSlug);
+    const hasOwnTheme = ownTheme !== null;
+    const frame = prepared.spec.elements[prepared.spec.root];
+    const wordsForAPhone = frame.type === "AppShell" && frame.props.navigation !== "tabs" && wordsForAPhoneIn(ownTheme?.brand);
+    const designProblems = [
+      ...(wordsForAPhone
+        ? [`brand.people says "${wordsForAPhone}", and the AppShell's navigation is ${frame.props.navigation ?? "sidebar"}, which is laid out for a desk; a product used on a phone has its nav as tabs along the bottom: {"do": "set", "id": "appshell-1", "props": {"navigation": "tabs"}}`]
+        : []),
+      ...prepared.design,
+    ];
     const projectsOwn = await projectStyle(projectSlug);
     const chosenTheme = [theme, prepared.theme, projectsOwn.theme].find((candidate) => themeNames.includes(candidate)) ?? "neutral";
     const chosenLook = [look, prepared.look, projectsOwn.look].find((candidate) => lookNames.includes(candidate)) ?? "classic";
@@ -144,13 +153,13 @@ export async function startStudio({ directory, defaultProject, port = 4747 }) {
     if (refusal) return { isError: true, text: `The mockup was not saved: ${refusal}` };
     const names = (await listProject(directory, projectSlug)).sort((first, second) => second.updated - first.updated).map((mockup) => mockup.name);
     const repairs = prepared.notes.length > 0 ? [`Repaired while showing it:\n${prepared.notes.slice(0, 8).map((note) => `- ${note}`).join("\n")}`] : [];
-    const design = prepared.design.length > 0 ? [`Design problems to fix, once, with change_mockup:\n${prepared.design.map((problem) => `- ${problem}`).join("\n")}`] : [];
+    const design = designProblems.length > 0 ? [`Design problems to fix, once, with change_mockup:\n${designProblems.map((problem) => `- ${problem}`).join("\n")}`] : [];
     return {
       isError: false,
       text: [
         ...(changedNothing ? [sameSpecAsBefore(slug)] : []),
         ...(prepared.isCutShort
-          ? [`Showing only the first part of "${slug}" at ${url}/#${projectSlug}/${slug} (saved to ${join(directory, projectSlug, `${slug}.json`)}): the rest of its spec could not be read and was left out, so this mockup is not done. Its first part is saved: add each missing section with change_mockup, one at a time, and don't send the whole spec again.`]
+          ? [`Showing only the first part of "${slug}" at ${url}/#${projectSlug}/${slug} (saved to ${join(directory, projectSlug, `${slug}.json`)}): the rest of its spec could not be read and was left out, so this mockup is not done. Its first part is saved, so add what is missing to it, one section a call, with change_mockup: {"name": "${slug}", "changes": [{"do": "add", ${whereTheNextSectionGoes(prepared.spec)}, "element": {…}}]}`]
           : [
               `Showing "${slug}" at ${url}/#${projectSlug}/${slug} (saved to ${join(directory, projectSlug, `${slug}.json`)}). Give the user this link exactly as written.`,
               `Prototype: ${url}/?prototype=1#${projectSlug}/${slug} shows it full-window, where clicking a nav item or button opens the project's mockup named page-<its label>, if it has one. Don't make those pages unless the user asked for them. Give the user this link too, exactly as written.`,

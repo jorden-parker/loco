@@ -115,8 +115,8 @@ test("Stat stacked in a column are pointed out, with the Grid to put them in", (
   const stat = (label, place) => ({ type: "Stat", props: { label, value: `$${place + 1},480` } });
   const page = (...children) => ({ type: "AppShell", props: { appName: "Due", nav: ["Home", "Invoices"] }, children: [{ type: "PageHeader", props: { title: "Home" } }, ...children] });
   const fourStats = ["Outstanding", "Overdue", "Pending", "Paid"].map(stat);
-  assert.match(designProblemsOf(page(...fourStats)), /^4 Stat \("Outstanding", "Overdue", "Pending", "Paid"\) are stacked in a column, each as wide as the page; put them side by side in a Grid of 4 columns$/);
-  assert.match(designProblemsOf(page({ type: "Stack", props: { direction: "vertical" }, children: fourStats.slice(0, 2) })), /^2 Stat \("Outstanding", "Overdue"\) are stacked in a column[^;]*; put them side by side in a Grid of 2 columns$/);
+  assert.match(designProblemsOf(page(...fourStats)), /^4 Stat \("Outstanding", "Overdue", "Pending", "Paid"\) are stacked in a column, each as wide as the page; put them side by side in a Grid of 4 columns with \{"do": "replace", "id": "stat-1", "element": \{"type": "Grid", "props": \{"columns": 4\}, "children": \["stat-1", "stat-2", "stat-3", "stat-4"\]\}\}$/);
+  assert.match(designProblemsOf(page({ type: "Stack", props: { direction: "vertical" }, children: fourStats.slice(0, 2) })), /^2 Stat \("Outstanding", "Overdue"\) are stacked in a column[^;]*; put them side by side in a Grid of 2 columns with \{[^\n]*\}$/);
   assert.equal(designProblemsOf(page({ type: "Grid", props: { columns: 4 }, children: fourStats })), "");
   assert.equal(designProblemsOf(page(fourStats[0], card("Recent invoices", text("None yet")))), "");
 });
@@ -218,8 +218,10 @@ test("a box in a box is pointed out: Stats in a Card, and a Card inside a Card",
   const stat = (label) => ({ type: "Stat", props: { label, value: "4", change: "2 this week", trend: "flat" } });
   const threeStats = { type: "Grid", props: { columns: 3 }, children: ["Outstanding", "Overdue", "Due today"].map(stat) };
   const invoices = { type: "Table", props: { columns: ["Client", "Amount"], rows: ["Acme Ltd", "Globex", "Northwind Traders", "Initech", "Umbrella Co"].map((client, place) => [client, `$${1200 + place * 150}`]) } };
-  assert.match(designProblemsOf(card("Key numbers", threeStats)), /the Card "Key numbers" holds 3 Stat, and a Stat is a card already, which draws boxes inside a box; take the Card "Key numbers" away and leave its Stat in a Grid, straight on the page/);
+  assert.equal(designProblemsOf(card("Key numbers", threeStats)), 'the Card "Key numbers" (card-1) holds 3 Stat, and a Stat is a card already, which draws boxes inside a box; swap card-1 for a Stack with {"do": "replace", "id": "card-1", "element": {"type": "Stack"}}, which keeps what it holds');
   const framed = (...children) => ({ type: "AppShell", props: { appName: "Due", nav: ["Home", "Invoices"] }, children: [{ type: "PageHeader", props: { title: "Home" } }, ...children] });
+  assert.equal(designProblemsOf(framed(card("Key numbers", threeStats))), 'the Card "Key numbers" (card-1) holds 3 Stat, and a Stat is a card already, which draws boxes inside a box; take card-1 away and keep what it holds with {"do": "unwrap", "id": "card-1"}');
+  assert.equal(designProblemsOf(framed(card("Your progress", stat("Day streak"), stat("Longest streak"), stat("Completed")))), 'the Card "Your progress" (card-1) holds 3 Stat, and a Stat is a card already, which draws boxes inside a box; swap card-1 for a Grid with {"do": "replace", "id": "card-1", "element": {"type": "Grid", "props": {"columns": 3}}}, which keeps its Stat');
   assert.equal(designProblemsOf(framed(card("Key numbers", text("This week"), card("Due this week", invoices)))), 'the Card "Due this week" (card-2) is inside the Card "Key numbers" (card-1), which draws a box inside a box; move it out with {"do": "move", "id": "card-2", "after": "card-1"}');
   assert.equal(designProblemsOf(card("Key numbers", text("This week"), card("Due this week", invoices))), 'the Card "Key numbers" (card-1) is the whole page and holds the Card "Due this week", which draws a box inside a box; swap card-1 for a Stack with {"do": "replace", "id": "card-1", "element": {"type": "Stack"}}, which keeps what it holds');
   assert.equal(designProblemsOf({ type: "Stack", props: {}, children: [threeStats, card("Due this week", invoices)] }), "");
@@ -531,21 +533,76 @@ test("replace keeps what the element held when the new element gives no children
     assert.deepEqual((await savedRootOf(directory, "shop", "today")).children.map((child) => child.type), ["PageHeader", "List"]);
   }));
 
-test("ids written as the children of a new element are answered with how a replacement keeps what the element held", () =>
+test("a new element takes in the elements its children name by id, which is how a small model puts a box around what is there", () =>
   withStudio(async (studio, directory) => {
-    await studio.show("today", pageWithNoFrame(), "shop");
+    const stat = (label, value) => ({ type: "Stat", props: { label, value } });
+    const page = () => ({ type: "AppShell", props: { appName: "Streak", nav: ["Home", "Habits"] }, children: [{ type: "PageHeader", props: { title: "Today" } }, card("Your progress", stat("Day streak", "12 days"), stat("Longest streak", "47 days"), stat("Done this week", "24 of 30")), card("This week", text("Meditation on 5 of 7 days"))] });
+    const inAGrid = /\nElements, by id: appshell-1 \[pageheader-1, grid-1 \[stat-1, stat-2, stat-3\], card-1 "This week" \[text-1\]\]\n/;
+    await studio.show("home", page(), "shop");
+    const removedThenTakenIn = await studio.change("home", [{ do: "remove", id: "card-1" }, { do: "add", element: { type: "Grid", props: { columns: 3 }, children: ["stat-1", "stat-2", "stat-3"] }, after: "pageheader-1" }], "shop");
+    assert.equal(removedThenTakenIn.isError, false, removedThenTakenIn.text);
+    assert.match(removedThenTakenIn.text, inAGrid);
+    assert.deepEqual((await savedRootOf(directory, "shop", "home")).children[1].children.map((child) => child.props.label), ["Day streak", "Longest streak", "Done this week"]);
+    await studio.show("home", page(), "shop");
+    const bareIdsInText = await studio.change("home", '[{"do": "replace", "id": "card-1", "element": {"type": "Grid", "props": {"columns": 3}, "children": [stat-1, stat-2, stat-3]}}]', "shop");
+    assert.equal(bareIdsInText.isError, false, bareIdsInText.text);
+    assert.match(bareIdsInText.text, inAGrid);
+    await studio.show("home", page(), "shop");
+    const takenInThenRemoved = await studio.change("home", [{ do: "add", element: { type: "Grid", props: { columns: 3 }, children: ["stat-1", "stat-2", "stat-3"] }, after: "pageheader-1" }, { do: "remove", id: "stat-1" }, { do: "remove", id: "stat-2" }, { do: "remove", id: "stat-3" }, { do: "remove", id: "card-1" }], "shop");
+    assert.equal(takenInThenRemoved.isError, false, takenInThenRemoved.text);
+    assert.match(takenInThenRemoved.text, inAGrid);
+    await studio.show("home", page(), "shop");
+    const before = await savedRootOf(directory, "shop", "home");
+    const idsAsItems = await studio.change("home", '[{"do": "remove", "id": "card-1"}, {"do": "add", "element": {"type": "Grid", "props": {"columns": 3, "items": [stat-1, stat-2, stat-3]}}, "after": "pageheader-1"}]', "shop");
+    assert.equal(idsAsItems.isError, true);
+    assert.ok(idsAsItems.text.includes('\n- change 2: the Grid holds other elements in "children", not in "items"; write "children": ["stat-1","stat-2","stat-3"]\n'), idsAsItems.text);
+    const unknownId = await studio.change("home", [{ do: "add", element: { type: "Grid", props: { columns: 2 }, children: ["stat-1", "stat-9"] }, after: "pageheader-1" }], "shop");
+    assert.ok(unknownId.text.includes('\n- change 1: no element has the id "stat-9"\n'), unknownId.text);
+    const aroundItsOwnPlace = await studio.change("home", [{ do: "add", element: { type: "Stack", props: {}, children: ["card-2"] }, after: "text-1" }], "shop");
+    assert.ok(aroundItsOwnPlace.text.includes("\n- change 1: text-1 is inside card-2, which the new element takes in, so the new element can't go after it\n"), aroundItsOwnPlace.text);
+    const outerAndInner = await studio.change("home", [{ do: "add", element: { type: "Stack", props: {}, children: ["card-1", "stat-1"] }, after: "pageheader-1" }], "shop");
+    assert.ok(outerAndInner.text.includes("\n- change 1: stat-1 is inside card-1, and the new element names both; name only card-1\n"), outerAndInner.text);
+    const theRoot = await studio.change("home", [{ do: "add", element: { type: "Stack", props: {}, children: ["appshell-1"] }, after: "pageheader-1" }], "shop");
+    assert.ok(theRoot.text.includes("\n- change 1: appshell-1 is the root of the page, so it can't go into a new element\n"), theRoot.text);
+    const intoWhatWasRemoved = await studio.change("home", [{ do: "remove", id: "card-2" }, { do: "add", element: text("Run on 3 of 7 days"), into: "card-2" }], "shop");
+    assert.ok(intoWhatWasRemoved.text.includes("\n- change 2: card-2 was taken out by an earlier change\n"), intoWhatWasRemoved.text);
+    assert.deepEqual(await savedRootOf(directory, "shop", "home"), before);
+  }));
+
+test("Stats stacked in a column come with the one change that puts them in a Grid where the first one is", () =>
+  withStudio(async (studio) => {
+    const stat = (label, value) => ({ type: "Stat", props: { label, value } });
+    const shown = await studio.show("home", { type: "AppShell", props: { appName: "Streak", nav: ["Home", "Habits"] }, children: [{ type: "PageHeader", props: { title: "Today" } }, card("Today's habits", text("Morning pages")), stat("Day streak", "12 days"), stat("Longest streak", "47 days"), stat("Done this week", "24 of 30")] }, "shop");
+    const [, change] = /\n- 3 Stat \("Day streak", "Longest streak", "Done this week"\) are stacked in a column, each as wide as the page; put them side by side in a Grid of 3 columns with (\{"do": "replace", "id": "stat-1", "element": \{"type": "Grid", "props": \{"columns": 3\}, "children": \["stat-1", "stat-2", "stat-3"\]\}\})\n/.exec(shown.text) ?? [];
+    assert.ok(change, shown.text);
+    const sideBySide = await studio.change("home", [JSON.parse(change)], "shop");
+    assert.equal(sideBySide.isError, false, sideBySide.text);
+    assert.match(sideBySide.text, /\nElements, by id: appshell-1 \[pageheader-1, card-1 "Today's habits" \[text-1\], grid-1 \[stat-1, stat-2, stat-3\]\]\n/);
+    assert.doesNotMatch(sideBySide.text, /stacked in a column/);
+  }));
+
+test("unwrap takes a box away and leaves what it held in its place, which is the fix a box-in-a-box report gives", () =>
+  withStudio(async (studio, directory) => {
+    const board = { type: "Board", props: { columns: [{ title: "Waiting", items: [{ title: "Trek Domane" }] }, { title: "Ready", items: [{ title: "Specialized Roubaix" }] }] } };
+    const page = { type: "AppShell", props: { appName: "Racks", nav: ["Today", "Jobs"] }, children: [{ type: "PageHeader", props: { title: "Today" } }, card("Jobs overview", board, card("Timeline", text("09:00 Brake pads changed")), card("Checklist", text("Call Emma Wilson")))] };
+    const shown = await studio.show("today", page, "shop");
+    assert.ok(shown.text.includes('take card-1 away and keep what it holds with {"do": "unwrap", "id": "card-1"}'), shown.text);
     const before = await savedRootOf(directory, "shop", "today");
-    const why = '"children" lists ids, and an id is not an element; leave "children" out of the new element and it keeps what the element it replaces holds, or write each child whole as {type, props, children}';
-    const bareIds = await studio.change("today", '[{"do": "replace", "id": "card-1", "element": {"type": "Stack", "props": {"gap": "md"}, "children": [pageheader-1, card-2]}}]', "shop");
-    assert.equal(bareIds.isError, true);
-    assert.ok(bareIds.text.includes(`\n- ${why}\n`), bareIds.text);
-    const quotedIds = await studio.change("today", [{ do: "replace", id: "card-1", element: { type: "Stack", props: {}, children: ["pageheader-1", "card-2"] } }], "shop");
-    assert.equal(quotedIds.isError, true);
-    assert.ok(quotedIds.text.includes(`\n- change 1: ${why}\n`), quotedIds.text);
+    const refused = await studio.change("today", [{ do: "remove", id: "card-1" }, { do: "move", id: "card-2", after: "pageheader-1" }], "shop");
+    assert.equal(refused.isError, true);
+    assert.ok(refused.text.includes('\n- change 2: card-2 was taken out by change 1, which removed card-1 with what it holds; to take card-1 away and keep what it holds, use {"do": "unwrap", "id": "card-1"}\n'), refused.text);
     assert.deepEqual(await savedRootOf(directory, "shop", "today"), before);
+    const unwrapped = await studio.change("today", [{ do: "unwrap", id: "card-1" }], "shop");
+    assert.equal(unwrapped.isError, false, unwrapped.text);
+    assert.match(unwrapped.text, /\nElements, by id: appshell-1 \[pageheader-1, board-1, card-1 "Timeline" \[text-1\], card-2 "Checklist" \[text-2\]\]\n/);
+    assert.doesNotMatch(unwrapped.text, /inside a box/);
+    const root = await studio.change("today", [{ do: "unwrap", id: "appshell-1" }], "shop");
+    assert.ok(root.text.includes("- change 1: appshell-1 is the root of the page, so it can't be unwrapped; change its props with set, or swap it with replace, which keeps what it holds"), root.text);
   }));
 
 test("the change tool says that a replacement keeps what the element held", () => {
+  assert.match(changeToolDescription(), /, \{"do": "unwrap", "id": …\} takes an element away and leaves what it holds in its place, /);
+  assert.match(changeToolDescription(), /\nA new element may name elements that are on the page as its children, by id, which moves them into it: \{"do": "add", "element": \{"type": "Grid", "props": \{"columns": 3\}, "children": \["stat-1", "stat-2", "stat-3"\]\}, "after": "pageheader-1"\}\.\n/);
   assert.match(changeToolDescription(), /\{"do": "replace", "id": …, "element": \{…\}\} swaps it for a new one, which keeps what the old one held when it has no children of its own, /);
 });
 
@@ -614,7 +671,9 @@ test("a mockup whose spec was cut short says so in its first line, and isn't cal
   withStudio(async (studio) => {
     const cut = await studio.show("board", String.raw`{"type":"Stack","props":{},"children":[{"type":"Card","props":{"title":"Today's jobs"},\"children\":[{\"type\":\"Stat\",\"props\":{\"label\":\"Due today\",\"value\":\"5\"}}]}]}`, "shop");
     assert.equal(cut.isError, false, cut.text);
-    assert.match(cut.text, /^Showing only the first part of "board" at \S+ \(saved to [^)]+\): the rest of its spec could not be read and was left out, so this mockup is not done\. Its first part is saved: add each missing section with change_mockup, one at a time, and don't send the whole spec again\.\n/);
+    assert.match(cut.text, /^Showing only the first part of "board" at \S+ \(saved to [^)]+\): the rest of its spec could not be read and was left out, so this mockup is not done\. Its first part is saved, so add what is missing to it, one section a call, with change_mockup: \{"name": "board", "changes": \[\{"do": "add", "after": "card-1", "element": \{…\}\}\]\}\n/);
+    const cutAtOnce = await studio.show("empty", String.raw`{"type":"AppShell","props":{"appName":"Racks","nav":["Today","Jobs"]},\"children\":[{\"type\":\"PageHeader\",\"props\":{\"title\":\"Today\"}}]}`, "shop");
+    assert.match(cutAtOnce.text, /with change_mockup: \{"name": "empty", "changes": \[\{"do": "add", "into": "appshell-1", "element": \{…\}\}\]\}\n/);
     assert.doesNotMatch(cut.text, /this mockup is done|Give the user this link exactly as written/);
     const whole = await studio.show("board", { type: "Stack", props: {}, children: [{ type: "Heading", props: { text: "Today" } }] }, "shop");
     assert.match(whole.text, /^Showing "board" at \S+ \(saved to [^)]+\)\. Give the user this link exactly as written\.\n/);
@@ -715,7 +774,7 @@ test("change_mockup takes an element as a JSON string too, and changes nothing w
     assert.match(refused.text, /^Nothing was changed in "jobs"\. Fix these and call change_mockup again:\n/);
     assert.ok(refused.text.includes('- change 2: no element has the id "card-9"'), refused.text);
     assert.ok(refused.text.includes('- change 3: add needs "after" or "into", the id of the element it comes after or goes into'), refused.text);
-    assert.ok(refused.text.includes('- change 4: "do" is "paint", which is not one of set, remove, replace, add or move'), refused.text);
+    assert.ok(refused.text.includes('- change 4: "do" is "paint", which is not one of set, remove, unwrap, replace, add or move'), refused.text);
     assert.ok(refused.text.includes("- change 5: appshell-1 is the root of the page, so it can't be removed; change its props with set"), refused.text);
     assert.match(refused.text, /\nElements, by id: appshell-1 \[pageheader-1, grid-1 \[stat-1, stat-2, stat-3\], card-1 "In progress" \[table-1\]\]$/);
     assert.deepEqual(await savedRootOf(directory, "shop", "jobs"), before);
@@ -751,6 +810,16 @@ async function renderedPage(url) {
   const { stdout } = await promisify(execFile)(browserPath(), ["--headless=new", "--no-first-run", `--user-data-dir=${profile}`, "--virtual-time-budget=6000", "--dump-dom", url], { maxBuffer: 16 * 1024 * 1024 });
   return stdout;
 }
+
+test("a thing on a Board shows its status as a badge", { skip: !hasBrowser && "no Chrome-family browser installed" }, () =>
+  withStudio(async (studio) => {
+    const board = { type: "Board", props: { columns: [{ title: "In shop", items: [{ title: "Brake adjustment", detail: "Sarah Jenkins", status: "in-progress" }] }, { title: "Ready", items: [{ title: "Pedal reinstall", status: "Completed" }] }] } };
+    const shown = await studio.show("today", { type: "AppShell", props: { appName: "Racks", nav: ["Today", "Jobs"] }, children: [{ type: "PageHeader", props: { title: "Today" } }, board] }, "shop");
+    assert.doesNotMatch(shown.text, /Repaired|problems to fix/);
+    const page = await renderedPage(`${studio.url}/?frame=1#shop/today`);
+    assert.match(page, /<span data-slot="badge" class="[^"]*text-warning[^"]*">in-progress<\/span>/);
+    assert.match(page, /<span data-slot="badge" class="[^"]*text-success[^"]*">Completed<\/span>/);
+  }));
 
 test("a field shows the value it was given", { skip: !hasBrowser && "no Chrome-family browser installed" }, () =>
   withStudio(async (studio) => {
@@ -1126,7 +1195,7 @@ const everyNewPart = () => ({
       props: {
         columns: [
           { title: "Waiting", items: [{ title: "Trek Domane", detail: "Brake bleed", meta: "Tom Bradley" }, { title: "Brompton C Line", detail: "Hub service" }] },
-          { title: "On the stand", items: [{ title: "Cannondale Synapse", detail: "New chain and cassette", meta: "Emma Chen" }] },
+          { title: "On the stand", items: [{ title: "Cannondale Synapse", detail: "New chain and cassette", meta: "Emma Chen", status: "In progress" }] },
           { title: "Ready to collect", items: [{ title: "Specialized Roubaix", meta: "Sarah Miller" }] },
         ],
       },
@@ -1145,7 +1214,7 @@ test("the tool description offers the parts a small model keeps asking for: a Li
   assert.match(description, /\n- List\(items: \{title: string, detail\?: string, meta\?: string, status\?: string, done\?: boolean\}\[\]; marker\?: none\|check\|avatar\|number\): /);
   assert.match(description, /\n- Timeline\(items: \{time: string, title: string, detail\?: string, status\?: string\}\[\]\): /);
   assert.match(description, /\n- Calendar\(days: \{label: string, note\?: string, state\?: done\|missed\|today\}\[\]\): /);
-  assert.match(description, /\n- Board\(columns: \{title: string, items: \{title: string, detail\?: string, meta\?: string\}\[\]\}\[\]\): /);
+  assert.match(description, /\n- Board\(columns: \{title: string, items: \{title: string, detail\?: string, meta\?: string, status\?: string\}\[\]\}\[\]\): /);
   assert.match(description, /\n- Chart\(labels: string\[\]; values: number\[\]; type\?: bar\|line; label\?: string\): /);
   assert.match(description, /\n- Progress\([^)]*shape\?: bar\|ring\): [^\n]*shape ring draws a ring with the number inside/);
   assert.match(description, /\n- Tabs\(tabs: \{label: string, value: string\}\[\]/);
@@ -1178,7 +1247,9 @@ test("a part with a slip inside one of its items says where the slip is, and onl
 test("a Board inside a Card and a Chart whose labels and values don't line up are pointed out", () => {
   const page = (...children) => ({ type: "AppShell", props: { appName: "Racks", nav: ["Today", "Jobs"] }, children: [{ type: "PageHeader", props: { title: "Today" } }, ...children] });
   const board = { type: "Board", props: { columns: [{ title: "Waiting", items: [{ title: "Trek Domane" }] }, { title: "Ready", items: [{ title: "Specialized Roubaix" }] }] } };
-  assert.equal(designProblemsOf(page(card("Jobs", board))), 'the Board is inside the Card "Jobs", and its columns are boxes already, which draws boxes inside a box; take the Card "Jobs" away and leave the Board straight on the page');
+  const boardInACard = 'the Board is inside the Card "Jobs" (card-1), and its columns are boxes already, which draws boxes inside a box; take card-1 away and keep what it holds with {"do": "unwrap", "id": "card-1"}';
+  assert.equal(designProblemsOf(page(card("Jobs", board))), boardInACard);
+  assert.equal(designProblemsOf(page(card("Jobs", board, card("Timeline", text("09:00 Brake pads changed")), card("Checklist", text("Call Emma Wilson"))))), boardInACard);
   assert.equal(designProblemsOf(page(board)), "");
   const chart = (values) => card("Takings", { type: "Chart", props: { labels: ["Mon", "Tue", "Wed"], values } });
   assert.equal(designProblemsOf(page(chart([420, 380]))), "the Chart in \"Takings\" has 3 labels and 2 values, so they don't line up; give it one value for each label");

@@ -10,7 +10,7 @@ const optionalText = z.string().nullish();
 const rowOfAList = z.object({ title: z.string(), detail: optionalText, meta: optionalText, status: optionalText, done: z.boolean().nullish() });
 const momentOnATimeline = z.object({ time: z.string(), title: z.string(), detail: optionalText, status: optionalText });
 const dayOfACalendar = z.object({ label: z.string(), note: optionalText, state: z.enum(["done", "missed", "today"]).nullish() });
-const cardOnABoard = z.object({ title: z.string(), detail: optionalText, meta: optionalText });
+const cardOnABoard = z.object({ title: z.string(), detail: optionalText, meta: optionalText, status: optionalText });
 
 const pageComponentDefinitions = {
   AppShell: {

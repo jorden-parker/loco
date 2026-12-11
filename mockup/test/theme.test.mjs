@@ -265,6 +265,34 @@ test("a colour to fix comes with the direction to move it", async () => {
   assert.match(dark.text, /dark: primary #1f5f3a on background #0b0f0c [^\n]*need at least 4\.5:1, so make primary lighter/);
 });
 
+test("a page laid out for a desk, in a product its brand says is used on a phone, is pointed out with the change to tabs", () =>
+  withStudio(async (studio, directory) => {
+    await saveTheme({ directory, input: { project: "streak", brand: { people: "Busy adults, on phones during breaks between tasks." }, ...sunrise } });
+    const page = (navigation) => ({ type: "AppShell", props: { appName: "Streak", nav: ["Home", "Habits"], active: "Home", ...(navigation && { navigation }) }, children: [{ type: "PageHeader", props: { title: "Today" } }] });
+    const onATopBar = await studio.show("home", page("top"), "streak");
+    assert.ok(onATopBar.text.includes('\n- brand.people says "on phones", and the AppShell\'s navigation is top, which is laid out for a desk; a product used on a phone has its nav as tabs along the bottom: {"do": "set", "id": "appshell-1", "props": {"navigation": "tabs"}}\n'), onATopBar.text);
+    assert.match((await studio.show("home", page(), "streak")).text, /the AppShell's navigation is sidebar, which is laid out for a desk/);
+    assert.doesNotMatch((await studio.show("home", page("tabs"), "streak")).text, /brand\.people/);
+    await saveTheme({ directory, input: { project: "racks", brand: { people: "Mechanics, on the workshop desktop." }, ...sunrise } });
+    assert.doesNotMatch((await studio.show("home", page("top"), "racks")).text, /brand\.people/);
+    assert.doesNotMatch((await studio.show("home", page("top"), "no-theme")).text, /brand\.people/);
+  }));
+
+test("a colour to fix comes with the nearest shade of it that passes, so one more save fixes it", async () => {
+  const directory = await newMockupsFolder();
+  const yellow = await saveTheme({ directory, input: { ...sunrise, project: "stripe", colours: { primary: "#f4b81b", background: "#f5f7f5", foreground: "#2d3733" } } });
+  const [, darkerYellow] = /- primary #f4b81b on background #f5f7f5 has a contrast of 1\.7:1; primary is also the colour of links, which need at least 4\.5:1, so make primary darker: (#[0-9a-f]{6}) is the nearest shade of it that passes\n/.exec(yellow.text) ?? [];
+  assert.ok(darkerYellow, yellow.text);
+  const [red, green, blue] = [1, 3, 5].map((start) => parseInt(darkerYellow.slice(start, start + 2), 16));
+  assert.ok(red > green && green > blue && red > 120, `${darkerYellow} is no longer a yellow`);
+  const fixed = await saveTheme({ directory, input: { project: "stripe", colours: { primary: darkerYellow } } });
+  assert.doesNotMatch(fixed.text, /has a contrast of/);
+  const dark = await saveTheme({ directory, input: { ...sunrise, project: "night", mode: "dark", dark: { primary: "#1f5f3a", background: "#0b0f0c", foreground: "#d7e4da" } } });
+  const [, lighterGreen] = /- dark: primary #1f5f3a on background #0b0f0c [^\n]*, so make primary lighter: (#[0-9a-f]{6}) is the nearest shade of it that passes\n/.exec(dark.text) ?? [];
+  assert.ok(lighterGreen, dark.text);
+  assert.doesNotMatch((await saveTheme({ directory, input: { project: "night", dark: { primary: lighterGreen } } })).text, /dark: primary [^\n]* has a contrast of/);
+});
+
 test("a logo that sits off-centre or small on its grid, or hides a shape under one of the same colour, is pointed out", async () => {
   const directory = await newMockupsFolder();
   const cornered = [

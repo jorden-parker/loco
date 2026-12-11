@@ -182,7 +182,7 @@ function Stat({ props }) {
 const statusBadges = [
   [/^(paid|active|done|completed?|success|successful|approved|shipped|delivered|online|healthy|passed|published|resolved|won|confirmed|accepted|live)$/i, "border-success/30 bg-success/10 text-success"],
   [/^(overdue|failed|error|cancell?ed|rejected|blocked|offline|expired|lost|declined|critical|unpaid|late|suspended)$/i, "border-destructive/30 bg-destructive/10 text-destructive"],
-  [/^(pending|in progress|processing|in review|review|scheduled|due soon|warning|trial|paused|on hold|waiting)$/i, "border-warning/30 bg-warning/10 text-warning"],
+  [/^(pending|in[ -]progress|processing|in[ -]review|review|scheduled|due soon|warning|trial|paused|on[ -]hold|waiting)$/i, "border-warning/30 bg-warning/10 text-warning"],
   [/^(draft|sent|open|new|inactive|archived|invited|closed|none)$/i, "border-border bg-muted text-muted-foreground"],
 ];
 
@@ -300,7 +300,10 @@ function Board({ props }) {
           </p>
           {column.items.map((item, place) => (
             <div key={place} data-slot="card" className="rounded-md border bg-card p-3 shadow-xs">
-              <p className="text-sm font-medium">{item.title}</p>
+              <div className="flex items-start justify-between gap-2">
+                <p className="min-w-0 text-sm font-medium">{item.title}</p>
+                {item.status && <StatusBadge text={item.status} />}
+              </div>
               {item.detail && <p className="text-sm text-muted-foreground">{item.detail}</p>}
               {item.meta && <p className="mt-2 text-xs text-muted-foreground">{item.meta}</p>}
             </div>

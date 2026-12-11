@@ -51,7 +51,7 @@ export const everyComponent = el(
   el("Board", {
     columns: [
       { title: "Draft", items: [{ title: "INV-1046", detail: "Initech, $640.00", meta: "Due 2 June" }, { title: "INV-1047", detail: "Acme Ltd, $1,200.00" }] },
-      { title: "Sent", items: [{ title: "INV-1044", detail: "Northwind Traders, $2,340.50", meta: "Due 20 May" }] },
+      { title: "Sent", items: [{ title: "INV-1044", detail: "Northwind Traders, $2,340.50", meta: "Due 20 May", status: "Overdue" }] },
       { title: "Paid", items: [{ title: "INV-1043", meta: "Globex" }] },
     ],
   }),

@@ -65,7 +65,7 @@ test("the mcp server speaks the protocol and offers show_mockup", async () => {
 
     assert.equal(tools[3].name, "change_mockup");
     assert.deepEqual(tools[3].inputSchema.required, ["name", "changes"]);
-    assert.deepEqual(tools[3].inputSchema.properties.changes.items.properties.do.enum, ["set", "remove", "replace", "add", "move"]);
+    assert.deepEqual(tools[3].inputSchema.properties.changes.items.properties.do.enum, ["set", "remove", "unwrap", "replace", "add", "move"]);
     const changed = (await client.request("tools/call", {
       name: "change_mockup",
       arguments: { name: "login", changes: [{ do: "set", id: "button-1", props: { label: "Sign in now" } }] },

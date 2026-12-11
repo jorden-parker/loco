@@ -151,6 +151,14 @@ function contrastOfLuminances(first, second) {
 
 const contrastBetween = (first, second) => contrastOfLuminances(luminanceOf(first), luminanceOf(second));
 
+const mixedTowards = (hex, channelOfTheTarget, percent) => `#${channelsOf(hex).map((channel) => Math.round(channel + ((channelOfTheTarget - channel) * percent) / 100).toString(16).padStart(2, "0")).join("")}`;
+const percentsOfTheWay = Array.from({ length: 100 }, (_, index) => index + 1);
+
+function nearestShadeThatPasses(hex, against, least) {
+  const channelOfTheTarget = luminanceOf(hex) < luminanceOf(against) ? 0 : 255;
+  return percentsOfTheWay.map((percent) => mixedTowards(hex, channelOfTheTarget, percent)).find((shade) => contrastBetween(shade, against) >= least) ?? null;
+}
+
 function luminanceOfAMix(first, second, percentOfFirst) {
   const [one, other] = [oklabOf(first), oklabOf(second)];
   const [lightness, greenToRed, blueToYellow] = one.map((value, index) => (value * percentOfFirst + other[index] * (100 - percentOfFirst)) / 100);
@@ -205,6 +213,8 @@ const partsOfAnApp = /\b(checkbox|streak|counter|dashboard|button|screen|notific
 const aHandheld = "(?:phone|mobile|tablet)s?";
 const aDesk = "(?:desktop|desk|laptop|computer)s?";
 const leadIn = "(?:(?:on|at|a|the|their) )*";
+const useOnAPhone = new RegExp(`\\b${leadIn}(?:phone|mobile)s?\\b`, "i");
+export const wordsForAPhoneIn = (brand) => (brand?.people ?? "").match(useOnAPhone)?.[0] ?? null;
 const twoPlacesOfUse = new RegExp(`\\b${leadIn}(?:${aHandheld},? (?:or|and) ${leadIn}${aDesk}|${aDesk},? (?:or|and) ${leadIn}${aHandheld})\\b`, "i");
 
 const wordsOf = (sentence) => sentence.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -394,7 +404,9 @@ function contrastWarnings(theme) {
     const tooClose = checks
       .filter(([first, second, least, , applies]) => applies && contrastBetween(palette[first], palette[second]) < least)
       .map(([first, second, least, need]) => {
-        const direction = second === "background" ? `, so make ${first} ${luminanceOf(palette[first]) < luminanceOf(palette[second]) ? "darker" : "lighter"}` : "";
+        const shade = second === "background" ? nearestShadeThatPasses(palette[first], palette[second], least) : null;
+        const whichShade = shade ? `: ${shade} is the nearest shade of it that passes` : "";
+        const direction = second === "background" ? `, so make ${first} ${luminanceOf(palette[first]) < luminanceOf(palette[second]) ? "darker" : "lighter"}${whichShade}` : "";
         return `${prefix}${first} ${palette[first]} on ${second} ${palette[second]} has a contrast of ${contrastShortOf(contrastBetween(palette[first], palette[second]), least)}:1; ${need}${direction}`;
       });
     return [...tooClose, ...tooFaint];
