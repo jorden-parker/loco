@@ -59,6 +59,9 @@ test("the mockup command has the model plan each page from the brand lines befor
   assert.match(pageStep, /\*\*First\*\*: [^\n]*Promise line/);
   assert.match(pageStep, /"navigation": "tabs"/);
   assert.match(pageStep, /\*\*Then\*\*: /);
+  assert.match(pageStep, /Choose each section's component by what it holds, as the description lists/);
+  assert.match(pageStep, /show a list as a Table, a Stack of Checkbox or a Grid of Cards/);
+  assert.doesNotMatch(pageStep, /page recipes/);
   assert.match(pageStep, /general parts[^.]*never named after the product/);
   assert.match(pageStep, /tree shallow[^.]*never a Card inside a Card/);
   assert.match(pageStep, /Nothing else comes after props, and a children list closes with `\]\}`/);
@@ -88,6 +91,7 @@ test("the design skill has the model say what its mark shows and build it from p
   const logo = instructions.slice(instructions.indexOf("## 2."), instructions.indexOf("## 3."));
   assert.match(logo, /Say in one line what the mark shows, then build it from the parts below/);
   assert.match(logo, /name a part, and the tool draws it centred/);
+  assert.match(logo, /One part is the mark, alone or on a disc or a tile\. Two parts would lie on top of each other/);
   assert.match(logo, /You can't see what you draw/);
   const named = [...logo.matchAll(/`([a-z]+)`/g)].map(([, name]) => name);
   for (const part of logoPartNames) assert.ok(named.includes(part), `the skill doesn't name the part ${part}`);

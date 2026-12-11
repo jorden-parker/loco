@@ -31,7 +31,7 @@ So: the mark is the check itself (what it does for them). A geometric sans in on
 - People: a studio's partner, at a desk, once a week, careful with money.
 - Promise: every invoice looks like it came from a firm twice the size.
 - Personality: established, exact, quiet. Not chatty.
-- World: engraved letterhead, a fountain pen, ruled ledger paper.
+- World: engraved letterhead, a green banker's lamp, ruled ledger paper.
 - Signature: a didone heading over hairline rules.
 
 So: the mark is the name's letter in a ruled box (a monogram suits a formal brand). A didone at weight 400 is established, and a calm classical sans keeps figures exact. Forest green on paper is quiet money. Corners are almost square.
@@ -80,7 +80,7 @@ So: the mark is a prompt (the thing they work in). One code typeface for everyth
 - People: children of five to eight with a parent, on a tablet, on the sofa.
 - Promise: a story finished earns a petal.
 - Personality: loud, joyful, sturdy. Not babyish.
-- World: wooden letter blocks, a picture book, a crayon flower.
+- World: wooden letter blocks, a picture book, a violet crayon flower.
 - Signature: a violet flower and chunky slab headings.
 
 So: the mark is the flower the child grows (the name, and what it does for them), with one yellow centre. A heavy slab looks like a picture-book title, with a rounded body for early readers. Violet on lilac is joyful, and the bold look's thick outlines are sturdy.

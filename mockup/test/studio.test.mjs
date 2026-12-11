@@ -59,9 +59,9 @@ test("the tool description asks for strict JSON and the returned link, and gives
   assert.match(description, /theme of its own with save_theme/);
 });
 
-test("the tool description teaches design fundamentals and page recipes", () => {
+test("the tool description teaches design fundamentals and which component each kind of section takes", () => {
   const description = toolDescription();
-  for (const lesson of [/Hierarchy:/, /Even:/, /multiple of its columns/, /Width:/, /maxWidth sm/, /Emphasis:/, /variant secondary/, /Content:/, /Dashboard:/, /Form or settings:/]) assert.match(description, lesson);
+  for (const lesson of [/Hierarchy:/, /Even:/, /multiple of its columns/, /Width:/, /maxWidth sm/, /Emphasis:/, /variant secondary/, /Content:/, /Things to tick off/, /Fields to fill in/]) assert.match(description, lesson);
 });
 
 test("the tool description lets the model name an Avatar, and still hides the name of a form field", () => {
@@ -245,13 +245,29 @@ test("the tool says what a Stat's trend means, so good and bad news get the righ
   assert.match(toolDescription(), /trend is the colour of change: up is good news \(green\), down is bad news \(red\), flat is neither/);
 });
 
-test("the tool's description offers page recipes as starting points that the product reorders, with one for doing and one for browsing", () => {
+test("a Logo given no name is not named after its own id, and one inside an AppShell is reported as shown twice", () => {
+  const signIn = prepareSpec({ type: "Card", props: { title: "Sign in", maxWidth: "sm", centered: true }, children: [{ type: "Logo", props: { size: "md" } }, { type: "Input", props: { label: "Email" } }] });
+  const logo = Object.values(signIn.spec.elements).find((element) => element.type === "Logo");
+  assert.equal(logo.props.name, null);
+  assert.equal(Object.values(signIn.spec.elements).find((element) => element.type === "Input").props.name, "input-1");
+  assert.doesNotMatch(signIn.design.join("\n"), /Logo/);
+  const inAShell = prepareSpec({ type: "AppShell", props: { appName: "Ready", nav: ["Jobs", "Customers"], active: "Jobs" }, children: [{ type: "PageHeader", props: { title: "Jobs" } }, { type: "Logo", props: { size: "md" } }] });
+  assert.ok(inAShell.design.includes("the Logo is inside an AppShell, which already shows the mark and the name beside its nav, so the page shows them twice; take the Logo out"), inAShell.design.join("\n"));
+});
+
+test("the tool's description has the model choose each section's component by what the section holds, so the product decides the page's structure and no whole page is there to copy", () => {
   const description = toolDescription();
-  assert.match(description, /Page recipes[^\n]*starting points/);
-  assert.match(description, /\n- Doing \(/);
-  assert.match(description, /\n- Dashboard: /);
-  assert.match(description, /\n- Browsing \(/);
+  assert.match(description, /\nSections: put first what this product's people come to do, straight under the PageHeader\. Choose each section's component by what it holds/);
+  assert.match(description, /\n- Things to tick off \([^)]*\): [^\n]*a Stack of Checkbox/);
+  assert.match(description, /\n- Things with the same facts, to scan \([^)]*\): [^\n]*Table/);
+  assert.match(description, /\n- Things chosen by looking \([^)]*\): [^\n]*Grid of 3 Cards/);
+  assert.match(description, /\n- Numbers to watch \([^)]*\): [^\n]*Grid of 3 or 4 Stat/);
+  assert.match(description, /\n- One goal with an end \([^)]*\): [^\n]*Progress[^\n]*max/);
+  assert.match(description, /\n- Fields to fill in: /);
+  assert.doesNotMatch(description, /Page recipes|\n- Dashboard: |\n- Doing \(/);
+  assert.doesNotMatch(description, /show key numbers as Stat, 3 or 4 in a Grid/);
   assert.match(description, /A Table of more than 3 columns needs the full width/);
+  assert.match(description, /\n- Progress\([^)]*\): Progress bar: value out of max, or out of 100 with no max/);
 });
 
 test("a field stretched across the page is pointed out, and a narrow card, a grid or a row is fine", () => {
@@ -556,6 +572,14 @@ test("a field shows the value it was given", { skip: !hasBrowser && "no Chrome-f
     const page = await renderedPage(`${studio.url}/?frame=1#shop/form`);
     assert.match(page, /value="Maya Okafor"/);
     assert.match(page, />Thank you for your business<\/textarea>/);
+  }));
+
+test("a Progress given a max is drawn as its share of that max, not as a percentage", { skip: !hasBrowser && "no Chrome-family browser installed" }, () =>
+  withStudio(async (studio) => {
+    await studio.show("streak", card("Today", { type: "Progress", props: { label: "3 of 8 habits done", value: 3, max: 8 } }), "shop");
+    assert.match(await renderedPage(`${studio.url}/?frame=1#shop/streak`), /translateX\(-62\.5%\)/);
+    await studio.show("streak", card("Today", { type: "Progress", props: { label: "40% of the week", value: 40 } }), "shop");
+    assert.match(await renderedPage(`${studio.url}/?frame=1#shop/streak`), /translateX\(-60%\)/);
   }));
 
 test("a mockup is drawn in its look, and the viewer can try another", { skip: !hasBrowser && "no Chrome-family browser installed" }, () =>

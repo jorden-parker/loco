@@ -17,13 +17,13 @@ Write these seven lines and show them to the user, before any visual choice. The
 - **People**: who uses it, on what device, in what state of mind. "A hobby potter, on a phone, with clay on their hands."
 - **Promise**: the one thing it gives them that the alternatives don't. "A free wheel in two taps."
 - **Personality**: three adjectives a competitor couldn't also claim, and one it is not. "Earthy, unhurried, hand-made. Not corporate." Never "simple, modern, professional": those fit every product.
-- **World**: three real things found where the product is used, with their colour or material. "Wet clay, a brick kiln's arch, a maker's stamp." The typeface and colour are taken from these.
+- **World**: three real things found where the product is used, with their colour or material. "Red-brown wet clay, a brick kiln's arch, a maker's brass stamp." The typeface and colour are taken from these.
 - **Name**: the user's name for it. If it has none, one short word that hints at the promise, as "Kiln" does. Not a description with App, Flow, Hub, Pro or -ify on the end.
 - **Signature**: the one thing people will remember seeing, which follows from the lines above. "A slab heading on clay-coloured paper."
 
 ## 2. Logo
 
-The logo is the brand's one idea, drawn small. `logo` is 1 to 4 shapes on a 32 by 32 grid, drawn in order.
+The logo is the brand's one idea, drawn small. `logo` is 1 to 3 shapes on a 32 by 32 grid, drawn in order.
 
 1. Write three ideas: the thing the product handles (a receipt, a pot), what it does for its people (a check, a rising line), and the name (its first letter, or what the word means).
 2. Keep the idea only this product could have. Drop the one every product in its field uses: a lightbulb, a globe, a rocket, a gear, a plain letter in a circle.
@@ -31,7 +31,8 @@ The logo is the brand's one idea, drawn small. `logo` is 1 to 4 shapes on a 32 b
 
 - Line parts: `check`, `arrow`, `rise`, `wave`, `wheel`, `spanner`, `cup`, `book`, `clock`, `sun`, `bag`, `pin`, `box`, `tag`, `receipt`, `note`.
 - Filled parts: `arch`, `sunrise`, `peak`, `leaf`, `drop`, `house`, `heart`, `star`, `bolt`, `flame`, `bell`, `moon`, `chat`.
-- A part is one shape whose `shape` is the part's name. Alone it fills the grid in `primary`. It also takes `size`, its width from 8 to 28, and `colour`.
+- One part is the mark, alone or on a disc or a tile. Two parts would lie on top of each other, because every part is drawn centred.
+- A part is one shape whose `shape` is the part's name. Alone it fills the grid in `primary`. It takes `size`, its width from 8 to 28, and `colour`, and no other numbers.
 - Under a part: `circle` (cx, cy, r) for a disc or ring, `rect` (x, y, width, height, radius) for a tile or bar. A disc that fills the grid has cx 16, cy 16, r 15. A tile has x 2, y 2, width 28, height 28, radius 7. `text` is 1 to 3 letters in the heading typeface.
 - A part on a disc or tile takes a `size` of 16 to 18 and `"colour": "primary-foreground"`, or it can't be seen.
 
@@ -93,7 +94,7 @@ Call save_theme once with the brand and all the choices. This example is Kiln: t
     "people": "A hobby potter, on a phone, with clay on their hands.",
     "promise": "A free wheel in two taps.",
     "personality": "Earthy, unhurried, hand-made. Not corporate.",
-    "world": "Wet clay, a brick kiln's arch, a maker's stamp.",
+    "world": "Red-brown wet clay, a brick kiln's arch, a maker's brass stamp.",
     "name": "Kiln",
     "signature": "A slab heading on clay-coloured paper."
   },

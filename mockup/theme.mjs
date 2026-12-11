@@ -47,7 +47,7 @@ const brandLines = [
   { line: "people", guidance: "Who uses it, on what device, in what state of mind", example: "A hobby potter, on a phone, with clay on their hands." },
   { line: "promise", guidance: "The one thing it gives them that the alternatives don't", example: "A free wheel in two taps." },
   { line: "personality", guidance: "Three adjectives a competitor couldn't also claim, and one it is not", example: "Earthy, unhurried, hand-made. Not corporate." },
-  { line: "world", guidance: "Three real things found where it is used, with their colour or material", example: "Wet clay, a brick kiln's arch, a maker's stamp." },
+  { line: "world", guidance: "Three real things found where it is used, with their colour or material", example: "Red-brown wet clay, a brick kiln's arch, a maker's brass stamp." },
   { line: "name", guidance: "The user's name for it. If it has none, one short word that hints at the promise", example: "Kiln" },
   { line: "signature", guidance: "The one thing people will remember seeing, which follows from the lines before it", example: "A slab heading on clay-coloured paper." },
 ];
@@ -61,6 +61,12 @@ const allOf = new Intl.ListFormat("en-GB", { type: "conjunction" });
 const eitherOf = new Intl.ListFormat("en-GB", { type: "disjunction" });
 const hueOfEachColourWord = { red: 29, orange: 55, brown: 60, yellow: 100, gold: 88, green: 142, teal: 190, turquoise: 190, blue: 250, navy: 264, purple: 315, violet: 300, pink: 0 };
 const coloursAHueIsCalled = ["red", "orange", "yellow", "green", "teal", "blue", "purple", "pink"];
+const thingsNamedForTheirColour = [
+  "black", "white", "grey", "gray", "silver", "charcoal", "cream", "ivory", "beige", "tan", "khaki", "golden", "crimson", "scarlet", "maroon", "burgundy", "coral", "tomato", "rust", "terracotta",
+  "clay", "copper", "bronze", "brass", "amber", "mustard", "ochre", "sand", "olive", "lime", "moss", "forest", "mint", "sage", "emerald", "jade", "cyan", "aqua", "sky", "indigo", "lavender", "lilac",
+  "plum", "magenta", "rose", "peach", "salmon",
+];
+const anyColour = new RegExp(`\\b(${[...Object.keys(hueOfEachColourWord), ...thingsNamedForTheirColour].join("|")})\\b`, "i");
 const colourWords = new RegExp(`\\b(${Object.keys(hueOfEachColourWord).join("|")})\\b`, "g");
 const widestHueOfAColourWord = 35;
 const lightestDarkPage = 0.18;
@@ -89,7 +95,7 @@ export const themeInputSchema = {
     },
     headingWeight: { type: ["number", "null"], description: "Weight of headings, 100 to 900" },
     radius: { type: ["number", "null"], description: "Corner radius in pixels, 0 (square) to 32 (very round), by brand.personality: 0 strict, 4 precise, 10 neutral, 20 soft" },
-    logo: { type: ["array", "null"], items: { type: "object" }, description: `Shapes drawn in order on a 32 by 32 grid. Name a part and the tool draws it centred: ${logoPartNames.join(", ")}. A part takes size (its width, ${smallestPart} to ${largestPart}) and colour. For a disc or a tile under it: {"shape": "circle", "cx": 16, "cy": 16, "r": 15} or {"shape": "rect", "x": 2, "y": 2, "width": 28, "height": 28, "radius": 7}` },
+    logo: { type: ["array", "null"], items: { type: "object" }, description: `Shapes drawn in order on a 32 by 32 grid. Name one part and the tool draws it centred: ${logoPartNames.join(", ")}. A part takes size (its width, ${smallestPart} to ${largestPart}) and colour. For a disc or a tile under it: {"shape": "circle", "cx": 16, "cy": 16, "r": 15} or {"shape": "rect", "x": 2, "y": 2, "width": 28, "height": 28, "radius": 7}` },
   },
 };
 
@@ -196,6 +202,11 @@ function withBrandChanges(saved, given, notes) {
 
 const partsOfAnApp = /\b(checkbox|streak|counter|dashboard|button|screen|notification|chart|icon|widget|toggle|progress bar|progress ring)(e?s)?\b/i;
 
+const aHandheld = "(?:phone|mobile|tablet)s?";
+const aDesk = "(?:desktop|desk|laptop|computer)s?";
+const leadIn = "(?:(?:on|at|a|the|their) )*";
+const twoPlacesOfUse = new RegExp(`\\b${leadIn}(?:${aHandheld},? (?:or|and) ${leadIn}${aDesk}|${aDesk},? (?:or|and) ${leadIn}${aHandheld})\\b`, "i");
+
 const wordsOf = (sentence) => sentence.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
 function brandProblemsIn(brand, project) {
@@ -206,13 +217,16 @@ function brandProblemsIn(brand, project) {
   const everyThingInItsWorld = (brand.world ?? "").split(/,|;|\band\b/).map((thing) => thing.trim().replace(/\.$/, "")).filter((thing) => thing !== "");
   const thingsInItsWorld = everyThingInItsWorld.length;
   const thingsOfTheApp = everyThingInItsWorld.filter((thing) => partsOfAnApp.test(thing));
+  const bothPlaces = (brand.people ?? "").match(twoPlacesOfUse);
   const isMoreThanOneWord = /[a-z][A-Z]|\S[\s-]+\S/.test(brand.name ?? "");
   const wrongWithItsName = brand.name && (whatIsWrongWithTheName(brand.name) ?? (isMoreThanOneWord ? "is more than one word; unless the user chose it, give the product one short word that hints at what it promises" : null));
   return [
     copiedLines.length > 0 && `${allOf.format(copiedLines)} ${copiedLines.length > 1 ? "are the example's lines" : "is the example's line"}, about a pottery studio; write this product's own`,
     claimedByEveryone.length > 0 && `brand.personality has ${allOf.format(claimedByEveryone.map((adjective) => `"${adjective}"`))}, which every product claims; give three adjectives a competitor couldn't also claim`,
     brand.world && thingsInItsWorld < fewestThingsInAWorld && `brand.world names ${thingsInItsWorld} ${thingsInItsWorld === 1 ? "thing" : "things"}; name three real things you could touch where the product is used, each with its colour or material`,
+    brand.world && thingsInItsWorld >= fewestThingsInAWorld && thingsOfTheApp.length === 0 && !anyColour.test(brand.world) && `brand.world names no colour ("${brand.world}"); say the colour each thing has where the product is used, because primary is taken from one of them`,
     thingsOfTheApp.length > 0 && `brand.world names parts of the app (${allOf.format(thingsOfTheApp.map((thing) => `"${thing}"`))}); name three real things you could touch where the product is used, each with its colour or material`,
+    bothPlaces && `brand.people says "${bothPlaces[0]}", which is two places; say the one where the product is used most, because the page's navigation follows from it`,
     wrongWithItsName && `brand.name "${brand.name}" ${wrongWithItsName}, and keep project "${project}"`,
   ].filter(Boolean);
 }
@@ -256,6 +270,7 @@ function scaledAboutTheCentre(pathOfThePart, share) {
     .join(" ");
 }
 
+const numbersAPartDoesNotTake = ["cx", "cy", "r", "x", "y", "width", "height", "radius", "d"];
 const hasASizeOfAPart = (given) => isNumberBetween(given.size, smallestPart, largestPart);
 
 function asLogoPart(given, name) {
@@ -266,6 +281,7 @@ function asLogoPart(given, name) {
   const colour = [given.colour, given.color, ...(isLine ? [given.stroke, given.fill] : [given.fill])].find((value) => isLogoColour(value) && value !== "none");
   return {
     shape: "path",
+    part: name,
     d: share === 1 ? part.d : scaledAboutTheCentre(part.d, share),
     ...(isLine ? { fill: "none", stroke: colour ?? "primary", strokeWidth: toOneDecimal(Math.max(thinnestLineOfAPart, strokeOfALinePart * share)) } : colour && { fill: colour }),
     ...(isNumberBetween(given.opacity, 0, 1) && { opacity: given.opacity }),
@@ -282,7 +298,7 @@ function asLogoShape(given) {
     const radius = given.radius ?? given.rx;
     return { shape: kind, x: given.x, y: given.y, width: given.width, height: given.height, ...(isNumberBetween(radius, 0, 32) && { radius }), ...paintOf(given) };
   }
-  if (kind === "path" && typeof given.d === "string" && pathData.test(given.d)) return { shape: kind, d: given.d.trim(), ...paintOf(given) };
+  if (kind === "path" && typeof given.d === "string" && pathData.test(given.d)) return { shape: kind, ...(Object.hasOwn(logoParts, given.part) && { part: given.part }), d: given.d.trim(), ...paintOf(given) };
   if (kind === "text" && typeof given.text === "string" && given.text.trim()) {
     const placed = Object.fromEntries(Object.entries(placesOfLogoText).filter(([name, [least, most]]) => isNumberBetween(given[name], least, most)).map(([name]) => [name, given[name]]));
     return { shape: kind, text: [...given.text.trim()].slice(0, 3).join(""), ...placed, ...paintOf(given) };
@@ -311,6 +327,8 @@ function asLogo(given, notes) {
           ? `it has ${allOf.format(whatEachLogoShapeTakes[shapeItsNumbersMake])}, which make a ${shapeItsNumbersMake}, so call it ${shapeItsNumbersMake}`
           : `a ${kind} takes ${allOf.format(whatEachLogoShapeTakes[kind])}, as numbers on the 32 by 32 grid`
       }`;
+    const numbersOfAnotherShape = Object.hasOwn(logoParts, kind) ? numbersAPartDoesNotTake.filter((name) => shape[name] !== undefined) : [];
+    if (numbersOfAnotherShape.length > 0) notes.push(`logo shape ${index + 1}: the ${kind} is a part, which takes size and colour only, so its ${allOf.format(numbersOfAnotherShape)} were left out; set its width with size`);
     if (Object.hasOwn(logoParts, kind) && shape.size !== undefined && !hasASizeOfAPart(shape)) notes.push(`logo shape ${index + 1}: size ${JSON.stringify(shape.size)} isn't a number from ${smallestPart} to ${largestPart}, so the ${kind} is drawn at its full size`);
     if (!logoShape) notes.push(isMadeUp ? `logo shape ${index + 1} is a ${JSON.stringify(kind)}, which isn't a shape or a part: use ${everyShape}, or name a part: ${eitherOf.format(logoPartNames)}` : whatItLacks || `logo shape ${index + 1} isn't a ${everyShape} with numbers on the 32 by 32 grid`);
     return logoShape ? [logoShape] : [];
@@ -469,6 +487,12 @@ function moveInWords(across, down) {
 
 function logoProblemsIn(logo = []) {
   const problems = [];
+  const parts = logo.flatMap((shape, index) => (shape.part ? [{ number: String(index + 1), name: shape.part }] : []));
+  if (parts.length > 1) {
+    problems.push(
+      `shapes ${inWords.format(parts.map(({ number }) => number))} are the parts ${inWords.format(parts.map(({ name }) => name))}, and every part is drawn centred, so they lie on top of each other and none can be read; keep the one part that shows this product's idea`,
+    );
+  }
   const drawn = logo.map((shape, index) => {
     const fill = shape.fill ?? (shape.stroke ? "none" : shape.shape === "text" && index > 0 ? "primary-foreground" : "primary");
     return { number: index + 1, fill, paints: [fill, shape.stroke ?? "none"].filter((paint) => paint !== "none"), bounds: boundsOf(shape), isSolid: (shape.opacity ?? 1) === 1, isText: shape.shape === "text" };

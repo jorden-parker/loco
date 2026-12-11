@@ -28,15 +28,16 @@ const designRules = [
   "- Even: a Grid row must be full, so make the number of items a multiple of its columns: 3 or 6 items in 3 columns, never 4. Build the items of one Grid from the same components in the same order, so they match. Lay out side-by-side items with a Grid; a horizontal Stack is only for a row of buttons, badges or filters.",
   "- Width: a field stretched across the page looks broken. In a full-width Card, pair fields in a Grid of 2 columns. A short form, such as a sign-in, a confirmation or an empty state, is one Card with maxWidth sm and centered. A Table of more than 3 columns needs the full width, not a column of a Grid.",
   "- Emphasis: one primary Button per screen, counting the PageHeader action. Give every other Button variant secondary, and danger only for deleting. End a form with a horizontal Stack, justify end, holding Cancel (secondary) then the primary Button. Colour carries meaning: keep Badge and Alert for status.",
-  "- Numbers: show key numbers as Stat, 3 or 4 in a Grid of that many columns, never as Text in a Card.",
+  "- Numbers: a key number is a Stat, never Text in a Card.",
   '- Content: specific, realistic sample data: full names, formatted amounts such as $12,480, dates, 5 to 8 Table rows, a name on every Avatar. No lorem ipsum, "John Doe" or "Item 1". A Button label says what happens: "Save changes", "New invoice". A status word in a Table cell, such as Paid, Pending or Overdue, is shown as a coloured badge.',
-  "Page recipes, top to bottom, as starting points: put what this product's people come to do first, and name nav items and sections after its own things.",
-  "- Doing (habits, orders, bookings): PageHeader with its action, Card with today's items as a Table or Checkboxes, Grid of 3 Stat.",
-  "- Dashboard: PageHeader, Grid of 3 or 4 Stat, Card with a Table of what changed, Grid of 2 Cards.",
-  "- Browsing (a shop, recipes, a library): PageHeader, horizontal Stack of filters, Grid of 3 Cards, each an Image, a title and a line of Text.",
-  "- List: PageHeader with its action, Card with a Table, Pagination.",
-  "- Form or settings: PageHeader, then one Card per group of fields, with a title and a description, its buttons last.",
-  "- Detail: PageHeader named after the thing, Grid of 2 Cards (its facts, its activity), Card with a Table of related items.",
+  "Sections: put first what this product's people come to do, straight under the PageHeader. Choose each section's component by what it holds, and name sections after the product's own things.",
+  "- Things to tick off (habits, tasks, a packing list): a Card holding a Stack of Checkbox, one per thing.",
+  "- Things with the same facts, to scan (jobs, invoices, orders): a Card with a Table.",
+  "- Things chosen by looking (a shop, recipes, places): a Grid of 3 Cards, each an Image, a title and a line of Text.",
+  "- Numbers to watch (takings, stock, visits): a Grid of 3 or 4 Stat, on a page whose job is watching them.",
+  "- One goal with an end (a streak, a budget): a Progress with value and max.",
+  "- Fields to fill in: one Card per group, with a title and a description, its buttons last.",
+  "- One thing in detail: a Grid of 2 Cards, its facts and its activity.",
 ];
 
 function describeType(jsonSchema) {
@@ -256,7 +257,7 @@ function withTidyElements(flat, notes) {
         tidy.props[name] = others[name];
         delete tidy[name];
       }
-      if (propNames.includes("name")) tidy.props.name ??= key;
+      if (propNames.includes("name") && type !== "Logo") tidy.props.name ??= key;
       tidy.children = (Array.isArray(children) ? children : []).filter((child) => {
         if (kept.has(child)) return true;
         if (!(child in flat.elements)) notes.push(`"${key}" lists the child ${JSON.stringify(child)}, which isn't defined, so it was left out`);
@@ -391,12 +392,14 @@ function designProblems(spec) {
   const statLabelsByTheirValue = new Map();
   const visited = new Set();
   let hasPageHeader = false;
-  const isAPhonePage = spec.elements[spec.root].type === "AppShell" && spec.elements[spec.root].props.navigation === "tabs";
+  const isInAnAppShell = spec.elements[spec.root].type === "AppShell";
+  const isAPhonePage = isInAnAppShell && spec.elements[spec.root].props.navigation === "tabs";
   const visit = (key, isNarrow, columnsShared, cardAround) => {
     if (visited.has(key)) return;
     visited.add(key);
     const { type, props, children } = spec.elements[key];
     const inside = children.map((child) => spec.elements[child]);
+    if (type === "Logo" && isInAnAppShell) problems.push("the Logo is inside an AppShell, which already shows the mark and the name beside its nav, so the page shows them twice; take the Logo out");
     const isRow = type === "Stack" && props.direction === "horizontal";
     const columns = type === "Grid" ? Math.max(1, Math.min(6, props.columns ?? 1)) : 1;
     if (inside.length > 1 && inside.length % columns !== 0) {

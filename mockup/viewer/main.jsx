@@ -31,6 +31,12 @@ function FullWidthStack({ props, ...rest }) {
   return <ShadcnStack {...rest} props={{ ...props, align, className: isRow ? cardsAndFieldsShareARow : buttonsKeepTheirWidth }} />;
 }
 
+const ShadcnProgress = shadcnComponents.Progress;
+
+function ProgressAsAShareOfItsMax({ props, ...rest }) {
+  return <ShadcnProgress {...rest} props={props.max > 0 ? { ...props, value: (props.value / props.max) * 100 } : props} />;
+}
+
 const ShadcnCard = shadcnComponents.Card;
 const narrowCardWidths = ["sm", "md", "lg"];
 const roomBetweenFields = "[&>[data-slot=card-content]]:gap-4";
@@ -189,7 +195,7 @@ function TableWithStatusBadges({ props }) {
 }
 
 const { registry } = defineRegistry(catalog, {
-  components: { ...shadcnComponents, Card: CardWithRoomyContent, Grid: ResponsiveGrid, Stack: FullWidthStack, Table: TableWithStatusBadges, AppShell, Logo, PageHeader, Stat },
+  components: { ...shadcnComponents, Card: CardWithRoomyContent, Grid: ResponsiveGrid, Progress: ProgressAsAShareOfItsMax, Stack: FullWidthStack, Table: TableWithStatusBadges, AppShell, Logo, PageHeader, Stat },
 });
 const componentsThatShowOnlyABoundValue = new Set(["Input", "Textarea", "Select", "Radio", "Slider", "ToggleGroup", "Tabs", "ButtonGroup"]);
 const propsThatHoldAValue = ["value", "selected"];

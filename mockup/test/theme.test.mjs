@@ -534,6 +534,28 @@ test("a dark page saved as the light palette is answered with the same colours a
   assert.doesNotMatch(paper.text, /is a dark page/);
 });
 
+test("a People line that names both a phone and a desk is pointed out, because the page's navigation follows from where the product is used", async () => {
+  const directory = await newMockupsFolder();
+  const hedged = await saveTheme({ directory, input: { ...sunrise, project: "habits", brand: { ...crumb, people: "People wanting to improve themselves, on phone or desktop, wanting something encouraging without pressure." } } });
+  assert.ok(hedged.text.includes(`- brand.people says "on phone or desktop", which is two places; say the one where the product is used most, because the page's navigation follows from it`), hedged.text);
+  const turnedRound = await saveTheme({ directory, input: { project: "habits", brand: { people: "Shop owners at their laptop and their phone." } } });
+  assert.match(turnedRound.text, /brand\.people says "at their laptop and their phone", which is two places/);
+  const placed = await saveTheme({ directory, input: { project: "habits", brand: { people: "People building a habit, on their phone in a spare minute." } } });
+  assert.doesNotMatch(placed.text, /two places/);
+});
+
+test("a World line that names no colour is pointed out, because primary is taken from one of its things", async () => {
+  const directory = await newMockupsFolder();
+  const plain = await saveTheme({ directory, input: { ...sunrise, project: "ready", brand: { ...crumb, world: "Bike frames, repair tools, customer delivery notes." } } });
+  assert.ok(plain.text.includes(`- brand.world names no colour ("Bike frames, repair tools, customer delivery notes."); say the colour each thing has where the product is used, because primary is taken from one of them`), plain.text);
+  for (const world of ["A grease rag in orange, steel racks, a chalk board by the door.", "A copper pipe, a rust-stained van floor, a paper job sheet.", "Wet clay, a brick kiln's arch, a maker's stamp.", "A flour sack, a chalk price board, a brass scale."]) {
+    const coloured = await saveTheme({ directory, input: { project: "ready", brand: { world } } });
+    assert.doesNotMatch(coloured.text, /names no colour/, world);
+  }
+  const ofTheApp = await saveTheme({ directory, input: { project: "ready", brand: { world: "Calendar days, streak counters, habit checkboxes." } } });
+  assert.doesNotMatch(ofTheApp.text, /names no colour/);
+});
+
 test("a world made of parts of the app is pointed out, because the typeface and colour come from real things", async () => {
   const directory = await newMockupsFolder();
   const ofTheApp = await saveTheme({ directory, input: { ...sunrise, project: "habits", brand: { ...crumb, world: "Calendar days, streak counters, habit checkboxes." } } });
@@ -552,11 +574,11 @@ test("a logo part named as a shape is drawn as that part, centred, in its own pa
   const line = await saveTheme({ directory, input: { ...sunrise, project: "racks", logo: [{ shape: "wheel" }] } });
   assert.doesNotMatch(line.text, /Left out|Logo to fix/);
   assert.deepEqual(await savedLogoOf(directory, "racks"), [
-    { shape: "path", d: "M5 16 A11 11 0 1 0 27 16 A11 11 0 1 0 5 16 Z M16 5 L16 27 M6.5 10.5 L25.5 21.5 M6.5 21.5 L25.5 10.5", fill: "none", stroke: "primary", strokeWidth: 3.5 },
+    { shape: "path", part: "wheel", d: "M5 16 A11 11 0 1 0 27 16 A11 11 0 1 0 5 16 Z M16 5 L16 27 M6.5 10.5 L25.5 21.5 M6.5 21.5 L25.5 10.5", fill: "none", stroke: "primary", strokeWidth: 3.5 },
   ]);
   const filled = await saveTheme({ directory, input: { project: "racks", logo: [{ shape: "leaf", fill: "primary", strokeWidth: 4, stroke: "none" }] } });
   assert.doesNotMatch(filled.text, /Left out|Logo to fix/);
-  assert.deepEqual(await savedLogoOf(directory, "racks"), [{ shape: "path", d: "M5 27 Q5 5 27 5 Q27 27 5 27 Z", fill: "primary" }]);
+  assert.deepEqual(await savedLogoOf(directory, "racks"), [{ shape: "path", part: "leaf", d: "M5 27 Q5 5 27 5 Q27 27 5 27 Z", fill: "primary" }]);
 });
 
 test("a logo part takes a size and a colour, so it can sit on a disc or a tile", async () => {
@@ -575,6 +597,20 @@ test("a logo part takes a size and a colour, so it can sit on a disc or a tile",
   assert.equal((await savedLogoOf(directory, "racks"))[1].fill, "primary-foreground");
   const tooBig = await saveTheme({ directory, input: { project: "racks", logo: [{ shape: "heart", size: 60 }] } });
   assert.ok(tooBig.text.includes("- logo shape 1: size 60 isn't a number from 8 to 28, so the heart is drawn at its full size"), tooBig.text);
+});
+
+test("two parts in one logo are reported, because every part is drawn centred and they land on top of each other", async () => {
+  const directory = await newMockupsFolder();
+  const tile = { shape: "rect", x: 2, y: 2, width: 28, height: 28, radius: 6 };
+  const stacked = [tile, { shape: "wheel", cx: 16, cy: 16, r: 10, fill: "primary-foreground" }, { shape: "bolt", cx: 16, cy: 16, r: 7, fill: "primary-foreground" }, { shape: "check", cx: 16, cy: 16, r: 10, fill: "primary-foreground" }];
+  const report = await saveTheme({ directory, input: { ...sunrise, project: "ready", logo: stacked } });
+  assert.match(report.text, /Logo to fix[^\n]*\n(- [^\n]*\n)*- shapes 2, 3 and 4 are the parts wheel, bolt and check, and every part is drawn centred, so they lie on top of each other and none can be read; keep the one part that shows this product's idea/);
+  assert.match(report.text, /Left out[^\n]*\n(- [^\n]*\n)*- logo shape 2: the wheel is a part, which takes size and colour only, so its cx, cy and r were left out; set its width with size/);
+  assert.match(report.text, /- logo shape 3: the bolt is a part, which takes size and colour only, so its cx, cy and r were left out/);
+  const later = await saveTheme({ directory, input: { project: "ready", radius: 4 } });
+  assert.match(later.text, /- shapes 2, 3 and 4 are the parts wheel, bolt and check/);
+  const one = await saveTheme({ directory, input: { project: "ready", logo: [tile, { shape: "wheel", size: 18, colour: "primary-foreground" }] } });
+  assert.doesNotMatch(one.text, /Left out|Logo to fix/);
 });
 
 test("a made-up logo shape is answered with the shapes and with the parts by name", async () => {

@@ -26,5 +26,9 @@ const pageComponentDefinitions = {
   },
 };
 
-export const componentDefinitions = { ...pageComponentDefinitions, ...shadcnComponentDefinitions };
+export const componentDefinitions = {
+  ...pageComponentDefinitions,
+  ...shadcnComponentDefinitions,
+  Progress: { ...shadcnComponentDefinitions.Progress, description: "Progress bar: value out of max, or out of 100 with no max" },
+};
 export const catalog = defineCatalog(schema, { components: componentDefinitions, actions: {} });
