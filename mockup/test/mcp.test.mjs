@@ -63,6 +63,19 @@ test("the mcp server speaks the protocol and offers show_mockup", async () => {
     await lstat(join(client.mockupsFolder, basename(client.project).toLowerCase(), "login.json"));
     assert.ok(tools[0].description.includes(client.mockupsFolder));
 
+    assert.equal(tools[3].name, "change_mockup");
+    assert.deepEqual(tools[3].inputSchema.required, ["name", "changes"]);
+    assert.deepEqual(tools[3].inputSchema.properties.changes.items.properties.do.enum, ["set", "remove", "replace", "add", "move"]);
+    const changed = (await client.request("tools/call", {
+      name: "change_mockup",
+      arguments: { name: "login", changes: [{ do: "set", id: "button-1", props: { label: "Sign in now" } }] },
+    })).result;
+    assert.equal(changed.isError, false, changed.content[0].text);
+    assert.match(changed.content[0].text, /^Changed "login": 1 change made\. Showing "login" at /);
+    assert.equal(JSON.parse(await readFile(join(client.mockupsFolder, basename(client.project).toLowerCase(), "login.json"), "utf8")).root.props.label, "Sign in now");
+    const withoutChanges = (await client.request("tools/call", { name: "change_mockup", arguments: { name: "login" } })).result;
+    assert.equal(withoutChanges.isError, true);
+
     const sentAsText = (await client.request("tools/call", {
       name: "show_mockup",
       arguments: { name: "login", theme: "green", look: "bold", spec: JSON.stringify({ type: "Button", props: { label: "Log in" } }) },
@@ -86,7 +99,7 @@ test("the mcp server speaks the protocol and offers show_mockup", async () => {
     assert.equal(brief.isError, false, brief.content[0].text);
     await lstat(join(client.mockupsFolder, "notes", "brief.md"));
 
-    assert.deepEqual(tools.map((tool) => tool.name), ["show_mockup", "save_brief", "save_theme"]);
+    assert.deepEqual(tools.map((tool) => tool.name), ["show_mockup", "save_brief", "save_theme", "change_mockup"]);
     const theme = (await client.request("tools/call", { name: "save_theme", arguments: { colours: { primary: "#1D4ED8" }, radius: 4 } })).result;
     assert.equal(theme.isError, false, theme.content[0].text);
     assert.deepEqual(JSON.parse(await readFile(join(client.mockupsFolder, basename(client.project).toLowerCase(), "theme.json"), "utf8")), { colours: { primary: "#1d4ed8" }, radius: 4 });

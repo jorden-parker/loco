@@ -19,7 +19,7 @@ def status_line_tool_call(body):
 
 def mockup_tool_call(body, tool_names):
     transcript = json.dumps(body["messages"]).replace('\\"', '"')
-    request = re.search(r'call (show_mockup|save_brief|save_theme) with (\{.*?\}) now', transcript)
+    request = re.search(r'call (show_mockup|change_mockup|save_brief|save_theme) with (\{.*?\}) now', transcript)
     names = [name for name in tool_names if request and name.endswith(request.group(1))]
     if not request or not names or '"type": "tool_result"' in transcript:
         return None
@@ -47,7 +47,7 @@ def anthropic_events(model, tool_call):
 
 def pi_tool_call(body):
     transcript = json.dumps(body["messages"])
-    request = re.search(r'call (read|write|bash|show_mockup|save_brief|save_theme) with (\{.*?\}) now', transcript.replace('\\"', '"'))
+    request = re.search(r'call (read|write|bash|show_mockup|change_mockup|save_brief|save_theme) with (\{.*?\}) now', transcript.replace('\\"', '"'))
     if not request or '"role": "tool"' in transcript:
         return None
     return {"name": request.group(1), "arguments": request.group(2)}

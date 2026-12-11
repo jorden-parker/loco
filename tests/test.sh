@@ -429,6 +429,8 @@ echo "ok: pi asks before bash touches outside the project"
 grep -q 'Showing "pi-screen"' <<<"$(pi_tool show_mockup "{\"name\": \"pi-screen\", \"spec\": {\"root\": \"go\", \"elements\": {\"go\": {\"type\": \"Button\", \"props\": {\"label\": \"Go\"}}}}}")" && jq -e '.root.props.label == "Go"' "$LOCO_HOME/mockups/pi-project/pi-screen.json" >/dev/null || { echo "FAIL: pi shows a mockup" >&2; exit 1; }
 grep -q '"Go"' <<<"$(pi_tool read "{\"path\": \"$LOCO_HOME/mockups/pi-project/pi-screen.json\"}")" || { echo "FAIL: pi reads loco's mockups folder" >&2; exit 1; }
 echo "ok: pi reads loco's mockups folder"
+grep -q 'Changed "pi-screen": 1 change made' <<<"$(pi_tool change_mockup "{\"name\": \"pi-screen\", \"changes\": [{\"do\": \"set\", \"id\": \"button-1\", \"props\": {\"label\": \"Start\"}}]}")" && jq -e '.root.props.label == "Start"' "$LOCO_HOME/mockups/pi-project/pi-screen.json" >/dev/null || { echo "FAIL: pi changes a mockup by element id" >&2; exit 1; }
+echo "ok: pi changes a mockup by element id"
 pi_tool write "{\"path\": \"$LOCO_HOME/mockups/pi-project/written.json\", \"content\": \"x\"}" >/dev/null
 [[ ! -e $LOCO_HOME/mockups/pi-project/written.json ]] || { echo "FAIL: pi asks before writing to loco's mockups folder" >&2; exit 1; }
 echo "ok: pi asks before writing to loco's mockups folder"

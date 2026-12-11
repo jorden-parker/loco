@@ -493,6 +493,16 @@ function logoProblemsIn(logo = []) {
       `shapes ${inWords.format(parts.map(({ number }) => number))} are the parts ${inWords.format(parts.map(({ name }) => name))}, and every part is drawn centred, so they lie on top of each other and none can be read; keep the one part that shows this product's idea`,
     );
   }
+  logo.forEach((shape, index) => {
+    const partBefore = logo.slice(0, index).findLast((earlier) => earlier.part);
+    const isFilledAndSolid = ["circle", "rect"].includes(shape.shape) && (shape.fill ?? (shape.stroke ? "none" : "primary")) !== "none" && (shape.opacity ?? 1) === 1;
+    if (!partBefore || !isFilledAndSolid) return;
+    const [over, under] = [boundsOf(shape), boundsOf(partBefore)];
+    const isOverThePart = over.left < under.right && over.right > under.left && over.top < under.bottom && over.bottom > under.top;
+    const paintOfThePart = partBefore.fill && partBefore.fill !== "none" ? partBefore.fill : (partBefore.stroke ?? "primary");
+    const hidesThePart = (shape.fill ?? "primary") === paintOfThePart || holds(over, under);
+    if (isOverThePart && hidesThePart) problems.push(`shape ${index + 1}, a ${shape.shape}, comes after the ${partBefore.part} and is drawn over it, so it hides the ${partBefore.part}; write the ${shape.shape} first, then the ${partBefore.part} in primary-foreground`);
+  });
   const drawn = logo.map((shape, index) => {
     const fill = shape.fill ?? (shape.stroke ? "none" : shape.shape === "text" && index > 0 ? "primary-foreground" : "primary");
     return { number: index + 1, fill, paints: [fill, shape.stroke ?? "none"].filter((paint) => paint !== "none"), bounds: boundsOf(shape), isSolid: (shape.opacity ?? 1) === 1, isText: shape.shape === "text" };

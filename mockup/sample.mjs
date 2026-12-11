@@ -10,8 +10,8 @@ const minutesAllowedPerSample = 30;
 const unattended = "Don't ask me anything first; choose the look yourself.";
 const ownSettingNames = ["only", "out", "samples"];
 const sampleName = /^[a-z0-9-]+$/;
-const showMockupTool = /show_mockup$/;
-const shownMockup = /^Showing (?:only the first part of )?"[^"]*" at \S+\/#([a-z0-9-]+)\/([a-z0-9-]+)/m;
+const showMockupTool = /(?:show|change)_mockup$/;
+const shownMockup = /^(?:Changed "[^"]*": \d+ changes? made\. )?Showing (?:only the first part of )?"[^"]*" at \S+\/#([a-z0-9-]+)\/([a-z0-9-]+)/m;
 const librarySpec = `# Bookshelf
 
 A lending desk app for a small public library, used by two or three staff on a desktop computer.
@@ -136,7 +136,7 @@ function runSample(sample, locoArguments, runFolder) {
   return new Promise((done) => {
     const loco = spawn(
       join(repository, "bin", "loco"),
-      [...locoArguments, "--output-format", "stream-json", "--verbose", "--allowedTools", "mcp__mockup__show_mockup", "mcp__mockup__save_theme", "Skill", "Read", "-p", `/loco:mockup ${sample.prompt}. ${unattended}`],
+      [...locoArguments, "--output-format", "stream-json", "--verbose", "--allowedTools", "mcp__mockup__show_mockup", "mcp__mockup__change_mockup", "mcp__mockup__save_theme", "Skill", "Read", "-p", `/loco:mockup ${sample.prompt}. ${unattended}`],
       {
         cwd: join(runFolder, "work", sample.name),
         env: { ...process.env, LOCO_HOME: join(runFolder, "home"), CLAUDE_CONFIG_DIR: join(runFolder, "claude-home") },

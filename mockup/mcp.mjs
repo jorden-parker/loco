@@ -1,6 +1,6 @@
 import { basename, join } from "node:path";
 import { createInterface } from "node:readline";
-import { lookNames, saveTheme, startStudio, themeInputSchema, themeNames, themeToolDescription, toolDescription } from "./studio.mjs";
+import { changeInputSchema, changeToolDescription, lookNames, saveTheme, startStudio, themeInputSchema, themeNames, themeToolDescription, toolDescription } from "./studio.mjs";
 import { briefInputSchema, briefToolDescription, saveBrief } from "./brief.mjs";
 
 const mockupsFolder = process.argv[2] ?? join(process.cwd(), "mockups");
@@ -22,6 +22,7 @@ const showMockupTool = {
 };
 const saveBriefTool = { name: "save_brief", description: briefToolDescription(mockupsFolder), inputSchema: briefInputSchema };
 const saveThemeTool = { name: "save_theme", description: themeToolDescription(mockupsFolder), inputSchema: themeInputSchema };
+const changeMockupTool = { name: "change_mockup", description: changeToolDescription(), inputSchema: changeInputSchema };
 let studio;
 
 class ProtocolError extends Error {
@@ -44,6 +45,14 @@ async function callTool({ name, arguments: input } = {}) {
     const result = await saveTheme({ directory: mockupsFolder, input, defaultProject: basename(process.cwd()) });
     return textResult(result.text, result.isError);
   }
+  if (name === changeMockupTool.name) {
+    if (typeof input?.name !== "string" || !Array.isArray(input.changes) || !["string", "undefined"].includes(typeof input.project)) {
+      return textResult("change_mockup needs a string name, a list of changes and, if given, a string project.", true);
+    }
+    studio ??= await startStudio({ directory: mockupsFolder, defaultProject: basename(process.cwd()) });
+    const result = await studio.change(input.name, input.changes, input.project);
+    return textResult(result.text, result.isError);
+  }
   if (name !== showMockupTool.name) throw new ProtocolError(-32602, `Unknown tool: ${name}`);
   if (typeof input?.name !== "string" || input.spec === undefined || !["string", "undefined"].includes(typeof input.project)) {
     return textResult("show_mockup needs a string name, a spec and, if given, a string project.", true);
@@ -60,7 +69,7 @@ const handlers = {
     serverInfo: { name: "mockup", version: "1.0.0" },
   }),
   ping: () => ({}),
-  "tools/list": () => ({ tools: [showMockupTool, { ...saveBriefTool, description: briefToolDescription(mockupsFolder) }, saveThemeTool] }),
+  "tools/list": () => ({ tools: [showMockupTool, { ...saveBriefTool, description: briefToolDescription(mockupsFolder) }, saveThemeTool, changeMockupTool] }),
   "tools/call": callTool,
 };
 

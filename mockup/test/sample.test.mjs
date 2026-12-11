@@ -10,9 +10,9 @@ const toolCall = (id, name) => ({ type: "assistant", message: { content: [{ type
 const toolResult = (id, text, isError) => ({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, content: [{ type: "text", text }], is_error: isError }] } });
 const transcriptOf = (events) => events.map((event) => JSON.stringify(event)).join("\n");
 
-const designProblems = 'Design problems to fix, by showing an improved spec once:\n- 2 primary buttons ("Buy", "Sell") compete for attention; keep the main one and give the rest variant secondary\n- the Table has only 2 rows; show 5 to 8 realistic rows';
-const layoutProblems = 'Layout problems to fix, by showing an improved spec once:\n- phone width: the part showing "Outstanding" runs 20px past the right edge of the screen';
-const accessibilityProblems = 'Accessibility problems to fix (WCAG 2.2 AA). Fix colours with save_theme and everything else in the spec:\n- "Paid" has a contrast of 3.9:1 (#766d64 on #e8e1d8) and needs 4.5:1';
+const designProblems = 'Design problems to fix, once, with change_mockup:\n- 2 primary buttons ("Buy", "Sell") compete for attention; keep the main one and give the rest variant secondary\n- the Table has only 2 rows; show 5 to 8 realistic rows';
+const layoutProblems = 'Layout problems to fix, once, with change_mockup:\n- phone width: the part showing "Outstanding" runs 20px past the right edge of the screen';
+const accessibilityProblems = 'Accessibility problems to fix (WCAG 2.2 AA). Fix colours with save_theme and everything else with change_mockup:\n- "Paid" has a contrast of 3.9:1 (#766d64 on #e8e1d8) and needs 4.5:1';
 const repairs = 'Repaired while showing it:\n- "page" lists the child "gone", which isn\'t defined, so it was left out';
 
 test("a transcript is summed up as calls, mockups not shown, repairs and the problems left in each mockup", () => {
@@ -78,11 +78,22 @@ test("--help says how to run it and names the samples, without running any", asy
 });
 
 test("a mockup shown only in part is still listed, and isn't counted as not shown", () => {
-  const firstPartOnly = `Showing only the first part of "board" at http://127.0.0.1:4747/#shop/board (saved to /mockups/shop/board.json): the rest of its spec could not be read and was left out, so this mockup is not done. Fix what "Repaired while showing it" lists, then send the whole spec again.\n${repairs}`;
+  const firstPartOnly = `Showing only the first part of "board" at http://127.0.0.1:4747/#shop/board (saved to /mockups/shop/board.json): the rest of its spec could not be read and was left out, so this mockup is not done. Its first part is saved: add each missing section with change_mockup, one at a time, and don't send the whole spec again.\n${repairs}`;
   const summary = summaryOf(transcriptOf([toolCall("cut", "mcp__mockup__show_mockup"), toolResult("cut", firstPartOnly)]));
   assert.equal(summary.notShown, 0);
   assert.equal(summary.repaired, 1);
   assert.deepEqual(summary.mockups.map(({ project, name }) => `${project}/${name}`), ["shop/board"]);
+});
+
+test("a mockup changed with change_mockup is counted as a call, and the problems left are those of its last result", () => {
+  const changed = `Changed "plans": 2 changes made. ${shown("shop", "plans", "Layout check: no problems at desktop or phone width.")}`;
+  const refused = 'Nothing was changed in "plans". Fix these and call change_mockup again:\n- change 1: no element has the id "card-9"\nElements, by id: card-1';
+  const summary = summaryOf(
+    transcriptOf([toolCall("first", "mcp__mockup__show_mockup"), toolResult("first", shown("shop", "plans", designProblems)), toolCall("second", "mcp__mockup__change_mockup"), toolResult("second", refused, true), toolCall("third", "mcp__mockup__change_mockup"), toolResult("third", changed)]),
+  );
+  assert.equal(summary.calls, 3);
+  assert.equal(summary.notShown, 1);
+  assert.deepEqual(summary.mockups.map(({ project, name, design }) => `${project}/${name}: ${design.length}`), ["shop/plans: 0"]);
 });
 
 test("a mockup shown again with nothing changed is still listed, and isn't counted as not shown", () => {

@@ -175,7 +175,7 @@ function parseLeniently(text) {
           : leavesAnElementOpen
             ? ": the next element starts there, but the one before it was never closed. An element with no children ends }}, and one with children ends ]}, before the comma. So"
             : ", so";
-      return { value, isCutShort: true, repair: `${extraClosersAfterElements > 0 ? `${whatWasRepaired}. It then ` : ""}broke after ${JSON.stringify(balanced.slice(Math.max(0, lastWholePart - 40), lastWholePart + 1))}${cause} everything after that was left out; send the whole spec again as strict JSON to show the rest` };
+      return { value, isCutShort: true, repair: `${extraClosersAfterElements > 0 ? `${whatWasRepaired}. It then ` : ""}broke after ${JSON.stringify(balanced.slice(Math.max(0, lastWholePart - 40), lastWholePart + 1))}${cause} everything after that was left out` };
     } catch {}
   }
   return null;
@@ -537,4 +537,118 @@ function withOneElementPerLine(element, indent = "") {
 
 export function savedFileFor(spec, theme, look) {
   return `{"theme":${JSON.stringify(theme)},"look":${JSON.stringify(look)},"root":\n${withOneElementPerLine(asTree(spec))}\n}\n`;
+}
+
+const kindsOfChange = ["set", "remove", "replace", "add", "move"];
+
+export const changeInputSchema = {
+  type: "object",
+  properties: {
+    name: { type: "string", description: "The mockup's name, as given to show_mockup" },
+    changes: {
+      type: "array",
+      description: "The changes, made in order",
+      items: {
+        type: "object",
+        properties: {
+          do: {
+            type: "string",
+            enum: kindsOfChange,
+            description: "set: change props of the element id. remove: take the element id out, with what it holds. replace: put element where id is. add: put element on the page, after one element or into one. move: move the element id, after one element or into one",
+          },
+          id: { type: "string", description: 'The element to change, by its id under "Elements, by id", such as card-1' },
+          props: { type: "object", description: "For set: only the props that change. null takes a prop away" },
+          element: { description: "For replace and add: the new element {type, props, children}" },
+          after: { type: "string", description: "For add and move: the id of the element it comes right after" },
+          into: { type: "string", description: "For add and move: the id of the element that holds it, as its last child. Give after or into" },
+        },
+        required: ["do"],
+      },
+    },
+    project: { type: "string", description: "The project, as given to show_mockup. Leave out to use the current folder's name" },
+  },
+  required: ["name", "changes"],
+};
+
+export function changeToolDescription() {
+  return [
+    "Change a mockup that show_mockup has shown, without sending its spec again. Use it for every fix: it changes only the elements you name, so the rest of the page stays as it is and can't break.",
+    'Each element has an id, such as card-1 or table-1. show_mockup and change_mockup list them under "Elements, by id", where an element is followed by the ones it holds, in square brackets.',
+    'One call makes one or more changes: {"do": "set", "id": …, "props": {…}} changes props, {"do": "remove", "id": …} takes an element out, {"do": "replace", "id": …, "element": {…}} swaps it for a new one, {"do": "add", "element": {…}, "after": …} adds one after another ("into" adds it as the last child), and {"do": "move", "id": …, "after": …} moves one.',
+    "The answer shows the page again with its checks, and lists the ids as they are now.",
+  ].join("\n");
+}
+
+function elementsById(root) {
+  const numberOfEachType = new Map();
+  const found = new Map();
+  const visit = (element) => {
+    const base = typeof element.type === "string" ? element.type.toLowerCase() : "element";
+    numberOfEachType.set(base, (numberOfEachType.get(base) ?? 0) + 1);
+    found.set(`${base}-${numberOfEachType.get(base)}`, element);
+    for (const child of element.children ?? []) visit(child);
+  };
+  visit(root);
+  return found;
+}
+
+export function outlineOf(root) {
+  const idOf = new Map([...elementsById(root)].map(([id, element]) => [element, id]));
+  const written = (element) => {
+    const title = element.type === "Card" && element.props?.title ? ` ${JSON.stringify(element.props.title)}` : "";
+    return `${idOf.get(element)}${title}${element.children?.length ? ` [${element.children.map(written).join(", ")}]` : ""}`;
+  };
+  return written(root);
+}
+
+export const outlineOfSpec = (spec) => outlineOf(asTree(spec));
+
+export function changedTree(savedRoot, changes) {
+  if (!Array.isArray(changes) || changes.length === 0) return { problems: ['changes must be a list of at least one change, such as {"do": "set", "id": "card-1", "props": {"title": "Today"}}'] };
+  const page = { children: [structuredClone(savedRoot)] };
+  const byId = elementsById(page.children[0]);
+  const holderOf = (wanted, within = page) => ((within.children ?? []).includes(wanted) ? within : ((within.children ?? []).map((child) => holderOf(wanted, child)).find(Boolean) ?? null));
+  const holds = (element, wanted) => element === wanted || (element.children ?? []).some((child) => holds(child, wanted));
+  const problems = [];
+  changes.forEach((change, index) => {
+    const say = (problem) => problems.push(`change ${index + 1}: ${problem}`);
+    if (!isRecord(change) || !kindsOfChange.includes(change.do)) return say(`"do" is ${JSON.stringify(change?.do)}, which is not one of ${eitherOf.format(kindsOfChange)}`);
+    const found = (id) => byId.get(id) ?? (say(`no element has the id ${JSON.stringify(id)}`), null);
+    const target = change.do === "add" ? null : found(change.id);
+    if (change.do !== "add" && !target) return;
+    const holder = target && holderOf(target);
+    if (change.do === "set") {
+      if (!isRecord(change.props)) return say('set needs "props", the props to change');
+      target.props = Object.fromEntries(Object.entries({ ...target.props, ...change.props }).filter(([, value]) => value !== null));
+      return;
+    }
+    if (change.do === "remove" || change.do === "move") {
+      if (!holder) return say(`${change.id} was taken out by an earlier change`);
+      if (holder === page) return say(`${change.id} is the root of the page, so it can't be ${change.do === "remove" ? "removed" : "moved"}; change its props with set`);
+    }
+    if (change.do === "remove") {
+      holder.children = holder.children.filter((child) => child !== target);
+      return;
+    }
+    const given = typeof change.element === "string" ? parseLeniently(change.element)?.value : change.element;
+    const element = change.do === "move" ? target : given;
+    if (!isRecord(element) || typeof element.type !== "string") return say(`${change.do} needs "element", the new element {type, props, children}`);
+    if (change.do === "replace") {
+      if (!holder) return say(`${change.id} was taken out by an earlier change`);
+      holder.children = holder.children.map((child) => (child === target ? element : child));
+      return;
+    }
+    if (change.after === undefined && change.into === undefined) return say(`${change.do} needs "after" or "into", the id of the element it comes after or goes into`);
+    const anchor = found(change.after ?? change.into);
+    if (!anchor) return;
+    if (change.do === "move" && holds(target, anchor)) return say(`${change.id} can't be moved after or into itself or an element it holds`);
+    const newHolder = change.after === undefined ? anchor : holderOf(anchor);
+    if (!newHolder) return say(`${change.after} was taken out by an earlier change`);
+    if (newHolder === page) return say(`${change.after} is the root of the page, so nothing comes after it; use "into": ${JSON.stringify(change.after)}`);
+    if (change.do === "move") holder.children = holder.children.filter((child) => child !== target);
+    const siblings = newHolder.children ?? [];
+    const place = change.after === undefined ? siblings.length : siblings.indexOf(anchor) + 1;
+    newHolder.children = [...siblings.slice(0, place), element, ...siblings.slice(place)];
+  });
+  return { root: page.children[0], problems };
 }

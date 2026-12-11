@@ -2,7 +2,7 @@ import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { Type } from "@earendil-works/pi-ai";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { lookNames, saveTheme, startStudio, themeInputSchema, themeNames, themeToolDescription, toolDescription } from "../mockup/dist/studio.mjs";
+import { changeInputSchema, changeToolDescription, lookNames, saveTheme, startStudio, themeInputSchema, themeNames, themeToolDescription, toolDescription } from "../mockup/dist/studio.mjs";
 import { briefInputSchema, briefToolDescription, saveBrief } from "../mockup/dist/brief.mjs";
 
 const mockupsFolder = join(process.env.LOCO_HOME ?? join(homedir(), ".loco"), "mockups");
@@ -24,6 +24,19 @@ export default function (pi: ExtensionAPI) {
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
       studio ??= await startStudio({ directory: mockupsFolder });
       const result = await studio.show(params.name, params.spec, params.project ?? basename(ctx.cwd), params.theme, params.look);
+      if (result.isError) throw new Error(result.text);
+      return { content: [{ type: "text", text: result.text }], details: {} };
+    },
+  });
+
+  pi.registerTool({
+    name: "change_mockup",
+    label: "Change mockup",
+    description: changeToolDescription(),
+    parameters: Type.Unsafe<{ name: string; changes: unknown[]; project?: string }>(changeInputSchema),
+    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+      studio ??= await startStudio({ directory: mockupsFolder });
+      const result = await studio.change(params.name, params.changes, params.project ?? basename(ctx.cwd));
       if (result.isError) throw new Error(result.text);
       return { content: [{ type: "text", text: result.text }], details: {} };
     },

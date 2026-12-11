@@ -6,10 +6,10 @@ import { lookNames, themeNames } from "./catalog.mjs";
 import { browserPath, checkInBrowser } from "./browser.mjs";
 import { pageOpenedBy, slugFor } from "./names.mjs";
 import { isRealFolder, projectFolderName, readInsideProject, writeInsideProject } from "./safe-write.mjs";
-import { componentNames, prepareSpec, savedFileFor, toolDescription } from "./spec.mjs";
+import { changedTree, changeInputSchema, changeToolDescription, componentNames, outlineOf, outlineOfSpec, prepareSpec, savedFileFor, toolDescription } from "./spec.mjs";
 import { logoPartNames, readTheme, saveTheme, stylesOf, themeFileName, themeInputSchema, themeToolDescription } from "./theme.mjs";
 
-export { browserPath, componentNames, logoPartNames, lookNames, pageOpenedBy, prepareSpec, saveTheme, themeInputSchema, themeNames, themeToolDescription, toolDescription };
+export { browserPath, changeInputSchema, changeToolDescription, componentNames, logoPartNames, lookNames, pageOpenedBy, prepareSpec, saveTheme, themeInputSchema, themeNames, themeToolDescription, toolDescription };
 
 const viewerDirectory = fileURLToPath(new URL("./public/", import.meta.url));
 const mockupFileName = /^[a-z0-9-]+\.json$/;
@@ -102,11 +102,11 @@ export async function startStudio({ directory, defaultProject, port = 4747 }) {
     if (!check) return [];
     const lines = [];
     const problems = Object.entries(check.problems).flatMap(([width, found]) => found.map((problem) => `- ${width} width: ${problem}`));
-    lines.push(problems.length > 0 ? `Layout problems to fix, by showing an improved spec once:\n${problems.join("\n")}` : "Layout check: no problems at desktop or phone width.");
+    lines.push(problems.length > 0 ? `Layout problems to fix, once, with change_mockup:\n${problems.join("\n")}` : "Layout check: no problems at desktop or phone width.");
     if (check.accessibility) {
       lines.push(
         check.accessibility.length > 0
-          ? `Accessibility problems to fix (WCAG 2.2 AA). Fix colours with save_theme and everything else in the spec:\n${check.accessibility.map((problem) => `- ${problem}`).join("\n")}`
+          ? `Accessibility problems to fix (WCAG 2.2 AA). Fix colours with save_theme and everything else with change_mockup:\n${check.accessibility.map((problem) => `- ${problem}`).join("\n")}`
           : "Accessibility check: no problems found against WCAG 2.2 AA.",
       );
     }
@@ -117,7 +117,7 @@ export async function startStudio({ directory, defaultProject, port = 4747 }) {
       const screenshot = join(directory, project, `${slug}.png`);
       lines.push(
         isWhole
-          ? `Screenshot: ${screenshot}. Read it to check the design. If it looks wrong, show an improved spec once. If it looks right, this mockup is done: give the user its links, and make no other page unless they asked for one.`
+          ? `Screenshot: ${screenshot}. Read it to check the design. If it looks wrong, fix it once with change_mockup. If it looks right, this mockup is done: give the user its links, and make no other page unless they asked for one.`
           : `Screenshot of the first part: ${screenshot}.`,
       );
     }
@@ -142,13 +142,13 @@ export async function startStudio({ directory, defaultProject, port = 4747 }) {
     if (refusal) return { isError: true, text: `The mockup was not saved: ${refusal}` };
     const names = (await listProject(directory, projectSlug)).sort((first, second) => second.updated - first.updated).map((mockup) => mockup.name);
     const repairs = prepared.notes.length > 0 ? [`Repaired while showing it:\n${prepared.notes.slice(0, 8).map((note) => `- ${note}`).join("\n")}`] : [];
-    const design = prepared.design.length > 0 ? [`Design problems to fix, by showing an improved spec once:\n${prepared.design.map((problem) => `- ${problem}`).join("\n")}`] : [];
+    const design = prepared.design.length > 0 ? [`Design problems to fix, once, with change_mockup:\n${prepared.design.map((problem) => `- ${problem}`).join("\n")}`] : [];
     return {
       isError: false,
       text: [
         ...(changedNothing ? [`Nothing changed: this is the spec "${slug}" already had, so what is listed below is the same as before.`] : []),
         ...(prepared.isCutShort
-          ? [`Showing only the first part of "${slug}" at ${url}/#${projectSlug}/${slug} (saved to ${join(directory, projectSlug, `${slug}.json`)}): the rest of its spec could not be read and was left out, so this mockup is not done. Fix what "Repaired while showing it" lists, then send the whole spec again.`]
+          ? [`Showing only the first part of "${slug}" at ${url}/#${projectSlug}/${slug} (saved to ${join(directory, projectSlug, `${slug}.json`)}): the rest of its spec could not be read and was left out, so this mockup is not done. Its first part is saved: add each missing section with change_mockup, one at a time, and don't send the whole spec again.`]
           : [
               `Showing "${slug}" at ${url}/#${projectSlug}/${slug} (saved to ${join(directory, projectSlug, `${slug}.json`)}). Give the user this link exactly as written.`,
               `Prototype: ${url}/?prototype=1#${projectSlug}/${slug} shows it full-window, where clicking a nav item or button opens the project's mockup named page-<its label>, if it has one. Don't make those pages unless the user asked for them. Give the user this link too, exactly as written.`,
@@ -157,10 +157,29 @@ export async function startStudio({ directory, defaultProject, port = 4747 }) {
         ...design,
         ...(await checked(projectSlug, slug, !prepared.isCutShort)),
         ...(hasOwnTheme ? [] : [`Project "${projectSlug}" has no theme of its own, so it is shown in the ${chosenLook} look. To give it its own typefaces, colours, corners and logo, call save_theme, as the design skill describes.`]),
+        `Elements, by id: ${outlineOfSpec(prepared.spec)}`,
         `Mockups in project "${projectSlug}": ${names.join(", ")}`,
       ].join("\n"),
     };
   }
 
-  return { url, show, close: () => new Promise((resolve) => server.close(resolve)) };
+  async function change(name, changes, project = defaultProject) {
+    const givenSlug = slugFor(name, "mockup");
+    const slug = `${givenSlug}.json` === themeFileName ? `${givenSlug}-page` : givenSlug;
+    const projectSlug = slugFor(project ?? "", "mockups");
+    const saved = await readInsideProject(directory, projectSlug, `${slug}.json`);
+    const savedSpec = saved && JSON.parse(saved);
+    if (!savedSpec?.root) {
+      const names = (await listProject(directory, projectSlug)).map((mockup) => mockup.name);
+      return { isError: true, text: `There is no mockup "${slug}" in project "${projectSlug}" to change: show it first with show_mockup. Mockups in project "${projectSlug}": ${names.join(", ") || "none"}` };
+    }
+    const nothingChanged = `Nothing was changed in "${slug}". Fix these and call change_mockup again:\n`;
+    const { root, problems } = changedTree(savedSpec.root, changes);
+    if (problems.length > 0) return { isError: true, text: `${nothingChanged}${problems.map((problem) => `- ${problem}`).join("\n")}\nElements, by id: ${outlineOf(savedSpec.root)}` };
+    const shown = await show(name, { ...savedSpec, root }, project);
+    if (shown.isError) return { isError: true, text: `${nothingChanged}${shown.text.split("\n").slice(1).join("\n")}\nElements, by id: ${outlineOf(savedSpec.root)}` };
+    return { isError: false, text: `Changed "${slug}": ${changes.length} ${changes.length === 1 ? "change" : "changes"} made. ${shown.text}` };
+  }
+
+  return { url, show, change, close: () => new Promise((resolve) => server.close(resolve)) };
 }

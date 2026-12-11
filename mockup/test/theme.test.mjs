@@ -613,6 +613,18 @@ test("two parts in one logo are reported, because every part is drawn centred an
   assert.doesNotMatch(one.text, /Left out|Logo to fix/);
 });
 
+test("a tile or disc written after the part is reported, because it is drawn over the part and hides it", async () => {
+  const directory = await newMockupsFolder();
+  const tileLast = await saveTheme({ directory, input: { ...sunrise, project: "bench", logo: [{ shape: "spanner", size: 20, colour: "primary" }, { shape: "rect", x: 4, y: 4, width: 24, height: 16, radius: 8 }] } });
+  assert.match(tileLast.text, /Logo to fix[^\n]*\n(- [^\n]*\n)*- shape 2, a rect, comes after the spanner and is drawn over it, so it hides the spanner; write the rect first, then the spanner in primary-foreground/);
+  const discLast = await saveTheme({ directory, input: { project: "bench", logo: [{ shape: "leaf", size: 16 }, { shape: "circle", cx: 16, cy: 16, r: 15 }] } });
+  assert.match(discLast.text, /- shape 2, a circle, comes after the leaf and is drawn over it, so it hides the leaf; write the circle first, then the leaf in primary-foreground/);
+  const tileFirst = await saveTheme({ directory, input: { project: "bench", logo: [{ shape: "rect", x: 2, y: 2, width: 28, height: 28, radius: 7 }, { shape: "spanner", size: 18, colour: "primary-foreground" }] } });
+  assert.doesNotMatch(tileFirst.text, /Logo to fix/);
+  const ringLast = await saveTheme({ directory, input: { project: "bench", logo: [{ shape: "leaf", size: 16 }, { shape: "circle", cx: 16, cy: 16, r: 14, fill: "none", stroke: "primary", strokeWidth: 2 }] } });
+  assert.doesNotMatch(ringLast.text, /is drawn over it/);
+});
+
 test("a made-up logo shape is answered with the shapes and with the parts by name", async () => {
   const directory = await newMockupsFolder();
   const result = await saveTheme({ directory, input: { ...sunrise, project: "racks", logo: [{ shape: "gear" }, { shape: "circle", cx: 16, cy: 16, r: 14 }] } });

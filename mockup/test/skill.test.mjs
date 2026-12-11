@@ -65,6 +65,10 @@ test("the mockup command has the model plan each page from the brand lines befor
   assert.match(pageStep, /general parts[^.]*never named after the product/);
   assert.match(pageStep, /tree shallow[^.]*never a Card inside a Card/);
   assert.match(pageStep, /Nothing else comes after props, and a children list closes with `\]\}`/);
+  const checkStep = command.slice(command.indexOf("\n5. "), command.indexOf("\n6. "));
+  assert.match(checkStep, /everything else with change_mockup, which changes one element by its id/);
+  assert.match(checkStep, /Send a whole spec again only if the mockup was not shown at all/);
+  assert.doesNotMatch(command, /improved spec|whole updated spec/);
   assert.ok(command.length < 5800, `mockup.md is ${command.length} characters`);
 });
 

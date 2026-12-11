@@ -349,7 +349,8 @@ test("an element left open before the next one starts is answered with that slip
 test("quotes that start to carry extra backslashes are answered with that slip and how many there are", () => {
   const { notes } = prepareSpec(String.raw`{"type":"Stack","props":{},"children":[{"type":"Card","props":{"title":"Today's jobs"},\"children\":[{\"type\":\"Stat\",\"props\":{\"label\":\"Due today\",\"value\":\"5\"}}]}]}`);
   const report = notes.join("\n");
-  assert.match(report, /broke after "[^\n]*jobs\\"\}": from there on, each quote has more backslashes in front of it than the quotes at the start of the spec \(16 quotes\)\. Write every quote of the spec exactly as its first ones are written\. So everything after that was left out; send the whole spec again/);
+  assert.match(report, /broke after "[^\n]*jobs\\"\}": from there on, each quote has more backslashes in front of it than the quotes at the start of the spec \(16 quotes\)\. Write every quote of the spec exactly as its first ones are written\. So everything after that was left out$/m);
+  assert.doesNotMatch(report, /send the whole spec again/);
   assert.doesNotMatch(report, /never closed/);
 });
 
@@ -503,7 +504,7 @@ test("a mockup whose spec was cut short says so in its first line, and isn't cal
   withStudio(async (studio) => {
     const cut = await studio.show("board", String.raw`{"type":"Stack","props":{},"children":[{"type":"Card","props":{"title":"Today's jobs"},\"children\":[{\"type\":\"Stat\",\"props\":{\"label\":\"Due today\",\"value\":\"5\"}}]}]}`, "shop");
     assert.equal(cut.isError, false, cut.text);
-    assert.match(cut.text, /^Showing only the first part of "board" at \S+ \(saved to [^)]+\): the rest of its spec could not be read and was left out, so this mockup is not done\. Fix what "Repaired while showing it" lists, then send the whole spec again\.\n/);
+    assert.match(cut.text, /^Showing only the first part of "board" at \S+ \(saved to [^)]+\): the rest of its spec could not be read and was left out, so this mockup is not done\. Its first part is saved: add each missing section with change_mockup, one at a time, and don't send the whole spec again\.\n/);
     assert.doesNotMatch(cut.text, /this mockup is done|Give the user this link exactly as written/);
     const whole = await studio.show("board", { type: "Stack", props: {}, children: [{ type: "Heading", props: { text: "Today" } }] }, "shop");
     assert.match(whole.text, /^Showing "board" at \S+ \(saved to [^)]+\)\. Give the user this link exactly as written\.\n/);
@@ -550,13 +551,73 @@ test("showing a mockup saves a screenshot and reports layout problems in words",
     assert.match(fine.text, /Layout check: no problems/);
     const screenshotPath = join(directory, "mockups", "shop", "fine.png");
     assert.ok(fine.text.includes(screenshotPath), fine.text);
-    assert.match(fine.text, /Screenshot: [^\n]*If it looks wrong, show an improved spec once\. If it looks right, this mockup is done: give the user its links, and make no other page unless they asked for one\./);
+    assert.match(fine.text, /Screenshot: [^\n]*If it looks wrong, fix it once with change_mockup\. If it looks right, this mockup is done: give the user its links, and make no other page unless they asked for one\./);
     assert.equal((await readFile(screenshotPath)).subarray(1, 4).toString(), "PNG");
     const list = await (await fetch(`${studio.url}/mockups`)).json();
     assert.deepEqual(list.map(({ name }) => name), ["fine"]);
     const tooWide = await studio.show("wide", { type: "Heading", props: { text: "Supercalifragilisticexpialidocious".repeat(3) } }, "shop");
     assert.equal(tooWide.isError, false);
     assert.match(tooWide.text, /phone width: the part showing "Supercali.*spills out/);
+  }));
+
+const jobsPage = () => ({
+  type: "AppShell",
+  props: { appName: "Ready", nav: ["Jobs", "Customers"], active: "Jobs" },
+  children: [
+    { type: "PageHeader", props: { title: "Jobs" } },
+    { type: "Grid", props: { columns: 3 }, children: [["Repairing", "4 bikes"], ["Ready", "2 bikes"], ["Overdue", "1 job"]].map(([label, value]) => ({ type: "Stat", props: { label, value } })) },
+    card("In progress", { type: "Table", props: { columns: ["Customer", "Bike"], rows: [["Emma Wilson", "Canyon Aeroad"]] } }),
+  ],
+});
+const savedRootOf = async (directory, project, name) => JSON.parse(await readFile(join(directory, "mockups", project, `${name}.json`), "utf8")).root;
+
+test("show_mockup lists the page's elements by id, and change_mockup changes the ones named and leaves the rest as it was", () =>
+  withStudio(async (studio, directory) => {
+    const shown = await studio.show("jobs", jobsPage(), "shop");
+    assert.match(shown.text, /\nElements, by id: appshell-1 \[pageheader-1, grid-1 \[stat-1, stat-2, stat-3\], card-1 "In progress" \[table-1\]\]\n/);
+    assert.match(shown.text, /\nDesign problems to fix, once, with change_mockup:\n- the Table has only 1 row/);
+    const fiveRows = [["Emma Wilson", "Canyon Aeroad"], ["Lisa Park", "Colnago C38"], ["Dave O'Brien", "Giant Advanced"], ["Thomas Chen", "Trek Domane"], ["Marcus Reid", "Specialized Roubaix"]];
+    const changed = await studio.change("jobs", [
+      { do: "set", id: "table-1", props: { rows: fiveRows, caption: null } },
+      { do: "remove", id: "stat-3" },
+      { do: "add", element: { type: "Stat", props: { label: "Waiting on parts", value: "3 bikes" } }, into: "grid-1" },
+      { do: "add", element: card("Ready to collect", text("Two bikes are ready")), after: "card-1" },
+      { do: "replace", id: "pageheader-1", element: { type: "PageHeader", props: { title: "Today's jobs", action: "New job" } } },
+      { do: "move", id: "grid-1", after: "card-1" },
+    ], "shop");
+    assert.equal(changed.isError, false, changed.text);
+    assert.match(changed.text, /^Changed "jobs": 6 changes made\. Showing "jobs" at /);
+    assert.doesNotMatch(changed.text, /only 1 row/);
+    assert.match(changed.text, /\nElements, by id: appshell-1 \[pageheader-1, card-1 "In progress" \[table-1\], grid-1 \[stat-1, stat-2, stat-3\], card-2 "Ready to collect" \[text-1\]\]\n/);
+    const root = await savedRootOf(directory, "shop", "jobs");
+    assert.deepEqual(root.props, { appName: "Ready", nav: ["Jobs", "Customers"], active: "Jobs" });
+    assert.deepEqual(root.children.map((child) => child.props.title ?? child.type), ["Today's jobs", "In progress", "Grid", "Ready to collect"]);
+    assert.deepEqual(root.children[1].children[0].props, { columns: ["Customer", "Bike"], rows: fiveRows });
+    assert.deepEqual(root.children[2].children.map((stat) => stat.props.label), ["Repairing", "Ready", "Waiting on parts"]);
+  }));
+
+test("change_mockup takes an element as a JSON string too, and changes nothing when a change can't be made, saying why", () =>
+  withStudio(async (studio, directory) => {
+    await studio.show("jobs", jobsPage(), "shop");
+    const before = await savedRootOf(directory, "shop", "jobs");
+    const refused = await studio.change("jobs", [{ do: "remove", id: "stat-3" }, { do: "set", id: "card-9", props: { title: "Done" } }, { do: "add", element: card("Notes") }, { do: "paint", id: "card-1" }, { do: "remove", id: "appshell-1" }], "shop");
+    assert.equal(refused.isError, true);
+    assert.match(refused.text, /^Nothing was changed in "jobs"\. Fix these and call change_mockup again:\n/);
+    assert.ok(refused.text.includes('- change 2: no element has the id "card-9"'), refused.text);
+    assert.ok(refused.text.includes('- change 3: add needs "after" or "into", the id of the element it comes after or goes into'), refused.text);
+    assert.ok(refused.text.includes('- change 4: "do" is "paint", which is not one of set, remove, replace, add or move'), refused.text);
+    assert.ok(refused.text.includes("- change 5: appshell-1 is the root of the page, so it can't be removed; change its props with set"), refused.text);
+    assert.match(refused.text, /\nElements, by id: appshell-1 \[pageheader-1, grid-1 \[stat-1, stat-2, stat-3\], card-1 "In progress" \[table-1\]\]$/);
+    assert.deepEqual(await savedRootOf(directory, "shop", "jobs"), before);
+    const asText = await studio.change("jobs", [{ do: "add", element: '{"type":"Card","props":{"title":"Notes"},"children":[{"type":"Text","props":{"text":"Call Marcus"}}]}', after: "card-1" }], "shop");
+    assert.equal(asText.isError, false, asText.text);
+    assert.match(asText.text, /^Changed "jobs": 1 change made\. Showing "jobs" at /);
+    assert.equal((await savedRootOf(directory, "shop", "jobs")).children[3].children[0].props.text, "Call Marcus");
+    const missing = await studio.change("orders", [{ do: "remove", id: "card-1" }], "shop");
+    assert.equal(missing.isError, true);
+    assert.equal(missing.text, 'There is no mockup "orders" in project "shop" to change: show it first with show_mockup. Mockups in project "shop": jobs');
+    const noChanges = await studio.change("jobs", [], "shop");
+    assert.match(noChanges.text, /^Nothing was changed in "jobs"\. Fix these and call change_mockup again:\n- changes must be a list of at least one change, such as \{"do": "set", "id": "card-1", "props": \{"title": "Today"\}\}/);
   }));
 
 async function renderedPage(url) {
@@ -734,7 +795,7 @@ test("showing a mockup reports its design problems with the link, and says nothi
   withStudio(async (studio) => {
     const uneven = await studio.show("uneven", { type: "Grid", props: { columns: 3 }, children: ["Users", "Revenue", "Orders", "Refunds"].map((title) => card(title)) }, "shop");
     assert.equal(uneven.isError, false, uneven.text);
-    assert.match(uneven.text, /Design problems to fix, by showing an improved spec once:\n- the Grid starting with "Users" has 4 items in 3 columns/);
+    assert.match(uneven.text, /Design problems to fix, once, with change_mockup:\n- the Grid starting with "Users" has 4 items in 3 columns/);
     assert.doesNotMatch((await studio.show("tidy", settingsPage, "shop")).text, /Design problems/);
   }));
 
