@@ -1,105 +1,56 @@
-# Logos
+# Logos: from the brand to a mark
 
-`logo` is a list of 2 to 5 shapes on a 32 by 32 grid. They are drawn in order, later shapes on top. The mark is shown 20 pixels wide in the sidebar, and larger by the Logo component, with the product's name beside it in the heading typeface.
+A logo identifies the product. It doesn't have to explain it: the product gives the mark its meaning over time. So don't draw everything the product does. Draw one idea that fits the brand, that no competitor would have, and that is simple enough to remember.
 
-## Rules
+`logo` is a list of 2 to 5 shapes on a 32 by 32 grid. It is shown 20 pixels wide in the sidebar, and larger by the Logo component, with the product's name beside it in the heading typeface. `marks.md` has the shapes and fourteen marks drawn out.
 
-1. **One idea.** A check for habits, a leaf for plants, a prompt for a terminal, a letter in a shape. Not two ideas joined together.
-2. **Simple geometry.** Circles, rectangles, triangles, and strokes at angles of 45 or 90 degrees. Few shapes and few corners.
-3. **It must work 16 pixels wide.** No stroke thinner than 2.5, no gap smaller than 3, no detail smaller than 4.
-4. **It must work in one colour.** Use `primary`, and at most one second colour for a single accent.
-5. **A clear outline.** Squint: the silhouette alone should be recognisable, and roughly square.
-6. **Stay inside the grid.** Keep everything between 1 and 31. The centre is 16, 16.
-7. **Centre by eye.** A triangle or a letter looks centred when it sits a little lower or further right than the exact middle.
-8. **Not the first thing that comes to mind.** A letter in a circle is a fair start, but ask what this product has that others don't.
+## Kinds of logo
 
-## Shapes
+| Kind | What it is | Suits | How to make it here |
+| --- | --- | --- | --- |
+| Wordmark | The name alone, in a typeface with character | A short, unusual name, or a new product | The name is always set in the heading typeface, so choose that typeface for it, and keep the mark very quiet: one bar, dot or ruled line |
+| Monogram | One to three letters of the name | A long name, small spaces, or a formal brand | A `text` shape, alone or in a square, a disc or a ruled box |
+| Pictorial mark | A simple picture of a real thing | A product about one thing that won't change: a pot, a leaf, a receipt | 2 to 4 filled shapes |
+| Abstract mark | Geometry that stands for an idea: growth, joining, focus | A product that does many things, or will grow | 2 or 3 shapes |
+| Emblem | The name inside a badge | Nothing here | Too much detail for this grid, so don't |
 
-| Shape | Fields |
-| --- | --- |
-| `circle` | `cx`, `cy`, `r` |
-| `rect` | `x`, `y`, `width`, `height`, and `radius` for round corners |
-| `path` | `d`, in SVG path commands: `M x y` move, `L x y` line, `Q cx cy x y` curve, `A rx ry 0 0 1 x y` arc, `Z` close |
-| `text` | `text` (1 to 3 letters), and `x`, `y`, `size`, `weight` if the default centre and size don't fit |
+## From the brand to a mark
 
-Every shape takes `fill`, `stroke`, `strokeWidth` and `opacity`. A colour is `primary`, `primary-foreground`, `foreground`, `background`, `none` or a hex value. With nothing set, a shape is filled with `primary`, and text on top of another shape is `primary-foreground`. For an outline, set `stroke`, `strokeWidth` and `"fill": "none"`.
+1. **Start from the brand lines, not from shapes.** Pick out the nouns and verbs in the Product, Promise and Name lines.
+2. **List ideas from three places.** The thing the product handles. What it does for its people. The name: its first letter, or what the word means. Five quick ideas beat one careful one.
+3. **Cross out what everyone uses.** See the clichés below.
+4. **Choose by the Personality line.** It decides the idea and how it is drawn:
+   - sturdy, confident: solid filled shapes
+   - light, exact: outlines of one stroke width
+   - friendly: circles and round corners
+   - fast, technical: straight strokes at 45 and 90 degrees
+   - calm, established: symmetry, a letter, a ruled box
+   - lively: something rising, tilted or overlapping
+5. **Draw it with the fewest shapes, in one colour first.** Take shapes away until the idea breaks, then put the last one back. Keep one unusual detail, such as a cut corner, a gap or a tilt: a simple form with one odd feature is what people remember.
+6. **Test it**, then save it, show a page and look at the screenshot.
 
-## Marks to learn from
+## Tests
 
-A check in a disc, for a habit tracker:
+1. **Appropriate.** It fits the Personality line. A playful mark on a law product fails, however well drawn.
+2. **Distinctive.** Could a competitor use it unchanged? Then it is generic. It needs something from this product's name or promise.
+3. **Simple.** You can say it in five words, such as "a check in a disc", and someone could draw it from memory. A hidden second meaning is a bonus: the mark has to work for people who never notice it.
+4. **One colour.** It works filled with `primary` alone. At most one second colour, for one accent.
+5. **16 pixels wide.** No stroke thinner than 2.5, no gap smaller than 3, no detail smaller than 4.
+6. **Silhouette.** Filled in solid, its outline is still recognisable, and it is roughly as wide as it is tall.
+7. **It belongs with the name.** A heavy slab heading takes a solid mark. A light serif takes a ruled or outlined one. Round corners in the theme take round shapes in the mark.
 
-```json
-{ "logo": [
-  { "shape": "circle", "cx": 16, "cy": 16, "r": 15 },
-  { "shape": "path", "d": "M9 16.5 L14 21.5 L23 11", "stroke": "primary-foreground", "strokeWidth": 3.5, "fill": "none" }
-] }
-```
+## Clichés
 
-A prompt, for a developer tool:
+These say "an app", not "this product": a lightbulb for ideas, a globe for anything international, a rocket for speed, a gear for tools, a shopping cart for a shop, a heart for health, a swoosh around a letter, a plain letter in a circle.
 
-```json
-{ "logo": [
-  { "shape": "path", "d": "M5 8 L15 16 L5 24", "stroke": "primary", "strokeWidth": 4, "fill": "none" },
-  { "shape": "rect", "x": 17, "y": 21, "width": 11, "height": 4 }
-] }
-```
+A common picture is fine when it carries the product's own idea. A check is everywhere, but a check in a disc that fills as habits are kept belongs to that product. So change the cliché until it could only be yours: join it to the first letter, cut the product's object out of it, or count it (three bars, five petals) to match what the product counts.
 
-A flower of five discs, with the one second colour in the middle:
+## Centre and balance
 
-```json
-{ "logo": [
-  { "shape": "circle", "cx": 16, "cy": 7, "r": 6 },
-  { "shape": "circle", "cx": 25, "cy": 16, "r": 6 },
-  { "shape": "circle", "cx": 16, "cy": 25, "r": 6 },
-  { "shape": "circle", "cx": 7, "cy": 16, "r": 6 },
-  { "shape": "circle", "cx": 16, "cy": 16, "r": 5, "fill": "#fbbf24" }
-] }
-```
+- Centre by eye. A triangle, a play arrow or a letter looks centred when it sits a little further right or lower than the exact middle.
+- A shape with a point, such as a peak or a drop, has to be a little bigger than a square beside it to look the same size.
+- Leave the same margin on every side, unless the mark is meant to lean or rise.
 
-Two peaks, for travel or the outdoors:
+## After saving
 
-```json
-{ "logo": [
-  { "shape": "path", "d": "M2 27 L12 9 L22 27 Z" },
-  { "shape": "path", "d": "M14 27 L22 14 L30 27 Z", "opacity": 0.6 }
-] }
-```
-
-A leaf, drawn with two curves and a vein:
-
-```json
-{ "logo": [
-  { "shape": "path", "d": "M5 27 Q5 5 27 5 Q27 27 5 27 Z" },
-  { "shape": "path", "d": "M5 27 L18 14", "stroke": "primary-foreground", "strokeWidth": 2.5, "fill": "none" }
-] }
-```
-
-Rising bars, for analytics or finance:
-
-```json
-{ "logo": [
-  { "shape": "rect", "x": 3, "y": 18, "width": 7, "height": 11, "radius": 2 },
-  { "shape": "rect", "x": 12.5, "y": 11, "width": 7, "height": 18, "radius": 2 },
-  { "shape": "rect", "x": 22, "y": 3, "width": 7, "height": 26, "radius": 2 }
-] }
-```
-
-A letter in an outlined square, for a formal product:
-
-```json
-{ "logo": [
-  { "shape": "rect", "x": 2, "y": 2, "width": 28, "height": 28, "stroke": "primary", "strokeWidth": 2.5, "fill": "none" },
-  { "shape": "text", "text": "L", "size": 20, "weight": 400, "fill": "primary" }
-] }
-```
-
-Two overlapping rings, for a product that connects people:
-
-```json
-{ "logo": [
-  { "shape": "circle", "cx": 12, "cy": 16, "r": 9, "stroke": "primary", "strokeWidth": 3.5, "fill": "none" },
-  { "shape": "circle", "cx": 20, "cy": 16, "r": 9, "stroke": "primary", "strokeWidth": 3.5, "fill": "none", "opacity": 0.55 }
-] }
-```
-
-After saving, show a page and read the screenshot. If the mark is a blob at sidebar size, remove a shape or thicken a stroke.
+Show a page and read the screenshot. If the mark is a blob at sidebar size, take a shape away or thicken a stroke. If it looks like the mark of another product in the field, go back to step 2.

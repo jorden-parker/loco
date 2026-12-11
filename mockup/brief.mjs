@@ -44,7 +44,7 @@ function existingBriefNames(directory) {
 export function briefToolDescription(directory) {
   const briefNames = existingBriefNames(directory);
   return [
-    `Save a clean-room design brief to ${directory}/<name>/brief.md, the folder its mockups go in: what a product is for, with nothing about how it looks, so a designer can design it from scratch.`,
+    `Save a clean-room design brief to ${directory}/<name>/brief.md, the folder its mockups go in: what a product is for, with nothing about how it looks, so a designer can design it from scratch. Use it only when the user asks for a brief.`,
     `In ${[...checkedForInterfaceWords].join(", ")}, describe tasks and data, never interface parts: words such as ${interfaceWords.join(", ")} are rejected. Words inside links don't count. The constraints, feel, references and left_out fields may name them.`,
     `Saving under the same name replaces that brief, so to change one, read ${directory}/<name>/brief.md first and send every section again with your changes, so nothing already in it is lost.`,
     briefNames.length > 0

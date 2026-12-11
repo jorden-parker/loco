@@ -3,6 +3,8 @@ const mockupPath = location.hash.slice(1);
 const renderWaitMilliseconds = 100;
 const renderAttempts = 40;
 const mostProblemsPerWidth = 5;
+const accessibilityStandards = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
+const mostAccessibilityProblems = 8;
 const boxlessTags = new Set(["TABLE", "THEAD", "TBODY", "TR", "SVG", "PATH"]);
 
 function described(element) {
@@ -52,6 +54,50 @@ function missingTypefacesIn(page) {
   return [...new Set(firstChoices)].filter((typeface) => typeface && !genericFamily.test(typeface) && !isInstalled(typeface));
 }
 
+function loadedInto(page, scriptPath) {
+  return new Promise((resolve) => {
+    const script = page.createElement("script");
+    script.src = scriptPath;
+    script.onload = () => resolve(true);
+    script.onerror = () => resolve(false);
+    page.head.append(script);
+  });
+}
+
+function contrastProblemsIn(nodes, page) {
+  const byColours = new Map();
+  for (const node of nodes) {
+    const { fgColor, bgColor, contrastRatio, expectedContrastRatio } = [...node.any, ...node.all].find((check) => check.data?.contrastRatio)?.data ?? {};
+    if (!contrastRatio) continue;
+    const colours = `${fgColor} on ${bgColor}`;
+    const found = byColours.get(colours) ?? { element: page.querySelector(node.target.at(-1)), contrastRatio, expectedContrastRatio, count: 0 };
+    byColours.set(colours, { ...found, count: found.count + 1 });
+  }
+  return [...byColours].map(([colours, { element, contrastRatio, expectedContrastRatio, count }]) => {
+    const others = count > 1 ? ` and ${count - 1} more like it` : "";
+    return `"${element?.textContent.trim().replace(/\s+/g, " ").slice(0, 40) ?? ""}"${others} has a contrast of ${contrastRatio}:1 (${colours}) and needs ${expectedContrastRatio}`;
+  });
+}
+
+function settled(page) {
+  const still = page.createElement("style");
+  still.textContent = "*,*::before,*::after{transition:none!important;animation:none!important}";
+  page.head.append(still);
+  void page.body.offsetHeight;
+  return new Promise((resolve) => setTimeout(resolve, renderWaitMilliseconds));
+}
+
+async function accessibilityProblemsIn(frame) {
+  const page = frame.contentDocument;
+  if (!(await loadedInto(page, "/assets/axe.min.js"))) return null;
+  await settled(page);
+  const { violations } = await frame.contentWindow.axe.run(page, { runOnly: accessibilityStandards, resultTypes: ["violations"], preload: false });
+  const problems = violations.flatMap(({ id, help, nodes }) =>
+    id === "color-contrast" ? contrastProblemsIn(nodes, page) : [`${help}: ${described(page.querySelector(nodes[0].target.at(-1)) ?? page.body)}${nodes.length > 1 ? ` and ${nodes.length - 1} more` : ""}`],
+  );
+  return problems.slice(0, mostAccessibilityProblems);
+}
+
 function rendered(frame) {
   return new Promise((resolve) => {
     let attempts = 0;
@@ -70,11 +116,12 @@ async function measured([name, width]) {
   frame.src = `/?frame=1#${mockupPath}`;
   document.body.append(frame);
   const page = await rendered(frame);
-  return [name, page ? problemsIn(page, width) : ["nothing is visible"], page?.scrollHeight ?? 0, page ? missingTypefacesIn(page) : []];
+  const isDesktop = width === widths.desktop;
+  return [name, page ? problemsIn(page, width) : ["nothing is visible"], page?.scrollHeight ?? 0, page ? missingTypefacesIn(page) : [], page && isDesktop ? await accessibilityProblemsIn(frame) : null];
 }
 
 const results = await Promise.all(Object.entries(widths).map(measured));
-const report = { ...Object.fromEntries(results.map(([name, problems]) => [name, problems])), height: results[0][2], missingTypefaces: results[0][3] };
+const report = { ...Object.fromEntries(results.map(([name, problems]) => [name, problems])), height: results[0][2], missingTypefaces: results[0][3], accessibility: results[0][4] };
 const output = document.createElement("pre");
 output.id = "layout-report";
 output.textContent = btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(report))));

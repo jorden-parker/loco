@@ -1,16 +1,20 @@
-# Four finished themes
+# Four finished brands
 
-Four products, four looks, all from the same components. Read them to see how a direction in words becomes typefaces, colours, corners and a mark. Don't reuse them: a theme copied from here makes the product look like an example.
+Four products, four brands, four looks, all from the same components. Read them to see how the brand lines become a mark, typefaces, colours and corners. Don't reuse them: a theme copied from here makes the product look like an example.
 
 ## Tally, a habit tracker for people starting out
 
-Direction: "Warm, encouraging, light. Signature: a coral check in a soft round world."
-A consumer app that should feel like a friend, so: a geometric sans in one family, coral instead of an alarming red, a cream page, very round corners, and the check as the mark.
+- People: someone trying again after giving up, on a phone, a little unsure.
+- Promise: one tap a day, and you see the days add up.
+- Personality: warm, encouraging, light. Not strict.
+- Signature: a red-clay check in a soft round world.
+
+So: the mark is the check itself (what it does for them). A geometric sans in one family is light and friendly. A warm red, deep enough to read as a link, is encouraging where a pure red would warn. A cream page and very round corners keep it soft.
 
 ```json
 {
   "look": "friendly",
-  "colours": { "primary": "#ff6b4a", "background": "#fff8f3", "foreground": "#2b1d16" },
+  "colours": { "primary": "#c43d22", "background": "#fff8f3", "foreground": "#2b1d16" },
   "fonts": { "heading": "Avenir Next, Avenir, Montserrat, Corbel, sans-serif", "body": "Avenir Next, Avenir, Montserrat, Corbel, sans-serif" },
   "headingWeight": 700,
   "radius": 18,
@@ -23,8 +27,12 @@ A consumer app that should feel like a friend, so: a geometric sans in one famil
 
 ## Ledger, invoicing for an established studio
 
-Direction: "Established, exact, quiet. Signature: a didone heading over hairline rules."
-Money and reputation, so: a fashion serif for headings at a light weight, a calm classical sans for the figures, forest green on paper, almost square corners, and a letter in a ruled square.
+- People: a studio's partner, at a desk, once a week, careful with money.
+- Promise: every invoice looks like it came from a firm twice the size.
+- Personality: established, exact, quiet. Not chatty.
+- Signature: a didone heading over hairline rules.
+
+So: the mark is the name's letter in a ruled box (a monogram suits a formal brand). A didone at weight 400 is established, and a calm classical sans keeps figures exact. Forest green on paper is quiet money. Corners are almost square.
 
 ```json
 {
@@ -42,8 +50,12 @@ Money and reputation, so: a fashion serif for headings at a light weight, a calm
 
 ## Relay, a deploy tool for developers
 
-Direction: "Fast, exact, alive. Signature: terminal green on near-black, everything monospaced."
-People look at it all day beside a terminal, so: dark by default, one code typeface for everything, a green that reads as "running", square corners, and a prompt as the mark.
+- People: developers, all day, beside a terminal, impatient.
+- Promise: you see a deploy go out as it happens.
+- Personality: fast, exact, alive. Not decorated.
+- Signature: terminal green on near-black, everything monospaced.
+
+So: the mark is a prompt (the thing they work in). One code typeface for everything is exact. Dark by default suits people who look at it all day, and a green that reads as "running" is alive. Corners are square.
 
 ```json
 {
@@ -62,8 +74,12 @@ People look at it all day beside a terminal, so: dark by default, one code typef
 
 ## Bloom, a reading app for children
 
-Direction: "Loud, joyful, sturdy. Signature: a violet flower and chunky slab headings."
-For children and their parents, so: a heavy slab that looks like a picture-book title, a rounded body, violet on lilac, thick outlines from the bold look, and a flower with one yellow centre.
+- People: children of five to eight with a parent, on a tablet, on the sofa.
+- Promise: a story finished earns a petal.
+- Personality: loud, joyful, sturdy. Not babyish.
+- Signature: a violet flower and chunky slab headings.
+
+So: the mark is the flower the child grows (the name, and what it does for them), with one yellow centre. A heavy slab looks like a picture-book title, with a rounded body for early readers. Violet on lilac is joyful, and the bold look's thick outlines are sturdy.
 
 ```json
 {
@@ -90,6 +106,6 @@ For children and their parents, so: a heavy slab that looks like a picture-book 
 | Page | cream | paper | near-black | lilac |
 | Corners | 18 | 2 | 0 | 14 |
 | Look | friendly | editorial | technical | bold |
-| Mark | a check | a letter | a prompt | a flower |
+| Mark from | what it does | the name | the thing handled | the name |
 
-No two share a typeface, a page colour or a corner radius. That is the test for a new theme too: put it beside these four, and if it could be mistaken for one of them, change it.
+No two share a typeface, a page colour or a corner radius, because no two share a brand. That is the test for a new theme too: put it beside these four, and if it could be mistaken for one of them, sharpen its brand lines and choose again.

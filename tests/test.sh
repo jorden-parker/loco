@@ -267,7 +267,7 @@ expect 'map(select(.path == "/v1/messages")) | length > 0 and any(tostring | con
 expect 'map(select(.body.tools | length > 0)) | length > 0 and all([.body.tools[].name] | index("mcp__mockup__save_theme") != null)' "claude code offers the theme tool"
 jq -e '.colours.primary == "#1d4ed8" and .radius == 4' "$LOCO_HOME/mockups/claude-mockup-project/theme.json" >/dev/null || { echo "FAIL: claude code saves a theme" >&2; exit 1; }
 echo "ok: claude code saves a theme"
-expect 'map(select(.path == "/v1/messages")) | length > 0 and any(tostring | contains("Give a product its own look"))' "claude code offers the design skill"
+expect 'map(select(.path == "/v1/messages")) | length > 0 and any(tostring | contains("then give it its own look"))' "claude code offers the design skill"
 : >"$requests"
 (cd "$workspace/claude-mockup-project" && CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" -p "/loco:theme warmer and rounder" </dev/null >/dev/null)
 expect 'map(select(.path == "/v1/messages")) | length > 0 and any(tostring | contains("theme with the save_theme tool: warmer and rounder"))' "claude code has a /loco:theme command"
@@ -319,8 +319,10 @@ mockup_server_config=$(grep -A1 -xF -- --mcp-config "$workspace/claude-args.log"
 jq -e --arg node "$(command -v node)" --arg server "$repository/mockup/dist/mcp.mjs" --arg mockups "$LOCO_HOME/mockups" '.mcpServers.mockup == {command: $node, args: [$server, $mockups]}' <<<"$mockup_server_config" >/dev/null || { echo "FAIL: claude code starts the mockup server with node's full path: $mockup_server_config" >&2; exit 1; }
 [[ $(grep -A1 -xF -- --add-dir "$workspace/claude-args.log" | tail -1) == "$LOCO_HOME/mockups" ]] || { echo "FAIL: claude code can read loco's mockups folder" >&2; exit 1; }
 echo "ok: claude code can read loco's mockups folder"
-grep -A1 -xF -- --add-dir "$workspace/claude-args.log" | grep -qxF "$repository/claude-code/plugin/skills" || { echo "FAIL: claude code can read the design skill's references" >&2; exit 1; }
+jq -e --arg rule "Read(/$repository/claude-code/plugin/skills/**)" '.permissions.allow | index($rule) != null' "$workspace/claude-settings.json" >/dev/null || { echo "FAIL: claude code can read the design skill's references" >&2; exit 1; }
 echo "ok: claude code can read the design skill's references"
+if grep -A1 -xF -- --add-dir "$workspace/claude-args.log" | grep -qxF "$repository/claude-code/plugin/skills"; then echo "FAIL: claude code can't write in the plugin's skills folder" >&2; exit 1; fi
+echo "ok: claude code can't write in the plugin's skills folder"
 echo "ok: claude code starts the mockup server with node's full path"
 mkdir "$workspace/no-node-bin"
 ln -s "$(command -v jq)" "$workspace/no-node-bin/jq"
@@ -352,7 +354,7 @@ PATH="$workspace/claude-stub:$PATH" CLAUDE_CONFIG_DIR="$workspace/kept/claude" L
 grep -A1 -xF -- --setting-sources "$workspace/claude-args.log" | tail -1 | grep -qxF user,project,local || { echo "FAIL: claude code reads loco's user settings:" $(cat "$workspace/claude-args.log") >&2; exit 1; }
 grep -qxF "CLAUDE_CONFIG_DIR=$workspace/kept/xdg/loco/claude-code" "$workspace/claude-env.log" || { echo "FAIL: claude code keeps its home in loco's config:" $(grep CLAUDE_CONFIG_DIR "$workspace/claude-env.log") >&2; exit 1; }
 echo "ok: claude code keeps its home in loco's config"
-jq -e '.statusLine.command == "echo status" and .permissions.allow == ["Bash(ls)"] and (.permissions.deny | index("Read(secret)") and index("WebSearch")) and .env.NODE_AUTH_TOKEN == null and .hooks.Stop == null' "$workspace/claude-settings.json" >/dev/null || { echo "FAIL: claude code keeps the chosen user settings but no env vars:" >&2; cat "$workspace/claude-settings.json" >&2; exit 1; }
+jq -e '.statusLine.command == "echo status" and (.permissions.allow | index("Bash(ls)") != null) and (.permissions.deny | index("Read(secret)") and index("WebSearch")) and .env.NODE_AUTH_TOKEN == null and .hooks.Stop == null' "$workspace/claude-settings.json" >/dev/null || { echo "FAIL: claude code keeps the chosen user settings but no env vars:" >&2; cat "$workspace/claude-settings.json" >&2; exit 1; }
 echo "ok: claude code keeps the chosen user settings but no env vars"
 
 mkdir -p "$workspace/own/claude/skills/shared-skill" "$workspace/own/claude/agents" "$workspace/own/xdg/loco/claude-code/agents" "$workspace/own/project/.claude"
@@ -441,8 +443,8 @@ echo "ok: pi saves a brief"
 expect 'length > 0 and any(tostring | contains("Write a clean-room design brief for this, and save it with the save_brief tool: a recipe app for busy parents"))' "pi has a /brief command"
 grep -q 'Saved the theme' <<<"$(pi_tool save_theme "{\"colours\": {\"primary\": \"#1D4ED8\"}}")" && jq -e '.colours.primary == "#1d4ed8"' "$LOCO_HOME/mockups/pi-project/theme.json" >/dev/null || { echo "FAIL: pi saves a theme" >&2; exit 1; }
 echo "ok: pi saves a theme"
-expect 'length > 0 and any(tostring | contains("Give a product its own look"))' "pi offers the design skill"
-grep -q 'Two peaks' <<<"$(pi_tool read "{\"path\": \"$repository/claude-code/plugin/skills/design/references/logos.md\"}")" || { echo "FAIL: pi reads the design skill's references" >&2; exit 1; }
+expect 'length > 0 and any(tostring | contains("then give it its own look"))' "pi offers the design skill"
+grep -q 'Two peaks' <<<"$(pi_tool read "{\"path\": \"$repository/claude-code/plugin/skills/design/references/marks.md\"}")" || { echo "FAIL: pi reads the design skill's references" >&2; exit 1; }
 echo "ok: pi reads the design skill's references"
 : >"$requests"
 (cd "$workspace/pi-project" && "$repository/libexec/run-pi" -p "/theme warmer and rounder" </dev/null >/dev/null)

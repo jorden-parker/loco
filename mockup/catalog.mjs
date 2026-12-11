@@ -8,9 +8,9 @@ export const lookNames = ["classic", "friendly", "technical", "editorial", "bold
 
 const pageComponentDefinitions = {
   AppShell: {
-    props: z.object({ appName: z.string(), nav: z.array(z.string()), active: z.string().nullable() }),
+    props: z.object({ appName: z.string(), nav: z.array(z.string()), active: z.string().nullable(), navigation: z.enum(["sidebar", "top", "tabs"]).nullable() }),
     slots: ["default"],
-    description: "App frame: a sidebar with the app name and nav links, and the page as its children. Make it the root when the app has navigation.",
+    description: "App frame: the app name and nav links around the page, which is its children. The nav is a sidebar (the default), a top bar, or phone tabs along the bottom. Make it the root when the app has navigation.",
   },
   PageHeader: {
     props: z.object({ title: z.string(), description: z.string().nullable(), action: z.string().nullable(), secondaryAction: z.string().nullable() }),

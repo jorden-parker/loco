@@ -22,14 +22,17 @@ const formExample =
 const designRules = [
   "Design rules. A good screen is ordered, even and specific:",
   "- Structure: start a page with a PageHeader, inside an AppShell when the app has navigation. Put each section (a table, a form, a list) in its own Card with a title. Keep what belongs together in one Card, and put what matters most first.",
+  "- Navigation: choose the AppShell navigation from who uses the product, and keep it on every page: sidebar for a desk tool with many sections, top for a product people browse (2 to 5 sections), tabs for a phone app (3 to 5 sections).",
   "- Hierarchy: three sizes of text only: the PageHeader title, Card titles and body. Never use a Heading where a PageHeader or a Card title fits. Give supporting detail Text variant muted, so the main content stands out.",
   "- Even: a Grid row must be full, so make the number of items a multiple of its columns: 3 or 6 items in 3 columns, never 4. Build the items of one Grid from the same components in the same order, so they match. Lay out side-by-side items with a Grid; a horizontal Stack is only for a row of buttons, badges or filters.",
-  "- Width: a field stretched across the page looks broken. In a full-width Card, pair fields in a Grid of 2 columns. A short form, such as a sign-in, a confirmation or an empty state, is one Card with maxWidth sm and centered.",
+  "- Width: a field stretched across the page looks broken. In a full-width Card, pair fields in a Grid of 2 columns. A short form, such as a sign-in, a confirmation or an empty state, is one Card with maxWidth sm and centered. A Table of more than 3 columns needs the full width, not a column of a Grid.",
   "- Emphasis: one primary Button per screen, counting the PageHeader action. Give every other Button variant secondary, and danger only for deleting. End a form with a horizontal Stack, justify end, holding Cancel (secondary) then the primary Button. Colour carries meaning: keep Badge and Alert for status.",
   "- Numbers: show key numbers as Stat, 3 or 4 in a Grid of that many columns, never as Text in a Card.",
   '- Content: specific, realistic sample data: full names, formatted amounts such as $12,480, dates, 5 to 8 Table rows, a name on every Avatar. No lorem ipsum, "John Doe" or "Item 1". A Button label says what happens: "Save changes", "New invoice". A status word in a Table cell, such as Paid, Pending or Overdue, is shown as a coloured badge.',
-  "Page recipes, top to bottom:",
-  "- Dashboard: PageHeader, Grid of 3 or 4 Stat, Grid of 2 Cards, Card with a Table.",
+  "Page recipes, top to bottom, as starting points: put what this product's people come to do first, and name nav items and sections after its own things.",
+  "- Doing (habits, orders, bookings): PageHeader with its action, Card with today's items as a Table or Checkboxes, Grid of 3 Stat.",
+  "- Dashboard: PageHeader, Grid of 3 or 4 Stat, Card with a Table of what changed, Grid of 2 Cards.",
+  "- Browsing (a shop, recipes, a library): PageHeader, horizontal Stack of filters, Grid of 3 Cards, each an Image, a title and a line of Text.",
   "- List: PageHeader with its action, Card with a Table, Pagination.",
   "- Form or settings: PageHeader, then one Card per group of fields, with a title and a description, its buttons last.",
   "- Detail: PageHeader named after the thing, Grid of 2 Cards (its facts, its activity), Card with a Table of related items.",
@@ -67,7 +70,7 @@ export function toolDescription(directory) {
     formExample,
     ...designRules,
     `theme sets the accent colour: ${themeNames.join(", ")}. look sets the whole screen's style: classic (plain), friendly (round, soft, roomy), technical (square, dense, monospaced), editorial (serif headings, airy, flat), bold (heavy type, thick outlines). Keep both and the AppShell nav the same for every mockup in a project. Better, give the project a theme of its own with save_theme: its typefaces, colours, corners and logo replace these presets.`,
-    "The viewer shows each mockup at desktop, tablet and phone widths, and in light and dark mode. Grid columns collapse to one at phone width, so one spec works at every width. To show sample text in an empty field, use placeholder, not value. If the result lists layout or design problems, or its screenshot looks wrong when you read it, show an improved spec once. If the mockup was not shown, fix the problems it reports and call the tool again.",
+    "The viewer shows each mockup at desktop, tablet and phone widths, and in light and dark mode. Grid columns collapse to one at phone width, so one spec works at every width. To show sample text in an empty field, use placeholder, not value. If the result lists layout, design or accessibility problems, or its screenshot looks wrong when you read it, show an improved spec once. If the mockup was not shown, fix the problems it reports and call the tool again.",
     "The result also gives a prototype link, where a nav item or button opens the mockup named page-<its label>. Name pages to match, such as page-invoices and page-new-invoice.",
     `Each project has its own folder. Leave project out to use the one named after the current folder. When designing from a brief at ${directory}/<project>/brief.md, pass that <project>.`,
     `Showing the same name in the same project replaces that mockup, so to change one, send its whole updated spec under the same name. If you didn't create it in this conversation, read ${directory}/<project>/<name>.json first and change that, so nothing the user already has is lost. The result lists the mockups already in the project.`,
@@ -316,6 +319,7 @@ const columnCountsWorthSuggesting = [2, 3, 4];
 const numberAlone = /^\W*\d[\d.,]*\s*\S{0,3}$/;
 const fillerData = /\b(lorem ipsum|john doe|jane doe|john smith|(item|user|option) [0-9])\b/i;
 const mostDesignProblems = 6;
+const mostColumnsOfANarrowTable = 3;
 const quoted = (labels) => labels.map((label) => `"${label}"`).join(", ");
 const labelOf = (element) => element.props.title ?? element.props.label ?? element.props.text ?? element.type;
 
@@ -327,7 +331,7 @@ function designProblems(spec) {
   const numberCards = [];
   const visited = new Set();
   let hasPageHeader = false;
-  const visit = (key, isNarrow) => {
+  const visit = (key, isNarrow, columnsShared) => {
     if (visited.has(key)) return;
     visited.add(key);
     const { type, props, children } = spec.elements[key];
@@ -341,6 +345,9 @@ function designProblems(spec) {
     }
     if (type === "Card" && props.title && inside.length > 0 && inside.every((element) => element.type === "Text") && numberAlone.test(inside[0].props.text)) numberCards.push(props.title);
     if (type === "Table" && [1, 2].includes(props.rows.length)) problems.push(`the Table has only ${props.rows.length} row${props.rows.length > 1 ? "s" : ""}; show 5 to 8 realistic rows`);
+    if (type === "Table" && columnsShared > 1 && props.columns.length > mostColumnsOfANarrowTable) {
+      problems.push(`the Table starting with "${props.columns[0]}" has ${props.columns.length} columns in a Grid of ${columnsShared} columns, which cuts its last columns off; give a Table of more than ${mostColumnsOfANarrowTable} columns the full width`);
+    }
     if (type === "PageHeader") hasPageHeader = true;
     if (type === "PageHeader" && props.action) primaryButtons.push(props.action);
     if (type === "Button" && !props.disabled && (props.variant ?? "primary") === "primary") primaryButtons.push(props.label);
@@ -355,9 +362,9 @@ function designProblems(spec) {
       });
     }
     const narrowsWhatItHolds = isRow || columns > 1 || (type === "Card" && narrowCardWidths.has(props.maxWidth));
-    for (const child of children) visit(child, isNarrow || narrowsWhatItHolds);
+    for (const child of children) visit(child, isNarrow || narrowsWhatItHolds, columns > 1 ? columns : columnsShared);
   };
-  visit(spec.root, false);
+  visit(spec.root, false, 1);
   if (numberCards.length === 1) problems.push(`the Card ${quoted(numberCards)} shows a number as plain text; use a Stat (label, value, change, trend) in its place`);
   if (numberCards.length > 1) problems.push(`the Cards ${quoted(numberCards)} show a number as plain text; use a Stat (label, value, change, trend) in their place`);
   if (primaryButtons.length > 1) problems.push(`${primaryButtons.length} primary buttons (${quoted(primaryButtons)}) compete for attention; keep the main one and give the rest variant secondary`);

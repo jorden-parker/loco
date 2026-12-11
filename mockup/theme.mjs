@@ -22,9 +22,13 @@ const pathData = /^[MmLlHhVvCcSsQqTtAaZz\d\s,.eE+-]{1,600}$/;
 const lengthWithUnit = /^(\d+(?:\.\d+)?)(px|rem)?$/;
 const nearBlack = "#0a0a0a";
 const nearWhite = "#fafafa";
-const darkSurface = "#18181b";
+const lightestDarkSurface = "#2c2c30";
 const darkestLightSurface = 0.4;
-const leastContrast = { text: 4.5, button: 2 };
+const leastContrast = { text: 4.5 };
+const surfacesWithText = ["card", "popover", "muted", "secondary", "accent", "sidebar"];
+const seedColours = ["primary", "background", "foreground"];
+const defaultSansFamilies = ["inter", "system-ui", "-apple-system", "blinkmacsystemfont", "segoe ui", "roboto", "arial", "helvetica", "helvetica neue", "open sans", "sf pro", "sf pro text", "sf pro display", "ui-sans-serif", "sans-serif"];
+const defaultBlue = { hue: [250, 285], lightness: [0.42, 0.72], leastChroma: 0.18 };
 const strongest = ":root:root:root";
 const headingParts = 'h1,h2,h3,[data-slot="card-title"],[data-slot="app-name"],[data-slot="stat-value"],[data-slot="logo-name"],[data-slot="logo-letter"]';
 
@@ -38,7 +42,7 @@ export const themeInputSchema = {
     project: { type: "string", description: "The project folder, such as habit-tracker. Leave out to use the current folder's name" },
     look: { type: "string", enum: lookNames, description: "The preset look to start from: it sets spacing, borders and shadows" },
     mode: { type: "string", enum: modes, description: "dark if the product is dark by default" },
-    colours: { type: "object", additionalProperties: { type: ["string", "null"] }, description: 'Light mode colour tokens as hex, such as {"primary": "#ff6b4a", "background": "#fff8f3", "foreground": "#2b1d16"}' },
+    colours: { type: "object", additionalProperties: { type: ["string", "null"] }, description: 'Light mode colour tokens as hex, such as {"primary": "#c43d22", "background": "#fff8f3", "foreground": "#2b1d16"}' },
     dark: { type: "object", additionalProperties: { type: ["string", "null"] }, description: "Dark mode colour tokens as hex. Leave out to have them worked out from primary" },
     fonts: {
       type: "object",
@@ -54,10 +58,10 @@ export const themeInputSchema = {
 export function themeToolDescription(directory) {
   return [
     `Create or update a project's own theme: the typefaces, colours, corners and logo that every mockup in the project is shown in, instead of a preset theme. It is saved to ${directory}/<project>/theme.json. Send only what you want to set or change: everything else keeps its saved value, and null removes a value. To change a theme you didn't create in this conversation, read that file first.`,
-    "colours (light mode) and dark (dark mode) hold shadcn/ui colour tokens as hex. Set primary (the brand colour), background and foreground. Every other token, such as card, muted, border and sidebar, is worked out from those three unless you set it.",
+    "colours (light mode) and dark (dark mode) hold shadcn/ui colour tokens as hex. Set primary (the brand colour), background (the page) and foreground (the text): every other token is worked out from those three. primary is also the colour of links, so it needs a contrast of 4.5:1 with background. Set another only on purpose: card, muted, secondary, accent and sidebar are surfaces that text sits on, and muted-foreground is the colour of secondary text.",
     "fonts.heading and fonts.body are CSS font-family lists of typefaces installed on the user's computer, most wanted first, ending in serif, sans-serif or monospace.",
     `logo is up to ${mostLogoShapes} shapes drawn in order on a 32 by 32 grid: {shape: "circle", cx, cy, r}, {shape: "rect", x, y, width, height, radius?}, {shape: "path", d} or {shape: "text", text} for one to three letters. Each takes fill, stroke and strokeWidth; a colour is ${logoColours.join(", ")} or hex. AppShell and the Logo component show it.`,
-    "Follow the design skill, which has references on typefaces, colour, logos and whole themes. Then show a mockup to see the theme, and call this tool again to adjust it.",
+    "Read the design skill once before the first call: it is a page of instructions for writing the product's brand, with the logo marks, typefaces and hues to choose from. Then show a mockup to see the theme, and call this tool again to adjust it.",
   ].join("\n");
 }
 
@@ -66,12 +70,34 @@ function channelsOf(hex) {
   return [0, 2, 4].map((start) => parseInt(digits.slice(start, start + 2), 16));
 }
 
+const linearChannelsOf = (hex) => channelsOf(hex).map((channel) => (channel / 255 <= 0.04045 ? channel / 255 / 12.92 : ((channel / 255 + 0.055) / 1.055) ** 2.4));
+
 function luminanceOf(hex) {
-  const [red, green, blue] = channelsOf(hex).map((channel) => (channel / 255 <= 0.04045 ? channel / 255 / 12.92 : ((channel / 255 + 0.055) / 1.055) ** 2.4));
+  const [red, green, blue] = linearChannelsOf(hex);
   return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
 }
 
+function oklabOf(hex) {
+  const [red, green, blue] = linearChannelsOf(hex);
+  const long = Math.cbrt(0.4122214708 * red + 0.5363325363 * green + 0.0514459929 * blue);
+  const medium = Math.cbrt(0.2119034982 * red + 0.6806995451 * green + 0.1073969566 * blue);
+  const short = Math.cbrt(0.0883024619 * red + 0.2817188376 * green + 0.6299787005 * blue);
+  return [
+    0.2104542553 * long + 0.793617785 * medium - 0.0040720468 * short,
+    1.9779984951 * long - 2.428592205 * medium + 0.4505937099 * short,
+    0.0259040371 * long + 0.7827717662 * medium - 0.808675766 * short,
+  ];
+}
+
+function isDefaultBlue(hex) {
+  const [lightness, greenToRed, blueToYellow] = oklabOf(hex);
+  const hue = (Math.atan2(blueToYellow, greenToRed) * 180) / Math.PI + (blueToYellow < 0 ? 360 : 0);
+  const isBetween = (value, [least, most]) => value >= least && value <= most;
+  return isBetween(hue, defaultBlue.hue) && isBetween(lightness, defaultBlue.lightness) && Math.hypot(greenToRed, blueToYellow) >= defaultBlue.leastChroma;
+}
+
 const halfwayToWhite = (hex) => `#${channelsOf(hex).map((channel) => Math.round((channel + 255) / 2).toString(16).padStart(2, "0")).join("")}`;
+const readableInTheDark = (hex) => (contrastBetween(hex, lightestDarkSurface) >= leastContrast.text ? hex : readableInTheDark(halfwayToWhite(hex)));
 
 function contrastBetween(first, second) {
   const [lighter, darker] = [luminanceOf(first), luminanceOf(second)].sort((one, other) => other - one);
@@ -185,17 +211,36 @@ function contrastWarnings(theme) {
   const defaults = { colours: { background: "#ffffff", foreground: nearBlack }, dark: { background: nearBlack, foreground: nearWhite } };
   return Object.keys(palettes).flatMap((field) => {
     const given = theme[field] ?? {};
-    const palette = { ...defaults[field], ...(field === "dark" && theme.colours?.primary && { primary: theme.colours.primary }), ...given };
+    const palette = { ...defaults[field], ...(field === "dark" && theme.colours?.primary && { primary: readableInTheDark(theme.colours.primary) }), ...given };
     const prefix = field === "dark" ? "dark: " : "";
     const checks = [
       ["foreground", "background", leastContrast.text, `text needs at least ${leastContrast.text}:1`, "foreground" in given || "background" in given],
-      ["primary", "background", leastContrast.button, `buttons need at least ${leastContrast.button}:1 to stand out`, palette.primary && ("primary" in given || "background" in given)],
+      ["primary", "background", leastContrast.text, `primary is also the colour of links, which need at least ${leastContrast.text}:1`, palette.primary && ("primary" in given || "background" in given)],
       ["primary-foreground", "primary", leastContrast.text, `text needs at least ${leastContrast.text}:1`, "primary-foreground" in given && palette.primary],
+      ["muted-foreground", "background", leastContrast.text, `text needs at least ${leastContrast.text}:1`, "muted-foreground" in given],
+      ...surfacesWithText.map((surface) => [`${surface}-foreground` in given ? `${surface}-foreground` : "foreground", surface, leastContrast.text, `text needs at least ${leastContrast.text}:1`, surface in given]),
     ];
     return checks
       .filter(([first, second, least, , applies]) => applies && contrastBetween(palette[first], palette[second]) < least)
       .map(([first, second, , need]) => `${prefix}${first} ${palette[first]} on ${second} ${palette[second]} has a contrast of ${contrastBetween(palette[first], palette[second]).toFixed(1)}:1; ${need}`);
   });
+}
+
+function defaultChoicesIn(theme) {
+  const firstHeadingFamily = theme.fonts?.heading?.split(",")[0].trim().replace(/^['"]|['"]$/g, "");
+  return [
+    firstHeadingFamily && defaultSansFamilies.includes(firstHeadingFamily.toLowerCase()) && `the heading typeface ${firstHeadingFamily} is the default sans of most apps`,
+    ...Object.keys(palettes).map((field) => theme[field]?.primary && isDefaultBlue(theme[field].primary) && `primary ${theme[field].primary} is the default blue of most apps`),
+  ].filter(Boolean);
+}
+
+function missingFrom(theme) {
+  const hasSeedColours = Object.keys(palettes).some((field) => seedColours.every((token) => theme[field]?.[token]));
+  return [
+    !hasSeedColours && "colours (primary, background and foreground)",
+    !fontRoles.every((role) => theme.fonts?.[role]) && "typefaces (fonts.heading and fonts.body)",
+    !theme.logo && "a logo",
+  ].filter(Boolean);
 }
 
 function summaryOf(theme) {
@@ -235,7 +280,7 @@ function completePalette(seeds, isDarkMode) {
   workOut("muted", tintOfText(6));
   workOut("secondary", tintOfText(6));
   workOut("accent", tintOfText(9));
-  workOut("muted-foreground", tintOfText(62));
+  workOut("muted-foreground", tintOfText(72));
   for (const token of ["border", "input", "sidebar-border"]) workOut(token, tintOfText(14));
   workOut("sidebar", "color-mix(in oklab,var(--primary) 4%,var(--background))");
   return palette;
@@ -253,7 +298,7 @@ function asFontFamily(list) {
 export function stylesOf(theme) {
   const light = theme.colours ?? {};
   const changesSurfaces = Object.keys(light).some((token) => token !== "primary" && token !== "primary-foreground");
-  const primaryInTheDark = light.primary && (contrastBetween(light.primary, darkSurface) < leastContrast.button ? halfwayToWhite(light.primary) : light.primary);
+  const primaryInTheDark = light.primary && readableInTheDark(light.primary);
   const dark = {
     ...(primaryInTheDark && { primary: primaryInTheDark }),
     ...(changesSurfaces && { background: "color-mix(in oklab,var(--primary) 8%,oklch(0.16 0 0))" }),
@@ -292,6 +337,9 @@ export async function saveTheme({ directory, input, defaultProject }) {
   const refusal = await writeInsideProject(directory, project, themeFileName, file);
   if (refusal) return { isError: true, text: `The theme was not saved: ${refusal}` };
   const warnings = contrastWarnings(theme);
+  const missing = missingFrom(theme);
+  const defaultChoices = defaultChoicesIn(theme);
+  const warnsOfASurface = warnings.some((warning) => surfacesWithText.some((surface) => warning.includes(` on ${surface} `)));
   return {
     isError: false,
     text: [
@@ -299,6 +347,12 @@ export async function saveTheme({ directory, input, defaultProject }) {
       `The theme now holds: ${summaryOf(theme)}.`,
       ...(notes.length > 0 ? [`Left out, so send these again if you want them:\n${notes.map((note) => `- ${note}`).join("\n")}`] : []),
       ...(warnings.length > 0 ? [`Colours to fix, by calling save_theme with better ones:\n${warnings.map((warning) => `- ${warning}`).join("\n")}`] : []),
+      ...(warnsOfASurface ? [`${surfacesWithText.join(", ")} are surfaces that text sits on, so keep them close to background. The colour of secondary text is muted-foreground.`] : []),
+      ...(defaultChoices.length > 0
+        ? [`Looks like every other app, so change this unless the user asked for exactly it:\n${defaultChoices.map((choice) => `- ${choice}`).join("\n")}\nFollowing the design skill's page (load it once if you haven't), pick a heading typeface with character and a hue that comes from the product, and call save_theme again with only those.`]
+        : []),
+      ...(missing.length > 0 ? [`Still missing: ${missing.join(", ")}. Send ${missing.length > 1 ? "them" : "it"} in another save_theme call, and nothing else.`] : []),
+      `To see the theme, call show_mockup with project "${project}".`,
     ].join("\n"),
   };
 }

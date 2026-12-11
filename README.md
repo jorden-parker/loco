@@ -8,7 +8,7 @@ Runs Claude Code or Pi on a model served by LM Studio. It comes configured for `
 - LM Studio 0.4.30 or later, with the `lms` command
 - Claude Code, Pi, or both
 - Node.js 18 or later, for the mockup tool
-- Optional: Chrome, Chromium, Brave or Edge, so the mockup tool can check layouts and take screenshots
+- Optional: Chrome, Chromium, Brave or Edge, so the mockup tool can check layouts and accessibility, and take screenshots
 
 ## Setup
 
@@ -157,7 +157,7 @@ It still rejects a spec that isn't JSON at all, or where the page itself or an e
 
 Small models lay out screens badly from primitives, so the tool does part of the design for them:
 
-- `AppShell` is an app frame with a sidebar, `Logo` the product's mark and name, `PageHeader` a title with action buttons, and `Stat` a key number with its change. The tool's example is a whole screen built from them.
+- `AppShell` is an app frame whose navigation is a sidebar, a top bar or phone tabs, `Logo` the product's mark and name, `PageHeader` a title with action buttons, and `Stat` a key number with its change. The tool's example is a whole screen built from them.
 - Status words in a table cell, such as Paid, Pending or Overdue, become coloured badges.
 - A column fills the page width, and cards and form fields in a row share it. Before, a grid inside a column was squashed to the width of its text.
 - The description carries a few short design rules, such as one primary button per screen and each section in its own titled card.
@@ -183,11 +183,11 @@ These six are presets. A project can have a theme of its own instead, which the 
 
 A look is saved with the mockup and works like the theme: a mockup sent without one takes the look of the newest mockup in its project, and the viewer's toolbar has a Look menu to try any mockup in another one. Each look works in light and dark mode and with every theme. Looks use fonts already on your machine, so `friendly` and `editorial` differ a little between macOS, Windows and Linux.
 
-For a new idea, `/loco:mockup` first asks you who will use it and on what device, three words for how it should feel, and a product it should feel like. It then designs the project's own theme from your answer. To skip the questions, say how it should feel in the prompt, or add "don't ask". Given a brief, it reads the brief's Feel section instead.
+`/loco:mockup` is six numbered steps, because a small model follows a list better than a paragraph: work out the kind of request, load the design skill, build the brand and save its theme, show each page, check each result, and finish with the links. For a new idea it first asks you who will use it and on what device, the one thing it must do better than what they use now, three words for how it should feel, and its name if it has one. It then works out the product's brand from your answer, shows it to you in six lines, and designs the project's own theme from it. To skip the questions, say how it should feel in the prompt, or add "don't ask". Given a brief, it reads the brief's Feel section instead.
 
 ### A project's own theme
 
-The presets above make every product look like one of a few. So the model can design a theme for each project with the `save_theme` tool: its typefaces, colours, corners and logo. `/loco:mockup` does this before the first mockup of a project that has none, and `/loco:theme <what you want>` creates or changes one at any time, such as `/loco:theme warmer, and a serif for headings`.
+The presets above make every product look like one of a few. So the model builds a brand for each project and saves it as a theme with the `save_theme` tool: its logo, typefaces, colours and corners. `/loco:mockup` does this before the first mockup of a project that has none, and `/loco:theme <what you want>` creates or changes one at any time, such as `/loco:theme warmer, and a serif for headings`.
 
 The theme is saved to `~/.loco/mockups/<project>/theme.json`, and every mockup in the project is shown in it, in place of the presets. Saving it again restyles them all, and open viewers update by themselves.
 
@@ -202,39 +202,44 @@ The theme is saved to `~/.loco/mockups/<project>/theme.json`, and every mockup i
 
 - **Changing a theme:** the model sends only what changes, and `null` removes a value. Everything else keeps its saved value.
 - **Typefaces come from your computer.** The tool downloads nothing, so a font list names typefaces that ship with macOS, Windows or Linux. When a mockup is shown, the tool checks whether the first typeface in each list is installed, and tells the model if it isn't.
-- **Readable colours:** the tool tells the model when text has less than 4.5:1 contrast with its background, or when the primary colour barely differs from the page.
+- **Readable colours:** the tool tells the model when text has less than 4.5:1 contrast with its background, when `primary` has less than 4.5:1 with the page (links are written in it), and when it set a surface such as `muted`, `card` or `sidebar` to a colour its text can't be read on. The tool reports and the model fixes: it never changes a colour the model chose.
+- **Not the defaults:** a theme whose heading typeface is Inter or the system font, or whose primary is the default blue, is saved, and the reply asks the model for a typeface with character and a hue that comes from the product.
+- **Nothing forgotten:** the tool's reply names what the theme still lacks (colours, typefaces or a logo) and the project to show mockups in, so the model's next call is spelled out.
 - **Dark mode:** without `dark` colours, the tool makes a dark version from `primary`. The viewer's Mode control shows a mockup as designed, or in light or dark mode.
 - **Forgiving, and safe to draw:** a value that can't be used is left out and reported, and the rest is saved. Colours must be hex, font lists plain typeface names, and logo shapes numbers and SVG path commands, so a theme can't carry CSS or markup of its own into the viewer.
 - The viewer's Colour menu still shows any mockup in a preset colour, and the Look menu in another look.
 
 ### Design skill
 
-How well the model designs depends on what it knows, so the plugin has a `design` skill (`claude-code/plugin/skills/design/`). `/loco:mockup` and `/loco:theme` tell the model to use it, and the model can also load it by itself when you ask about a project's look. It holds the steps (know the product, write the direction in one line, choose, save, look at the result) and five references that the model reads when it needs them:
+How well the model designs depends on what it knows, so the plugin has a `design` skill (`claude-code/plugin/skills/design/`). `/loco:mockup` and `/loco:theme` tell the model to use it, and the model can also load it by itself when you ask about a project's look. The skill file is enough on its own, because a small model follows one page better than eight. It starts from the product, not from the look: the model first writes the brand in six lines (product, people, promise, personality, name, signature) and shows them to you. Every later choice has to follow from one of those lines: the logo (three ideas from what the product handles, what it does for its people and its name, with the clichés crossed out), the typefaces (16 font lists by character whose first typeface ships with macOS), the colours (hues by kind of product, and a `primary` deep enough to read as a link), then corners and look. It ends with one whole theme to save and what to do with each thing the tool reports. Seven references go deeper:
 
 | Reference | What it teaches |
 | --- | --- |
 | `themes.md` | Every field of `save_theme`, and how to create, change and fix a theme |
 | `typography.md` | Font lists by character that work without downloads, the typefaces that ship with macOS and Windows, and pairings |
 | `colour.md` | A palette from one brand colour, for light and dark mode, with contrast rules |
-| `logos.md` | Rules for a mark, the shapes, and eight marks to learn from |
-| `directions.md` | Four finished themes for four products, with the reasoning behind each |
+| `brand.md` | How to get the six brand lines from a product, how to name it, what each kind of personality means for typeface, colour, corners and logo, and what the brand means for the page itself |
+| `logos.md` | The kinds of logo and when each suits, six steps from the brand's idea to a mark, seven tests, and the clichés to avoid |
+| `marks.md` | The shapes, rules for drawing on the grid, and fourteen marks drawn out, grouped by where the idea came from |
+| `directions.md` | Four finished brands for four products, each with its brand lines and the theme that follows from them |
 
-A test saves every theme and logo written in the skill with the real tool, so the examples can't drift from what the tool accepts. `SOURCES.md` in the same folder lists where the rules come from, such as shadcn/ui's theming docs, WCAG 2.2, Modern Font Stacks, Radix Colors, and Apple's and Microsoft's design guidelines. The rules are written in loco's own words.
+A test saves every theme and logo written in the skill with the real tool, so the examples can't drift from what the tool accepts. A second test shows every component in each whole theme of the skill, in light and dark mode, and fails if the accessibility check finds a problem. `SOURCES.md` in the same folder lists where the rules come from: for brand, Marty Neumeier's onliness statement, Aaker's dimensions of brand personality and Nielsen Norman Group on tone of voice; for logos, Paul Rand, Michael Bierut, Sagi Haviv and the icon grids of Lucide and Material Design; and shadcn/ui's theming docs, WCAG 2.2, Modern Font Stacks, Radix Colors, and Apple's and Microsoft's design guidelines. The rules are written in loco's own words.
 
-Claude Code loads the skill with the plugin, and gets `--add-dir` for the skill folder so the model can read the references without asking. Pi gets it with `--skill`, and its path guard lets the `read` tool into the folder.
+Claude Code loads the skill with the plugin, and gets a `Read` permission rule for the skill folder so the model can read the references without asking. It can't write there. Pi gets it with `--skill`, and its path guard lets the `read` tool into the folder.
 
 ### Design rules
 
 A local model knows the components but not how to compose them, so the tool teaches it in two places.
 
-The tool description gives the rules in terms of the components, with a page example and a form example that follow them, and a recipe for each common page (dashboard, list, form or settings, detail):
+The tool description gives the rules in terms of the components, with a page example and a form example that follow them, and a recipe for each common page (doing, watching, browsing, list, form or settings, detail). The recipes are starting points: the model is told to put what the product's people come to do first, and to name nav items and sections after the product's own things:
 
 | Rule | What it tells the model |
 |---|---|
 | Structure | PageHeader first, each section in its own titled Card, what matters most first |
+| Navigation | `AppShell` puts the nav in a sidebar, a top bar or phone tabs along the bottom. The model chooses from who uses the product: a desk tool with many sections, a product people browse, or a phone app |
 | Hierarchy | Three sizes of text only: page title, Card titles, body. Supporting detail in muted text |
 | Even | The items in a Grid are a multiple of its columns, and built the same way |
-| Width | Fields are paired in a 2-column Grid, never stretched across the page. A short form is one narrow, centred Card |
+| Width | Fields are paired in a 2-column Grid, never stretched across the page. A short form is one narrow, centred Card. A Table of more than 3 columns gets the full width |
 | Emphasis | One primary button per screen, the rest secondary, danger only for deleting |
 | Numbers | Key numbers are Stat, not text in a Card |
 | Content | Specific, realistic sample data, 5 to 8 table rows, button labels that say what happens |
@@ -244,6 +249,7 @@ After each mockup the tool checks the spec against those rules and adds what it 
 - a Grid whose last row is part empty
 - more than one primary button, and buttons stacked in a column
 - an Input or Select stretched across the page
+- a Table of more than 3 columns inside a Grid of 2 or more columns, which cuts its last columns off
 - a number shown as plain text in a Card
 - a Table with only 1 or 2 rows
 - a level 1 Heading used as the page title
@@ -253,12 +259,13 @@ These checks read the spec, so they need no browser. The viewer does its part to
 
 ### Checking its own work
 
-After saving a mockup, the tool opens it in a headless Chrome, Chromium, Brave or Edge, if one is installed, and adds two things to its answer:
+After saving a mockup, the tool opens it in a headless Chrome, Chromium, Brave or Edge, if one is installed, and adds three things to its answer:
 
 - Layout problems in words, measured at desktop (1280 px) and phone (390 px) width, such as `phone width: the part showing "Outstanding" is squeezed into 58px and its content spills out by 43px`.
+- Accessibility problems against WCAG 2.2 AA, found by [axe-core](https://github.com/dequelabs/axe-core) running in that page, such as `"Paid" and 2 more like it has a contrast of 3.9:1 (#766d64 on #e8e1d8) and needs 4.5:1`. It reports at most 8, and says so when it finds none. Colours are the model's to fix with `save_theme`, and everything else in the spec. axe-core is built into the tool (MPL-2.0), so nothing is downloaded, and it runs with stylesheet preloading off, so it makes no requests of its own.
 - The path of a screenshot, `~/.loco/mockups/<project>/<name>.png`, at desktop width. The model reads it with its own read tool, and `/loco:mockup` tells it to improve the mockup once if it looks wrong. This needs a model that takes images, and LM Studio 0.4.20 rejects an image in a tool result, so use the version listed under Requirements or newer.
 
-The browser runs with a throwaway profile that is deleted afterwards, with every host name except 127.0.0.1 made unresolvable, and it only ever opens the tool's own viewer. Without a browser the tool skips both and says nothing about them. A check takes about 3 seconds.
+The browser runs with a throwaway profile that is deleted afterwards, with every host name except 127.0.0.1 made unresolvable, and it only ever opens the tool's own viewer. Without a browser the tool skips all three and says nothing about them. A check takes about 3 seconds.
 
 ### Briefs
 
@@ -305,7 +312,7 @@ To judge a change to the tool, its rules or its components, run the same prompts
 node mockup/sample.mjs
 ```
 
-It runs 8 fixed prompts through `/loco:mockup`, one after another: a dashboard, a list, a detail page, settings, a sign-in page, a phone home screen, a pricing page and a short product spec that needs several pages. Each prompt ends with "Don't ask me anything first; choose the look yourself.", because nobody is there to answer the model's questions. The model may use the design skill and `save_theme`, as in a normal session. It then writes a sheet, `index.html`, and prints its path. The sheet shows a screenshot of every mockup with the design and layout problems the tool still found in it, and these counts for each prompt and for the whole run: mockups, calls to `show_mockup`, calls that showed nothing, calls that needed repairs, problems left and seconds.
+It runs 8 fixed prompts through `/loco:mockup`, one after another: a dashboard, a list, a detail page, settings, a sign-in page, a phone home screen, a pricing page and a short product spec that needs several pages. Each prompt ends with "Don't ask me anything first; choose the look yourself.", because nobody is there to answer the model's questions. The model may use the design skill and `save_theme`, as in a normal session. It then writes a sheet, `index.html`, and prints its path. The sheet shows a screenshot of every mockup with the design, layout and accessibility problems the tool still found in it, and these counts for each prompt and for the whole run: mockups, calls to `show_mockup`, calls that showed nothing, calls that needed repairs, problems left and seconds.
 
 | Setting | What it does |
 | --- | --- |

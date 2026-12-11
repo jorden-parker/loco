@@ -77,7 +77,7 @@ fi
 settings=$(jq --arg default "$default_model" --arg model "$model" --argjson thinking_env "$thinking_env" --argjson context_env "$context_env" \
   --argjson kept_user_settings "$kept_user_settings" --argjson loco_plugin_settings "$loco_plugin_settings" \
   --argjson loco_settings "$loco_settings" --arg shared_memory_directory "$shared_memory_directory" \
-  --arg status_line_hook "$repository/libexec/keep-status-line-in-loco" '
+  --arg status_line_hook "$repository/libexec/keep-status-line-in-loco" --arg skills_folder "$repository/claude-code/plugin/skills" '
   def merge($base; $override):
     if ($base | type) == "object" and ($override | type) == "object" then
       reduce ($override | keys_unsorted[]) as $key ($base; .[$key] = merge($base[$key]; $override[$key]))
@@ -91,6 +91,7 @@ settings=$(jq --arg default "$default_model" --arg model "$model" --argjson thin
   | if .env == {} then del(.env) else . end
   | merge(.; $loco_plugin_settings)
   | .autoMemoryDirectory = $shared_memory_directory
+  | .permissions.allow += ["Read(/\($skills_folder)/**)"]
   | .hooks.PreToolUse += [{matcher: "Edit|Write", hooks: [{type: "command", command: ($status_line_hook | @sh)}]}]' \
   "$repository/claude-code/settings.json")
 mockup_arguments=()
@@ -101,4 +102,4 @@ if node_path=$(command -v node); then
 else
   echo "loco: node not found, so this session has no show_mockup tool; install Node.js to get it" >&2
 fi
-exec claude --setting-sources user,project,local --settings "$settings" --plugin-dir "$repository/claude-code/plugin" --add-dir "$repository/claude-code/plugin/skills" ${mockup_arguments[@]+"${mockup_arguments[@]}"} ${claude_arguments[@]+"${claude_arguments[@]}"}
+exec claude --setting-sources user,project,local --settings "$settings" --plugin-dir "$repository/claude-code/plugin" ${mockup_arguments[@]+"${mockup_arguments[@]}"} ${claude_arguments[@]+"${claude_arguments[@]}"}

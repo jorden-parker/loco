@@ -39,7 +39,7 @@ test("a spec that is not an object is reported", () => {
 test("the tool description names every component and stays short", () => {
   const description = toolDescription();
   for (const name of componentNames) assert.match(description, new RegExp(`\\b${name}\\b`));
-  assert.ok(description.length < 9900, `description is ${description.length} characters`);
+  assert.ok(description.length < 10800, `description is ${description.length} characters`);
 });
 
 test("the tool description leaves out what a static mockup can't use", () => {
@@ -100,6 +100,24 @@ test("several primary buttons and buttons stacked in a column are pointed out", 
   assert.match(withHeaderAction, /2 primary buttons \("New invoice", "Apply"\)/);
   const sideBySide = card("Profile", { type: "Stack", props: { direction: "horizontal" }, children: [button("Cancel", "secondary"), button("Save changes")] });
   assert.equal(designProblemsOf(sideBySide), "");
+});
+
+test("a wide table squeezed into one column of a grid is pointed out, and a full-width or a narrow one is fine", () => {
+  const table = (columns) => ({ type: "Table", props: { columns, rows: ["Acme Ltd", "Globex", "Northwind Traders", "Initech", "Umbrella Co"].map((client) => columns.map((column) => `${client} ${column.toLowerCase()}`)) } });
+  const invoices = table(["Number", "Client", "Amount", "Due", "Status"]);
+  const squeezed = designProblemsOf({ type: "Grid", props: { columns: 2 }, children: [card("Recent invoices", invoices), card("Top clients", table(["Client", "Billed"]))] });
+  assert.match(squeezed, /the Table starting with "Number" has 5 columns in a Grid of 2 columns, which cuts its last columns off; give a Table of more than 3 columns the full width/);
+  assert.doesNotMatch(squeezed, /starting with "Client"/);
+  assert.equal(designProblemsOf(card("Recent invoices", invoices)), "");
+});
+
+test("the tool's description offers page recipes as starting points that the product reorders, with one for doing and one for browsing", () => {
+  const description = toolDescription();
+  assert.match(description, /Page recipes[^\n]*starting points/);
+  assert.match(description, /\n- Doing \(/);
+  assert.match(description, /\n- Dashboard: /);
+  assert.match(description, /\n- Browsing \(/);
+  assert.match(description, /A Table of more than 3 columns needs the full width/);
 });
 
 test("a field stretched across the page is pointed out, and a narrow card, a grid or a row is fine", () => {
@@ -378,6 +396,35 @@ test("a mockup is drawn in its look, and the viewer can try another", { skip: !h
     assert.match(await renderedPage(`${studio.url}/?frame=1&look=bold#shop/home`), /<html[^>]*data-look="bold"/);
     assert.match(await renderedPage(`${studio.url}/#shop/home`), /aria-label="Look"/);
   }));
+
+const habitsIn = (navigation) => ({
+  type: "AppShell",
+  props: { appName: "Tally", nav: ["Today", "Habits", "Progress", "Friends", "Settings"], active: "Habits", ...(navigation && { navigation }) },
+  children: [{ type: "PageHeader", props: { title: "Habits", description: "5 habits, 3 done today" } }, card("Today", text("Drink water"))],
+});
+
+test("the app frame puts its navigation in a sidebar, a top bar or phone tabs, and each fits and passes the accessibility check", { skip: !hasBrowser && "no Chrome-family browser installed" }, () =>
+  withStudio(async (studio) => {
+    for (const navigation of ["sidebar", "top", "tabs"]) {
+      const result = await studio.show(`habits-${navigation}`, habitsIn(navigation), "tally");
+      assert.match(result.text, /Layout check: no problems/, navigation);
+      assert.match(result.text, /Accessibility check: no problems/, navigation);
+      assert.match(await renderedPage(`${studio.url}/?frame=1#tally/habits-${navigation}`), new RegExp(`data-navigation="${navigation}"`));
+    }
+    await studio.show("habits", habitsIn(), "tally");
+    assert.match(await renderedPage(`${studio.url}/?frame=1#tally/habits`), /data-navigation="sidebar"/);
+  }));
+
+test("a navigation the app frame doesn't have is left out and reported", () => {
+  const { notes } = prepareSpec(habitsIn("drawer"));
+  assert.match(notes.join("\n"), /navigation: Invalid option: expected one of "sidebar"\|"top"\|"tabs", so it was left out/);
+});
+
+test("the tool description says which navigation suits which product", () => {
+  const description = toolDescription();
+  assert.match(description, /- AppShell\([^)]*navigation\?: sidebar\|top\|tabs/);
+  assert.match(description, /\n- Navigation: [^\n]*sidebar[^\n]*top[^\n]*tabs/);
+});
 
 test("a column of sections fills the width instead of squashing its cards", { skip: !hasBrowser && "no Chrome-family browser installed" }, () =>
   withStudio(async (studio) => {

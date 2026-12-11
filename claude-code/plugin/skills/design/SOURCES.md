@@ -1,6 +1,22 @@
 # Sources
 
-The rules in this skill are written in loco's own words. These are the pages they come from, read on 10 December 2026. Where sources disagreed, the skill keeps the rule that the mockup tool can act on.
+The rules in this skill are written in loco's own words. These are the pages they come from, read on 10 and 11 December 2026. Where sources disagreed, the skill keeps the rule that the mockup tool can act on.
+
+## Brand
+
+- Marty Neumeier, interviewed by Peachpit: "our brand is the only [category] that [difference]". https://www.peachpit.com/articles/article.aspx?p=2437847
+- Dan Mall, The Only-ness Statement: who, where and why added to that sentence, and the test of swapping in a competitor's name. https://danmall.com/posts/onlyness/
+- April Dunford, A Quickstart Guide to Positioning: alternatives, unique attributes, the value they give, and the people it fits best. https://www.aprildunford.com/post/a-quickstart-guide-to-positioning
+- Jennifer Aaker, Dimensions of Brand Personality: sincerity, excitement, competence, sophistication and ruggedness. https://www.gsb.stanford.edu/faculty-research/publications/dimensions-brand-personality
+- Nielsen Norman Group, Brand Is Experience in the Digital Age: visuals, tone and behaviour carry one message. https://www.nngroup.com/articles/brand-experience-ux/
+- Nielsen Norman Group, The Four Dimensions of Tone of Voice: the four scales, and words the voice is and is not. https://www.nngroup.com/articles/tone-of-voice-dimensions/
+- Mailchimp Content Style Guide, Voice and Tone: one voice, with a tone that follows the reader's state of mind. https://styleguide.mailchimp.com/voice-and-tone/
+- How Brands Are Built, The Ultimate Guide to Brand Naming: names that describe, suggest or are abstract, as real words, compounds or coined words. https://howbrandsarebuilt.com/guide-to-brand-naming/
+- Logo Design Love, A Process for Designing Successful Identities: strategy and naming come before identity design. https://www.logodesignlove.com/brand-identity-process
+- Shaikh, Chaparro and Fox, Perception of Fonts: which personalities people read into serif, sans, script, display and monospaced typefaces. https://researchinuserexperience.wordpress.com/2006/02/14/perception-of-fonts-perceived-personality-traits-and-uses/
+- Google Fonts Knowledge, Emotive Considerations for Choosing Typefaces: the expressive face on headings, a quiet one for reading. https://github.com/google/fonts/tree/main/cc-by-sa/knowledge/modules/choosing_type/lessons/emotive_considerations_for_choosing_typefaces
+- Labrecque and Milne, Exciting Red and Competent Blue (abstract): hue relates to brand personality, and saturation and value strengthen it. The hues in brand.md's table are loco's reading of it. https://link.springer.com/article/10.1007/s11747-010-0245-y
+- Help Scout, The Psychology of Color in Marketing and Branding: a colour is judged by whether it suits the brand, and should differ from competitors'. https://www.helpscout.com/blog/psychology-of-color/
 
 ## Themes
 
@@ -26,6 +42,15 @@ The rules in this skill are written in loco's own words. These are the pages the
 
 ## Logos
 
+- Paul Rand, Logos, Flags, and Escutcheons: a logo identifies and doesn't describe, and must work in one colour and very small. https://www.paulrand.design/writing/articles/1991-logos-flags-and-escutcheons.html
+- Michael Bierut, interviewed by It's Nice That: a new mark is an empty vessel, and the first choice is between the name in type and a symbol. https://www.itsnicethat.com/features/michael-bierut-logo-design
+- Sagi Haviv, interviewed by Henry Nicholls: appropriate, distinctive and simple. https://henrynicholls.com/interview-with-sagi-haviv/
+- Print, Marks Men, with Chermayeff, Geismar and Haviv: a simple form with one unusual feature. https://www.printmag.com/branding-identity-design/marks-men-an-interview-with-ivan-chermayeff-tom-geismar-and-sagi-haviv-of-chermayeff-geisma/
+- VistaPrint, Types of Logos: when a wordmark, a lettermark, a pictorial mark, an abstract mark or an emblem suits. https://www.vistaprint.com/hub/types-of-logos
+- Lindon Leader, interviewed by The Sneeze: a hidden idea is a bonus. https://www.thesneeze.com/mt-archives/000273.php
+- Lucide, Icon Design Guide: one stroke width, round ends, gaps between parts, and centring by eye. https://lucide.dev/guide/design/icon-design-guide
+- Material Design, Icons: keyline shapes, where a circle is larger than a square, and simple geometric forms. https://m1.material.io/style/icons.html
+- GitHub Primer, Icon design guidelines: gaps between overlapping parts. https://primer.style/foundations/icons/design-guidelines
 - Smashing Magazine, Easy Steps to Better Logo Design: a 32 by 32 grid, simple geometry, strokes of 2 and 4. https://www.smashingmagazine.com/2016/05/easy-steps-to-better-logo-design/
 - Smashing Magazine, Vital Tips for Effective Logo Design: must work in one colour and at a very small size. https://www.smashingmagazine.com/2009/08/vital-tips-for-effective-logo-design/
 - Apple Human Interface Guidelines, App icons: one idea, few shapes, no thin lines. https://developer.apple.com/design/human-interface-guidelines/app-icons

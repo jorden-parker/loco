@@ -18,7 +18,7 @@ const gridGaps = { sm: "gap-2", md: "gap-3", lg: "gap-4", xl: "gap-6" };
 
 function ResponsiveGrid({ props, children }) {
   const columns = Math.max(1, Math.min(6, props.columns ?? 1));
-  return <div className={`grid w-full ${responsiveColumns[columns]} ${gridGaps[props.gap] ?? gridGaps.md}`}>{children}</div>;
+  return <div data-slot="grid" className={`grid w-full ${responsiveColumns[columns]} ${gridGaps[props.gap] ?? gridGaps.md}`}>{children}</div>;
 }
 
 const ShadcnStack = shadcnComponents.Stack;
@@ -79,31 +79,46 @@ function Logo({ props }) {
   );
 }
 
+const shellLayouts = {
+  sidebar: { frame: "flex-col md:flex-row", bar: "border-b p-3 md:w-56 md:border-r md:border-b-0", nav: "flex gap-1 overflow-x-auto md:flex-col", item: "text-left", page: "p-6" },
+  top: { frame: "flex-col", bar: "flex flex-wrap items-center gap-x-6 gap-y-1 border-b px-6 py-2", nav: "flex gap-1 overflow-x-auto", item: "text-left", page: "mx-auto w-full max-w-5xl p-6" },
+  tabs: { frame: "mx-auto w-full max-w-md flex-col border-x", bar: "border-b px-2 py-1", nav: "sticky bottom-0 flex gap-1 border-t bg-sidebar p-2", item: "min-w-0 flex-1 truncate text-center", page: "p-4" },
+};
+
 function AppShell({ props, children }) {
   const logo = useContext(ProjectTheme)?.logo;
   const active = props.active ?? props.nav[0];
+  const navigation = props.navigation ?? "sidebar";
+  const layout = shellLayouts[navigation];
+  const hasTabs = navigation === "tabs";
+  const Bar = navigation === "sidebar" ? "aside" : "header";
+  const nav = (
+    <nav aria-label="Main" data-slot={hasTabs ? "sidebar" : undefined} className={layout.nav}>
+      {props.nav.map((item) => (
+        <button
+          key={item}
+          type="button"
+          data-slot="nav-item"
+          data-active={item === active || undefined}
+          aria-current={item === active ? "page" : undefined}
+          className={`cursor-pointer rounded-md px-2 py-1.5 text-sm whitespace-nowrap ${layout.item} ${item === active ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground" : "text-muted-foreground"}`}
+        >
+          {item}
+        </button>
+      ))}
+    </nav>
+  );
   return (
-    <div className="flex min-h-screen flex-col md:flex-row">
-      <aside data-slot="sidebar" className="shrink-0 border-b bg-sidebar p-3 md:w-56 md:border-r md:border-b-0">
+    <div data-navigation={navigation} className={`flex min-h-screen ${layout.frame}`}>
+      <Bar data-slot="sidebar" className={`shrink-0 bg-sidebar ${layout.bar}`}>
         <p data-slot="app-name" className="flex items-center gap-2 px-2 py-2 text-sm font-semibold tracking-tight">
           {logo && <LogoMark shapes={logo} className="size-5" />}
           {props.appName}
         </p>
-        <nav className="flex gap-1 overflow-x-auto md:flex-col">
-          {props.nav.map((item) => (
-            <button
-              key={item}
-              type="button"
-              data-slot="nav-item"
-              data-active={item === active || undefined}
-              className={`cursor-pointer rounded-md px-2 py-1.5 text-left text-sm whitespace-nowrap ${item === active ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground" : "text-muted-foreground"}`}
-            >
-              {item}
-            </button>
-          ))}
-        </nav>
-      </aside>
-      <div data-slot="page" className="flex min-w-0 flex-1 flex-col gap-6 p-6">{children}</div>
+        {!hasTabs && nav}
+      </Bar>
+      <div data-slot="page" className={`flex min-w-0 flex-1 flex-col gap-6 ${layout.page}`}>{children}</div>
+      {hasTabs && nav}
     </div>
   );
 }
@@ -125,7 +140,7 @@ function PageHeader({ props }) {
   );
 }
 
-const trendColours = { up: "text-emerald-600 dark:text-emerald-400", down: "text-red-600 dark:text-red-400" };
+const trendColours = { up: "text-success", down: "text-destructive" };
 
 function Stat({ props }) {
   return (
@@ -138,9 +153,9 @@ function Stat({ props }) {
 }
 
 const statusBadges = [
-  [/^(paid|active|done|completed?|success|successful|approved|shipped|delivered|online|healthy|passed|published|resolved|won|confirmed|accepted|live)$/i, "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-300"],
-  [/^(overdue|failed|error|cancell?ed|rejected|blocked|offline|expired|lost|declined|critical|unpaid|late|suspended)$/i, "border-red-200 bg-red-50 text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-300"],
-  [/^(pending|in progress|processing|in review|review|scheduled|due soon|warning|trial|paused|on hold|waiting)$/i, "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-300"],
+  [/^(paid|active|done|completed?|success|successful|approved|shipped|delivered|online|healthy|passed|published|resolved|won|confirmed|accepted|live)$/i, "border-success/30 bg-success/10 text-success"],
+  [/^(overdue|failed|error|cancell?ed|rejected|blocked|offline|expired|lost|declined|critical|unpaid|late|suspended)$/i, "border-destructive/30 bg-destructive/10 text-destructive"],
+  [/^(pending|in progress|processing|in review|review|scheduled|due soon|warning|trial|paused|on hold|waiting)$/i, "border-warning/30 bg-warning/10 text-warning"],
   [/^(draft|sent|open|new|inactive|archived|invited|closed|none)$/i, "border-border bg-muted text-muted-foreground"],
 ];
 
@@ -190,6 +205,24 @@ function withGivenValuesShown(spec) {
     }),
   );
   return { ...spec, elements, state };
+}
+
+const controlsNamedByTheirLabel = '[role="slider"], [role="progressbar"], button[role="combobox"]';
+const namesWithoutALabel = { slider: "Value", progressbar: "Progress", combobox: "Choose" };
+
+function makeAccessible(page) {
+  for (const control of page.querySelectorAll(controlsNamedByTheirLabel)) {
+    if (control.hasAttribute("aria-label")) continue;
+    const label = control.closest(".space-y-2")?.querySelector("label")?.textContent.trim();
+    control.setAttribute("aria-label", label || namesWithoutALabel[control.getAttribute("role")]);
+  }
+  for (const tab of page.querySelectorAll('[role="tab"][aria-controls]')) {
+    if (!document.getElementById(tab.getAttribute("aria-controls"))) tab.removeAttribute("aria-controls");
+  }
+  for (const title of page.querySelectorAll('[data-slot="card-title"]:not([role])')) {
+    title.setAttribute("role", "heading");
+    title.setAttribute("aria-level", "2");
+  }
 }
 
 const asDesigned = "As designed";
@@ -266,6 +299,10 @@ function MockupFrame() {
     document.documentElement.dataset.theme = colourTheme ?? "neutral";
     document.documentElement.dataset.look = look ?? "classic";
   }, [colourTheme, look]);
+  useEffect(() => {
+    const page = document.querySelector("main");
+    if (page) makeAccessible(page);
+  });
   const fillsThePage = spec?.elements?.[spec.root]?.type === "AppShell";
   const openPageNamedAfterControl = (event) => {
     const control = event.target.closest(controlsThatOpenPages);

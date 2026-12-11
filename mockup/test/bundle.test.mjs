@@ -13,6 +13,10 @@ const inertUrls = [
   "http://www.w3.org/",
   "https://react.dev/errors/",
   "https://tailwindcss.com",
+  "http://mozilla.org/MPL/2.0/",
+  "https://github.com/zloirock/core-js",
+  "https://dequeuniversity.com/rules/",
+  "https://github.com/dequelabs/axe-core/blob/master/doc/",
 ];
 
 test("the shipped code holds no URL it could call", async () => {

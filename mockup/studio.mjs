@@ -103,6 +103,13 @@ export async function startStudio({ directory, defaultProject, port = 4747 }) {
     const lines = [];
     const problems = Object.entries(check.problems).flatMap(([width, found]) => found.map((problem) => `- ${width} width: ${problem}`));
     lines.push(problems.length > 0 ? `Layout problems to fix, by showing an improved spec once:\n${problems.join("\n")}` : "Layout check: no problems at desktop or phone width.");
+    if (check.accessibility) {
+      lines.push(
+        check.accessibility.length > 0
+          ? `Accessibility problems to fix (WCAG 2.2 AA). Fix colours with save_theme and everything else in the spec:\n${check.accessibility.map((problem) => `- ${problem}`).join("\n")}`
+          : "Accessibility check: no problems found against WCAG 2.2 AA.",
+      );
+    }
     if (check.missingTypefaces.length > 0) {
       lines.push(`Typefaces to change with save_theme: ${check.missingTypefaces.map((typeface) => `"${typeface}"`).join(", ")} isn't installed on this computer, so the next one in its list is shown. Put an installed one first.`);
     }

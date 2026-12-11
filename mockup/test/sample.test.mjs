@@ -12,6 +12,7 @@ const transcriptOf = (events) => events.map((event) => JSON.stringify(event)).jo
 
 const designProblems = 'Design problems to fix, by showing an improved spec once:\n- 2 primary buttons ("Buy", "Sell") compete for attention; keep the main one and give the rest variant secondary\n- the Table has only 2 rows; show 5 to 8 realistic rows';
 const layoutProblems = 'Layout problems to fix, by showing an improved spec once:\n- phone width: the part showing "Outstanding" runs 20px past the right edge of the screen';
+const accessibilityProblems = 'Accessibility problems to fix (WCAG 2.2 AA). Fix colours with save_theme and everything else in the spec:\n- "Paid" has a contrast of 3.9:1 (#766d64 on #e8e1d8) and needs 4.5:1';
 const repairs = 'Repaired while showing it:\n- "page" lists the child "gone", which isn\'t defined, so it was left out';
 
 test("a transcript is summed up as calls, mockups not shown, repairs and the problems left in each mockup", () => {
@@ -27,7 +28,7 @@ test("a transcript is summed up as calls, mockups not shown, repairs and the pro
       toolCall("third", "mcp__mockup__show_mockup"),
       toolResult("third", shown("shop", "plans", "Layout check: no problems at desktop or phone width.")),
       toolCall("fourth", "mcp__mockup__show_mockup"),
-      toolResult("fourth", shown("shop", "checkout", layoutProblems)),
+      toolResult("fourth", shown("shop", "checkout", layoutProblems, accessibilityProblems)),
       { type: "result", subtype: "success", is_error: false, duration_ms: 61400 },
     ]),
   );
@@ -39,8 +40,8 @@ test("a transcript is summed up as calls, mockups not shown, repairs and the pro
     notShown: 1,
     repaired: 1,
     mockups: [
-      { project: "shop", name: "plans", design: [], layout: [] },
-      { project: "shop", name: "checkout", design: [], layout: ['phone width: the part showing "Outstanding" runs 20px past the right edge of the screen'] },
+      { project: "shop", name: "plans", design: [], layout: [], accessibility: [] },
+      { project: "shop", name: "checkout", design: [], layout: ['phone width: the part showing "Outstanding" runs 20px past the right edge of the screen'], accessibility: ['"Paid" has a contrast of 3.9:1 (#766d64 on #e8e1d8) and needs 4.5:1'] },
     ],
   });
 });
@@ -57,13 +58,14 @@ test("the sheet shows each mockup's screenshot and problems, totals for the run,
     model: "qwen/qwen3.5-9b",
     started: "2026-12-10T22:00:00.000Z",
     samples: [
-      { name: "pricing", prompt: "a pricing page with <b>three</b> plans", finished: true, seconds: 61, calls: 3, notShown: 1, repaired: 1, mockups: [{ project: "pricing", name: "plans", design: ['"<script>" is filler'], layout: [] }] },
-      { name: "sign-in", prompt: "a sign-in page", finished: false, seconds: 30, calls: 1, notShown: 0, repaired: 0, mockups: [{ project: "sign-in", name: "sign-in", design: [], layout: ["phone width: too wide"] }] },
+      { name: "pricing", prompt: "a pricing page with <b>three</b> plans", finished: true, seconds: 61, calls: 3, notShown: 1, repaired: 1, mockups: [{ project: "pricing", name: "plans", design: ['"<script>" is filler'], layout: [], accessibility: ['"Free" has a contrast of 2:1 (#bbbbbb on #ffffff) and needs 4.5:1'] }] },
+      { name: "sign-in", prompt: "a sign-in page", finished: false, seconds: 30, calls: 1, notShown: 0, repaired: 0, mockups: [{ project: "sign-in", name: "sign-in", design: [], layout: ["phone width: too wide"], accessibility: [] }] },
     ],
   });
   assert.match(sheet, /<img src="home\/mockups\/pricing\/plans\.png"/);
   assert.match(sheet, /<a href="pricing\.jsonl"/);
-  assert.match(sheet, /2 mockups, 4 calls, 1 not shown, 1 repaired, 2 problems left, 91 s/);
+  assert.match(sheet, /2 mockups, 4 calls, 1 not shown, 1 repaired, 3 problems left, 91 s/);
+  assert.match(sheet, /<li>&#34;Free&#34; has a contrast of 2:1/);
   assert.match(sheet, /did not finish/);
   assert.doesNotMatch(sheet, /<b>|<script>/);
   assert.match(sheet, /&#60;b&#62;three/);

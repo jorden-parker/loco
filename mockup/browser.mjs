@@ -58,11 +58,11 @@ export async function checkInBrowser(viewerUrl, mockupPath) {
     const page = await runBrowser(browser, [`--user-data-dir=${profile}`, "--window-size=1400,1000", "--dump-dom", `${viewerUrl}/assets/check.html#${mockupPath}`]);
     const encodedReport = page.match(/<pre id="layout-report">([A-Za-z0-9+/=]+)<\/pre>/)?.[1];
     if (!encodedReport) return null;
-    const { height, missingTypefaces = [], ...problems } = JSON.parse(Buffer.from(encodedReport, "base64").toString("utf8"));
+    const { height, missingTypefaces = [], accessibility = null, ...problems } = JSON.parse(Buffer.from(encodedReport, "base64").toString("utf8"));
     const screenshotHeight = Math.min(Math.max(Math.ceil(height), screenshotHeights.shortest), screenshotHeights.tallest);
     const screenshotPath = join(profile, "screenshot.png");
     await runBrowser(browser, [`--user-data-dir=${profile}`, "--hide-scrollbars", `--window-size=${screenshotWidth},${screenshotHeight}`, `--screenshot=${screenshotPath}`, `${viewerUrl}/?frame=1#${mockupPath}`]);
-    return { problems, missingTypefaces, screenshot: await readFile(screenshotPath).catch(() => null) };
+    return { problems, missingTypefaces, accessibility, screenshot: await readFile(screenshotPath).catch(() => null) };
   } finally {
     await rm(profile, { recursive: true, force: true });
   }

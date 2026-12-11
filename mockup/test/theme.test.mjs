@@ -88,10 +88,18 @@ test("colours that are hard to read or to see are pointed out, and the theme is 
   const result = await saveTheme({ directory, input: { project: "pale", colours: { primary: "#FFF3B0", background: "#FFFFFF", foreground: "#B8B8B8" }, dark: { background: "#101010", foreground: "#3a3a3a" } } });
   assert.equal(result.isError, false, result.text);
   assert.match(result.text, /foreground #b8b8b8 on background #ffffff has a contrast of 2\.0:1; text needs at least 4\.5:1/);
-  assert.match(result.text, /primary #fff3b0 on background #ffffff has a contrast of 1\.1:1; buttons need at least 2:1/);
+  assert.match(result.text, /primary #fff3b0 on background #ffffff has a contrast of 1\.1:1; primary is also the colour of links, which need at least 4\.5:1/);
   assert.match(result.text, /dark: foreground #3a3a3a on background #101010/);
-  const fine = await saveTheme({ directory, input: { project: "fine", ...sunrise } });
+  const fine = await saveTheme({ directory, input: { project: "fine", ...sunrise, colours: { ...sunrise.colours, primary: "#C43D22" } } });
   assert.doesNotMatch(fine.text, /contrast/);
+});
+
+test("a brand colour too light to read as a link is pointed out, with the reason", async () => {
+  const directory = await newMockupsFolder();
+  const bright = await saveTheme({ directory, input: { project: "bright", ...sunrise } });
+  assert.equal(bright.isError, false, bright.text);
+  assert.match(bright.text, /Colours to fix/);
+  assert.match(bright.text, /primary #ff6b4a on background #fff8f3 has a contrast of 2\.7:1; primary is also the colour of links, which need at least 4\.5:1/);
 });
 
 test("a project's theme is served with each of its mockups as styles that work out the tokens it left out", () =>
@@ -214,3 +222,41 @@ test("a typeface that isn't on this computer is pointed out when a mockup is sho
     assert.match(result.text, /"No Such Typeface 123" isn't installed on this computer/);
     assert.doesNotMatch(result.text, /"serif" isn't installed/);
   }));
+
+test("a surface colour that its text can't be read on is pointed out, with what the token is for", async () => {
+  const directory = await newMockupsFolder();
+  const result = await saveTheme({ directory, input: { project: "invoicing", colours: { primary: "#fb923c", background: "#fffbeb", foreground: "#431407", card: "#fef3c7", muted: "#78350f" } } });
+  assert.equal(result.isError, false);
+  assert.match(result.text, /foreground #431407 on muted #78350f has a contrast of 1\.\d:1; text needs at least 4\.5:1/);
+  assert.match(result.text, /muted.* are surfaces that text sits on.*muted-foreground/);
+  assert.doesNotMatch(result.text, /on card #fef3c7/);
+  const ownText = await saveTheme({ directory, input: { project: "night", colours: { background: "#fffbeb", foreground: "#431407", sidebar: "#431407", "sidebar-foreground": "#fffbeb", "muted-foreground": "#e7d9b5" } } });
+  assert.doesNotMatch(ownText.text, /on sidebar/);
+  assert.match(ownText.text, /muted-foreground #e7d9b5 on background #fffbeb has a contrast of 1\.\d:1/);
+});
+
+test("saving a theme says what it still lacks and which project to show mockups in", async () => {
+  const directory = await newMockupsFolder();
+  const { logo, ...withoutLogo } = sunrise;
+  const first = await saveTheme({ directory, input: { project: "Habit Tracker", ...withoutLogo } });
+  assert.match(first.text, /Still missing: a logo\. /);
+  assert.match(first.text, /call show_mockup with project "habit-tracker"/);
+  const second = await saveTheme({ directory, input: { project: "Habit Tracker", logo } });
+  assert.doesNotMatch(second.text, /Still missing/);
+  const bare = await saveTheme({ directory, input: { project: "bare", radius: 4 } });
+  assert.match(bare.text, /Still missing: colours \(primary, background and foreground\), typefaces \(fonts\.heading and fonts\.body\), a logo\. /);
+});
+
+test("a theme of default choices is saved, and the reply asks for ones with character", async () => {
+  const directory = await newMockupsFolder();
+  const generic = await saveTheme({ directory, input: { project: "generic", colours: { primary: "#2563eb", background: "#f8fafc", foreground: "#0f172a" }, fonts: { heading: "Inter, system-ui, -apple-system, sans-serif", body: "Inter, system-ui, sans-serif" } } });
+  assert.equal(generic.isError, false);
+  assert.match(generic.text, /Looks like every other app/);
+  assert.match(generic.text, /heading typeface Inter is the default sans of most apps/);
+  assert.match(generic.text, /primary #2563eb is the default blue of most apps/);
+  assert.match(generic.text, /the design skill's page \(load it once if you haven't\)/);
+  const own = await saveTheme({ directory, input: { project: "own", ...sunrise } });
+  assert.doesNotMatch(own.text, /every other app/);
+  const navy = await saveTheme({ directory, input: { project: "navy", colours: { primary: "#1d3a8a", background: "#f6f8fc", foreground: "#0f172a" }, fonts: { heading: "Charter, serif", body: "'Helvetica Neue', Arial, sans-serif" } } });
+  assert.doesNotMatch(navy.text, /every other app/);
+});

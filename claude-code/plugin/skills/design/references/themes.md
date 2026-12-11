@@ -30,7 +30,7 @@ Send everything in one call. Every field is optional, but a theme without fonts 
 | `fonts` | `heading` and `body`, each a CSS font-family list. See typography.md |
 | `headingWeight` | 100 to 900: 400 for elegant serifs, 600 to 700 for most typefaces, 800 for loud ones |
 | `radius` | Corner radius in pixels, 0 to 32. Buttons, fields and cards all follow it |
-| `logo` | A list of shapes. See logos.md |
+| `logo` | A list of shapes. See logos.md for the idea and marks.md for the shapes |
 
 ### Colour tokens
 

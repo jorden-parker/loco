@@ -61,7 +61,7 @@ export function summaryOf(transcript) {
   for (const text of results) {
     const [, project, name] = shownMockup.exec(text) ?? [];
     if (!name) continue;
-    mockups.set(`${project}/${name}`, { project, name, design: listedUnder("Design problems to fix", text), layout: listedUnder("Layout problems to fix", text) });
+    mockups.set(`${project}/${name}`, { project, name, design: listedUnder("Design problems to fix", text), layout: listedUnder("Layout problems to fix", text), accessibility: listedUnder("Accessibility problems to fix", text) });
   }
   const end = events.find((event) => event?.type === "result");
   return {
@@ -80,7 +80,7 @@ const escaped = (text) => String(text).replace(/[&<>"']/g, (character) => `&#${c
 
 function countsOf(samples) {
   const total = (count) => samples.reduce((sum, sample) => sum + count(sample), 0);
-  const problemsLeft = total((sample) => sample.mockups.reduce((sum, mockup) => sum + mockup.design.length + mockup.layout.length, 0));
+  const problemsLeft = total((sample) => sample.mockups.reduce((sum, mockup) => sum + mockup.design.length + mockup.layout.length + mockup.accessibility.length, 0));
   return [
     counted(total((sample) => sample.mockups.length), "mockup"),
     counted(total((sample) => sample.calls), "call"),
@@ -105,7 +105,7 @@ ul { margin: 0.25rem 0 0; padding-left: 1.1rem; color: #b45309; }
 
 export function sheetFor({ model, started, samples }) {
   const figureFor = (mockup) => {
-    const problems = [...mockup.design, ...mockup.layout].map((problem) => `<li>${escaped(problem)}</li>`).join("");
+    const problems = [...mockup.design, ...mockup.layout, ...mockup.accessibility].map((problem) => `<li>${escaped(problem)}</li>`).join("");
     return `<figure><a href="home/mockups/${escaped(mockup.project)}/${escaped(mockup.name)}.png"><img src="home/mockups/${escaped(mockup.project)}/${escaped(mockup.name)}.png" alt="No screenshot of ${escaped(mockup.name)}" loading="lazy"></a><figcaption><strong>${escaped(mockup.name)}</strong>${problems && `<ul>${problems}</ul>`}</figcaption></figure>`;
   };
   const sectionFor = (sample) => `<section>
