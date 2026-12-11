@@ -127,7 +127,8 @@ function withRepeatedChildrenMerged(value) {
   const merged = {};
   for (const [key, held] of Object.entries(value)) {
     if (!key.startsWith(numberedChildrenKey)) merged[key] = withRepeatedChildrenMerged(held);
-    else merged.children = [...(merged.children ?? []), ...(Array.isArray(held) ? held.map(withRepeatedChildrenMerged) : [])];
+    else if (isRecord(held) && merged.children === undefined) merged.children = withRepeatedChildrenMerged(held);
+    else merged.children = [...[merged.children ?? []].flat(), ...(Array.isArray(held) ? held.map(withRepeatedChildrenMerged) : [])];
   }
   return merged;
 }
@@ -135,6 +136,14 @@ function withRepeatedChildrenMerged(value) {
 function parsedKeepingRepeatedChildren(text) {
   let count = 0;
   return withRepeatedChildrenMerged(JSON.parse(text.replace(/"children"(?=\s*:)/g, () => `"${numberedChildrenKey}${count++}"`)));
+}
+
+const fewestBackslashedQuotesThatAreASlip = 4;
+
+function whereQuotesCarryExtraBackslashes(text) {
+  const backslashed = [...text.matchAll(/\\+"/g)];
+  if (backslashed.length < fewestBackslashedQuotesThatAreASlip) return null;
+  return { count: backslashed.length, before: text.slice(Math.max(0, backslashed[0].index - 40), backslashed[0].index) };
 }
 
 function parseLeniently(text) {
@@ -156,15 +165,22 @@ function parseLeniently(text) {
     const lastWholePart = Math.max(balanced.lastIndexOf("}", breakAt - 1), balanced.lastIndexOf("]", breakAt - 1));
     try {
       const value = parsedKeepingRepeatedChildren(withBalancedBrackets(balanced.slice(0, lastWholePart + 1)).balanced);
-      const leavesAnElementOpen = /^\s*,\s*\{/.test(balanced.slice(lastWholePart + 1));
-      const cause = leavesAnElementOpen ? ": the next element starts there, but the one before it was never closed. An element with no children ends }}, and one with children ends ]}, before the comma. So" : ", so";
-      return { value, repair: `broke after ${JSON.stringify(balanced.slice(Math.max(0, lastWholePart - 40), lastWholePart + 1))}${cause} everything after that was left out; send the whole spec again as strict JSON to show the rest` };
+      const leftOut = balanced.slice(lastWholePart + 1);
+      const leavesAnElementOpen = /^\s*,\s*\{/.test(leftOut);
+      const quotesWithExtraBackslashes = /^[\s,{[]*\\+"/.test(leftOut) ? leftOut.match(/\\+"/g).length : 0;
+      const cause =
+        quotesWithExtraBackslashes > 0
+          ? `: from there on, each quote has more backslashes in front of it than the quotes at the start of the spec (${quotesWithExtraBackslashes} quotes). Write every quote of the spec exactly as its first ones are written. So`
+          : leavesAnElementOpen
+            ? ": the next element starts there, but the one before it was never closed. An element with no children ends }}, and one with children ends ]}, before the comma. So"
+            : ", so";
+      return { value, isCutShort: true, repair: `broke after ${JSON.stringify(balanced.slice(Math.max(0, lastWholePart - 40), lastWholePart + 1))}${cause} everything after that was left out; send the whole spec again as strict JSON to show the rest` };
     } catch {}
   }
   return null;
 }
 
-function asFlatSpec(input) {
+function asFlatSpec(input, notes) {
   const elements = {};
   const takenKeys = new Set(isRecord(input.elements) ? Object.keys(input.elements) : []);
   const newKey = (element) => {
@@ -176,8 +192,11 @@ function asFlatSpec(input) {
   };
   const add = (key, element) => {
     elements[key] = element;
-    if (isRecord(element) && Array.isArray(element.children)) {
-      elements[key] = { ...element, children: element.children.map((child) => (isRecord(child) ? add(newKey(child), child) : child)) };
+    const holdsOneElementNotAList = isRecord(element) && isRecord(element.children) && typeof element.children.type === "string";
+    if (holdsOneElementNotAList) notes.push(`the children of ${key} were one element, not a list, so it was put in a list; write "children":[{…}] with square brackets, even for one child`);
+    const children = holdsOneElementNotAList ? [element.children] : element?.children;
+    if (isRecord(element) && Array.isArray(children)) {
+      elements[key] = { ...element, children: children.map((child) => (isRecord(child) ? add(newKey(child), child) : child)) };
     }
     return key;
   };
@@ -349,6 +368,7 @@ const mostDesignProblems = 6;
 const mostColumnsOfANarrowTable = 3;
 const mostStatsInARow = 4;
 const fewestTablesThatRepeat = 3;
+const shortestValueThatIsNoCoincidence = 4;
 const timesInWords = ["three", "four", "five", "six"];
 const eitherOf = new Intl.ListFormat("en-GB", { type: "disjunction" });
 const allOf = new Intl.ListFormat("en-GB", { type: "conjunction" });
@@ -363,6 +383,7 @@ function designProblems(spec) {
   const numberCards = [];
   const tablesByTheirColumns = new Map();
   const statsInCards = new Map();
+  const statLabelsByTheirValue = new Map();
   const visited = new Set();
   let hasPageHeader = false;
   const isAPhonePage = spec.elements[spec.root].type === "AppShell" && spec.elements[spec.root].props.navigation === "tabs";
@@ -391,8 +412,12 @@ function designProblems(spec) {
       problems.push(`the Card "${labelOf({ type, props })}" is inside the Card "${cardAround}", which draws a box inside a box; close "${cardAround}" first, so "${labelOf({ type, props })}" comes after it`);
     }
     if (type === "Stat" && cardAround) statsInCards.set(cardAround, (statsInCards.get(cardAround) ?? 0) + 1);
+    if (type === "Stat" && `${props.value}`.length >= shortestValueThatIsNoCoincidence) statLabelsByTheirValue.set(`${props.value}`, [...(statLabelsByTheirValue.get(`${props.value}`) ?? []), props.label]);
     const wrongWithItsName = type === "AppShell" && typeof props.appName === "string" && whatIsWrongWithTheName(props.appName);
     if (wrongWithItsName) problems.push(`the name "${props.appName}" ${wrongWithItsName}`);
+    if (type === "AppShell" && typeof props.active === "string" && Array.isArray(props.nav) && !props.nav.includes(props.active)) {
+      problems.push(`active "${props.active}" is not one of the nav items (${quoted(props.nav)}), so none is marked as the current page; write active exactly as one of them is written`);
+    }
     if (type === "PageHeader") hasPageHeader = true;
     if (type === "PageHeader" && props.action) primaryButtons.push(props.action);
     if (type === "Button" && !props.disabled && (props.variant ?? "primary") === "primary") primaryButtons.push(props.label);
@@ -418,6 +443,9 @@ function designProblems(spec) {
   for (const [cardTitle, count] of statsInCards) {
     problems.push(`the Card "${cardTitle}" holds ${count} Stat, and a Stat is a card already, which draws boxes inside a box; take the Card "${cardTitle}" away and leave its Stat in a Grid, straight on the page`);
   }
+  for (const [value, [kept, repeated]] of statLabelsByTheirValue) {
+    if (repeated) problems.push(`the Stat "${kept}" and the Stat "${repeated}" both show "${value}", so the page says one thing twice; keep "${kept}", and give "${repeated}" a number the page doesn't show yet`);
+  }
   for (const titles of tablesByTheirColumns.values()) {
     if (titles.length < fewestTablesThatRepeat) continue;
     const times = timesInWords[titles.length - fewestTablesThatRepeat] ?? `${titles.length}`;
@@ -439,13 +467,19 @@ function designProblems(spec) {
 export function prepareSpec(input) {
   const notes = [];
   let sent = input;
+  let isCutShort = false;
   if (typeof input === "string") {
     const parsed = parseLeniently(input);
+    const backslashed = !parsed && whereQuotesCarryExtraBackslashes(input);
+    if (backslashed) {
+      return { spec: input, problems: [`spec is not valid JSON: after ${JSON.stringify(backslashed.before)}, each quote has more backslashes in front of it than the quotes at the start of the spec (${backslashed.count} quotes). Write every quote of the spec exactly as its first ones are written, and send the whole spec again`], notes };
+    }
     if (!parsed) return { spec: input, problems: ["spec is not valid JSON, even after repairing brackets and trailing commas. Send it again as strict JSON"], notes };
     if (parsed.repair) notes.push(`the spec's JSON ${parsed.repair}`);
     sent = parsed.value;
+    isCutShort = Boolean(parsed.isCutShort);
   }
-  const flat = isRecord(sent) ? asFlatSpec(sent) : sent;
+  const flat = isRecord(sent) ? asFlatSpec(sent, notes) : sent;
   if (!isRecord(flat) || !isRecord(flat.elements)) return { spec: sent, problems: ["spec must be an element {type, props, children}, or {root, elements}"], notes };
   const { theme, look, ...withoutStyle } = withRoot(withTidyElements(flat, notes), notes);
   const spec = withMissingPropsAsNull(structuredClone(withoutStyle));
@@ -460,7 +494,7 @@ export function prepareSpec(input) {
     problems.push(`root: ${JSON.stringify(spec.root)} is not an element`);
   }
   const style = { theme: [theme, sent.theme].find(isTheme), look: [look, sent.look].find(isLook) };
-  return { spec, ...style, problems, notes, design: problems.length === 0 ? designProblems(spec) : [] };
+  return { spec, ...style, problems, notes, isCutShort, design: problems.length === 0 ? designProblems(spec) : [] };
 }
 
 function asTree(spec) {

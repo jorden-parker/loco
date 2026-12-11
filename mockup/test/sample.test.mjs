@@ -76,3 +76,11 @@ test("--help says how to run it and names the samples, without running any", asy
   assert.match(stdout, /^usage: node mockup\/sample\.mjs/);
   assert.match(stdout, /dashboard, list, detail, settings, sign-in, phone-home, pricing, from-a-spec/);
 });
+
+test("a mockup shown only in part is still listed, and isn't counted as not shown", () => {
+  const firstPartOnly = `Showing only the first part of "board" at http://127.0.0.1:4747/#shop/board (saved to /mockups/shop/board.json): the rest of its spec could not be read and was left out, so this mockup is not done. Fix what "Repaired while showing it" lists, then send the whole spec again.\n${repairs}`;
+  const summary = summaryOf(transcriptOf([toolCall("cut", "mcp__mockup__show_mockup"), toolResult("cut", firstPartOnly)]));
+  assert.equal(summary.notShown, 0);
+  assert.equal(summary.repaired, 1);
+  assert.deepEqual(summary.mockups.map(({ project, name }) => `${project}/${name}`), ["shop/board"]);
+});

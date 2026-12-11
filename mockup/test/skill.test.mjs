@@ -196,3 +196,15 @@ test("the tool knows which of the skill's typefaces are for headings only, so on
     assert.equal(/Typefaces to fix/.test(result.text), use === "heading", `${families} (${use}): ${result.text}`);
   }
 });
+
+test("the look and corners come from the Personality line, and a field's usual hues only when no World thing has a colour", async () => {
+  const instructions = await readFile(join(skill, "SKILL.md"), "utf8");
+  const colours = instructions.slice(instructions.indexOf("## 4."), instructions.indexOf("## 5."));
+  const cornersAndLook = instructions.slice(instructions.indexOf("## 5."), instructions.indexOf("## Save it"));
+  assert.match(colours, /Only if no World thing has a colour/);
+  assert.match(cornersAndLook, /`radius`[^\n]*Personality line/);
+  assert.match(cornersAndLook, /`look`[^\n]*Personality line/);
+  assert.match(await readFile(join(plugin, "commands", "mockup.md"), "utf8"), /\*\*Shape\*\*: [^\n]*Personality line/);
+  assert.match(themeInputSchema.properties.look.description, /brand\.personality: classic \(careful, official\), friendly \(warm, personal\), technical \(exact, efficient\), editorial \(calm, thoughtful\), bold \(loud, young\)/);
+  assert.match(themeInputSchema.properties.radius.description, /brand\.personality/);
+});

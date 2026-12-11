@@ -462,7 +462,7 @@ test("a theme that shares its heading typeface, hue or shape with another produc
   });
   assert.match(rhythm.text, /Same as another product in the mockups folder, so change it unless the two are one brand:\n/);
   assert.match(rhythm.text, /- fonts\.heading Charter is the heading typeface of "tally" too; pick the row whose lettering is on a thing of this product's own World line/);
-  assert.match(rhythm.text, /- look friendly with radius 20 is the shape of "tally" too; take the corners and the look from this product's own People line/);
+  assert.match(rhythm.text, /- look friendly with radius 20 is the shape of "tally" too; take the corners and the look from this product's own Personality line/);
   assert.doesNotMatch(rhythm.text, /is the hue of/);
   const moss = await saveTheme({
     directory,
@@ -475,4 +475,23 @@ test("a theme that shares its heading typeface, hue or shape with another produc
   const ofOneBrand = await newMockupsFolder();
   await saveTheme({ directory: ofOneBrand, input: { project: "tally", ...tally } });
   assert.doesNotMatch((await saveTheme({ directory: ofOneBrand, input: { project: "tally-pricing", ...tally } })).text, /Same as another product/);
+});
+
+test("a primary colour of a hue the World line doesn't name is pointed out, with both colours named", async () => {
+  const directory = await newMockupsFolder();
+  const workbench = { ...crumb, name: "Workbench", world: "Bike frames in primer blue, tool chest drawers, grease under fingernails." };
+  const teal = await saveTheme({ directory, input: { project: "bike-shop", ...sunrise, brand: workbench, colours: { primary: "#256a57", background: "#f5f7f5", foreground: "#1d211e" } } });
+  assert.match(
+    teal.text,
+    /Colours to fix[^\n]*\n(- [^\n]*\n)*- primary #256a57 is teal, but brand\.world names blue \("Bike frames in primer blue, tool chest drawers, grease under fingernails\."\); the hue is taken from a World thing, so make primary blue, or say on brand\.world which of its things is teal/,
+  );
+  assert.doesNotMatch((await saveTheme({ directory, input: { project: "bike-shop", colours: { primary: "#1f4f8f" } } })).text, /brand\.world names/);
+  const twoNamed = await saveTheme({ directory, input: { project: "bike-shop", brand: { world: "A red tool chest, blue overalls, a steel vice." }, colours: { primary: "#256a57" } } });
+  assert.match(twoNamed.text, /- primary #256a57 is teal, but brand\.world names red and blue \("[^"]*"\); the hue is taken from a World thing, so make primary red or blue, or say/);
+  assert.doesNotMatch((await saveTheme({ directory, input: { project: "bike-shop", colours: { primary: "#7a3b1c" } } })).text, /brand\.world names/);
+  assert.match((await saveTheme({ directory, input: { project: "bike-shop", brand: { world: "Blue overalls, a steel vice, an oily rag." }, colours: { primary: "#7a3b1c" } } })).text, /- primary #7a3b1c is brown, but brand\.world names blue/);
+  const noColourNamed = await saveTheme({ directory, input: { project: "bakery", ...sunrise, brand: crumb } });
+  assert.doesNotMatch(noColourNamed.text, /brand\.world names/);
+  const grey = await saveTheme({ directory, input: { project: "bike-shop", colours: { primary: "#3a3a3a" } } });
+  assert.doesNotMatch(grey.text, /brand\.world names/);
 });

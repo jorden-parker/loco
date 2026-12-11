@@ -112,7 +112,7 @@ test("a wide table squeezed into one column of a grid is pointed out, and a full
 });
 
 test("Stat stacked in a column are pointed out, with the Grid to put them in", () => {
-  const stat = (label) => ({ type: "Stat", props: { label, value: "$12,480" } });
+  const stat = (label, place) => ({ type: "Stat", props: { label, value: `$${place + 1},480` } });
   const page = (...children) => ({ type: "AppShell", props: { appName: "Due", nav: ["Home", "Invoices"] }, children: [{ type: "PageHeader", props: { title: "Home" } }, ...children] });
   const fourStats = ["Outstanding", "Overdue", "Pending", "Paid"].map(stat);
   assert.match(designProblemsOf(page(...fourStats)), /^4 Stat \("Outstanding", "Overdue", "Pending", "Paid"\) are stacked in a column, each as wide as the page; put them side by side in a Grid of 4 columns$/);
@@ -164,6 +164,16 @@ test("a Table of more than 3 columns on a phone page is pointed out, because it 
   );
   assert.equal(designProblemsOf(page("sidebar", habits("Habit", "Status", "Last done", "Streak", "Priority"))), "");
   assert.equal(designProblemsOf(page("tabs", habits("Habit", "Status", "Streak"))), "");
+});
+
+test("two Stat that show the same value are pointed out, because the page says one thing twice", () => {
+  const stat = (label, value) => ({ type: "Stat", props: { label, value } });
+  const page = (...stats) => ({ type: "AppShell", props: { appName: "Rhythm", nav: ["Home", "Habits"] }, children: [{ type: "PageHeader", props: { title: "Home" } }, { type: "Grid", props: { columns: stats.length }, children: stats }] });
+  assert.equal(
+    designProblemsOf(page(stat("Weekly completion", "17 of 22"), stat("Current streak", "4 days"), stat("Completed this week", "17 of 22"))),
+    'the Stat "Weekly completion" and the Stat "Completed this week" both show "17 of 22", so the page says one thing twice; keep "Weekly completion", and give "Completed this week" a number the page doesn\'t show yet',
+  );
+  assert.equal(designProblemsOf(page(stat("Open", "3"), stat("Due today", "3"))), "");
 });
 
 test("an app name that is a description with Flow, Hub, Pro, App or -ify on the end is pointed out", () => {
@@ -320,6 +330,21 @@ test("an element left open before the next one starts is answered with that slip
   assert.doesNotMatch(otherBreak.notes.join("\n"), /never closed/);
 });
 
+test("quotes that start to carry extra backslashes are answered with that slip and how many there are", () => {
+  const { notes } = prepareSpec(String.raw`{"type":"Stack","props":{},"children":[{"type":"Card","props":{"title":"Today's jobs"},\"children\":[{\"type\":\"Stat\",\"props\":{\"label\":\"Due today\",\"value\":\"5\"}}]}]}`);
+  const report = notes.join("\n");
+  assert.match(report, /broke after "[^\n]*jobs\\"\}": from there on, each quote has more backslashes in front of it than the quotes at the start of the spec \(16 quotes\)\. Write every quote of the spec exactly as its first ones are written\. So everything after that was left out; send the whole spec again/);
+  assert.doesNotMatch(report, /never closed/);
+});
+
+test("a spec that can't be read at all because its quotes carry extra backslashes is answered with that slip and where it starts", () => {
+  const { problems } = prepareSpec(String.raw`{"type":"Stack","props":{},"children":[{"type":"Grid","props":{"columns":2},"children":[{"type":"Stat","props\":{\"label\":\"In progress\",\"value\":\"8\"}},{\"type\":\"Stat\",\"props\":{\"label\":\"Due today\",\"value\":\"5\"}}]},{"type":"Text","props":{"text":"Ready to collect"}}]}`);
+  assert.deepEqual(problems, [
+    String.raw`spec is not valid JSON: after "ns\":2},\"children\":[{\"type\":\"Stat\",\"props", each quote has more backslashes in front of it than the quotes at the start of the spec (23 quotes). Write every quote of the spec exactly as its first ones are written, and send the whole spec again`,
+  ]);
+  assert.deepEqual(prepareSpec('{"type" "Text","props":{"text":"She said \\"ready\\" twice"}}').problems, ["spec is not valid JSON, even after repairing brackets and trailing commas. Send it again as strict JSON"]);
+});
+
 test("an unknown component with something to show becomes a plain column or text, and junk elements are dropped", () => {
   const { spec, problems, notes } = prepareSpec({
     root: "form",
@@ -456,6 +481,16 @@ test("repairs are reported with the link, so the model can tell the user", () =>
     assert.equal(result.isError, false, result.text);
     assert.match(result.text, /Repaired/);
     assert.match(result.text, /"gone"/);
+  }));
+
+test("a mockup whose spec was cut short says so in its first line, and isn't called done", () =>
+  withStudio(async (studio) => {
+    const cut = await studio.show("board", String.raw`{"type":"Stack","props":{},"children":[{"type":"Card","props":{"title":"Today's jobs"},\"children\":[{\"type\":\"Stat\",\"props\":{\"label\":\"Due today\",\"value\":\"5\"}}]}]}`, "shop");
+    assert.equal(cut.isError, false, cut.text);
+    assert.match(cut.text, /^Showing only the first part of "board" at \S+ \(saved to [^)]+\): the rest of its spec could not be read and was left out, so this mockup is not done\. Fix what "Repaired while showing it" lists, then send the whole spec again\.\n/);
+    assert.doesNotMatch(cut.text, /this mockup is done|Give the user this link exactly as written/);
+    const whole = await studio.show("board", { type: "Stack", props: {}, children: [{ type: "Heading", props: { text: "Today" } }] }, "shop");
+    assert.match(whole.text, /^Showing "board" at \S+ \(saved to [^)]+\)\. Give the user this link exactly as written\.\n/);
   }));
 
 test("the viewer still shows a mockup saved by an older version, with every prop filled in", () =>
@@ -802,3 +837,20 @@ test("the viewer does not list or serve a mockup file or project folder that is 
     const list = await (await fetch(`${studio.url}/mockups`)).json();
     assert.deepEqual(list, []);
   }));
+
+test("children given as one element in place of a list are shown, and the answer says how a list is written", () => {
+  const { spec, notes, problems } = prepareSpec({ type: "Card", props: { title: "Today's jobs" }, children: { type: "Text", props: { text: "None yet" } } });
+  assert.deepEqual(problems, []);
+  assert.deepEqual(Object.values(spec.elements).map((element) => element.type), ["Card", "Text"]);
+  assert.deepEqual(notes, ['the children of card-1 were one element, not a list, so it was put in a list; write "children":[{…}] with square brackets, even for one child']);
+  const sentAsText = prepareSpec('{"type":"Card","props":{"title":"Today\'s jobs"},"children":{"type":"Text","props":{"text":"None yet"}}}');
+  assert.deepEqual(Object.values(sentAsText.spec.elements).map((element) => element.type), ["Card", "Text"]);
+  assert.deepEqual(sentAsText.notes, notes);
+});
+
+test("an active item that isn't one of the nav items is pointed out, because no item is then marked as the current page", () => {
+  const page = (active) => ({ type: "AppShell", props: { appName: "Workbench", nav: ["Today's board", "Jobs", "Customers"], active }, children: [{ type: "PageHeader", props: { title: "Today's board" } }] });
+  assert.equal(designProblemsOf(page("today-board")), 'active "today-board" is not one of the nav items ("Today\'s board", "Jobs", "Customers"), so none is marked as the current page; write active exactly as one of them is written');
+  assert.equal(designProblemsOf(page("Jobs")), "");
+  assert.equal(designProblemsOf(page(undefined)), "");
+});

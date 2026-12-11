@@ -52,6 +52,12 @@ const fewestSharedChoicesThatLookTheSame = 2;
 const leastChromaOfAHue = 0.03;
 const widestSameHue = 20;
 const allOf = new Intl.ListFormat("en-GB", { type: "conjunction" });
+const eitherOf = new Intl.ListFormat("en-GB", { type: "disjunction" });
+const hueOfEachColourWord = { red: 29, orange: 55, brown: 60, yellow: 100, gold: 88, green: 142, teal: 190, turquoise: 190, blue: 250, navy: 264, purple: 315, violet: 300, pink: 0 };
+const coloursAHueIsCalled = ["red", "orange", "yellow", "green", "teal", "blue", "purple", "pink"];
+const colourWords = new RegExp(`\\b(${Object.keys(hueOfEachColourWord).join("|")})\\b`, "g");
+const widestHueOfAColourWord = 35;
+const lightestBrown = 0.6;
 const isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 const isNumberBetween = (value, least, most) => typeof value === "number" && value >= least && value <= most;
 const asKebabCase = (name) => name.replace(/^--/, "").replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
@@ -65,7 +71,7 @@ export const themeInputSchema = {
       properties: Object.fromEntries(brandLines.map(({ line, guidance, example }) => [line, { type: ["string", "null"], description: `${guidance}, such as ${JSON.stringify(example)}` }])),
       description: "Write this first, before any look: the product in seven lines of its own. The typefaces, colours and logo below come from these lines",
     },
-    look: { type: "string", enum: lookNames, description: "The preset look to start from: it sets spacing, borders and shadows" },
+    look: { type: "string", enum: lookNames, description: "The preset look to start from, which sets spacing, borders and shadows. Pick it by brand.personality: classic (careful, official), friendly (warm, personal), technical (exact, efficient), editorial (calm, thoughtful), bold (loud, young)" },
     mode: { type: "string", enum: modes, description: "dark if the product is dark by default" },
     colours: { type: "object", additionalProperties: { type: ["string", "null"] }, description: 'Light mode colour tokens as hex, such as {"primary": "#c43d22", "background": "#fff8f3", "foreground": "#2b1d16"}. primary is the hue of a thing on brand.world' },
     dark: { type: "object", additionalProperties: { type: ["string", "null"] }, description: "Dark mode colour tokens as hex. Leave out to have them worked out from primary" },
@@ -75,7 +81,7 @@ export const themeInputSchema = {
       description: 'Typefaces as CSS font-family lists, such as {"heading": "Didot, \'Bodoni MT\', serif", "body": "Avenir Next, Avenir, sans-serif"}. heading is the lettering on a thing on brand.world, copied from the design skill\'s table',
     },
     headingWeight: { type: ["number", "null"], description: "Weight of headings, 100 to 900" },
-    radius: { type: ["number", "null"], description: "Corner radius in pixels, 0 (square) to 32 (very round)" },
+    radius: { type: ["number", "null"], description: "Corner radius in pixels, 0 (square) to 32 (very round), by brand.personality: 0 strict, 4 precise, 10 neutral, 20 soft" },
     logo: { type: ["array", "null"], items: { type: "object" }, description: 'Shapes drawn in order on a 32 by 32 grid, such as [{"shape": "circle", "cx": 16, "cy": 16, "r": 14}, {"shape": "text", "text": "T"}]' },
   },
 };
@@ -487,6 +493,24 @@ function copiedFromTheSkillsExample(theme) {
   ].filter(Boolean);
 }
 
+const degreesApart = (hue, other) => Math.min(Math.abs(hue - other), 360 - Math.abs(hue - other));
+
+function huesTheWorldLineDoesNotName(theme) {
+  const named = [...new Set((theme.brand?.world ?? "").toLowerCase().match(colourWords) ?? [])];
+  if (named.length === 0) return [];
+  return Object.keys(palettes).flatMap((field) => {
+    const primary = theme[field]?.primary;
+    if (!primary) return [];
+    const [lightness, greenToRed, blueToYellow] = oklabOf(primary);
+    if (Math.hypot(greenToRed, blueToYellow) < leastChromaOfAHue) return [];
+    const hue = ((Math.atan2(blueToYellow, greenToRed) * 180) / Math.PI + 360) % 360;
+    if (named.some((word) => degreesApart(hue, hueOfEachColourWord[word]) <= widestHueOfAColourWord)) return [];
+    const [nearest] = coloursAHueIsCalled.toSorted((one, other) => degreesApart(hue, hueOfEachColourWord[one]) - degreesApart(hue, hueOfEachColourWord[other]));
+    const called = nearest === "orange" && lightness < lightestBrown ? "brown" : nearest;
+    return [`${field === "dark" ? "dark: " : ""}primary ${primary} is ${called}, but brand.world names ${allOf.format(named)} ("${theme.brand.world}"); the hue is taken from a World thing, so make primary ${eitherOf.format(named)}, or say on brand.world which of its things is ${called}`];
+  });
+}
+
 function haveTheSameHue(first, second) {
   const [one, other] = [first, second].map((hex) => oklabOf(hex).slice(1));
   if (Math.hypot(...one) < leastChromaOfAHue || Math.hypot(...other) < leastChromaOfAHue) return false;
@@ -511,7 +535,7 @@ function sharedWithAnotherProduct(theme, others) {
         other.theme.colours?.primary &&
         haveTheSameHue(theme.colours.primary, other.theme.colours.primary) &&
         `primary ${theme.colours.primary} is the hue of "${other.project}" too (${other.theme.colours.primary}); take the hue from a thing on this product's own World line`,
-      theme.look && theme.radius !== undefined && other.theme.look === theme.look && other.theme.radius === theme.radius && `look ${theme.look} with radius ${theme.radius} is the shape of "${other.project}" too; take the corners and the look from this product's own People line`,
+      theme.look && theme.radius !== undefined && other.theme.look === theme.look && other.theme.radius === theme.radius && `look ${theme.look} with radius ${theme.radius} is the shape of "${other.project}" too; take the corners and the look from this product's own Personality line`,
     ].filter(Boolean);
     if (shared.length >= fewestSharedChoicesThatLookTheSame) return shared;
   }
@@ -622,7 +646,7 @@ export async function saveTheme({ directory, input, defaultProject }) {
   const file = `{\n${Object.entries(theme).map(([field, value]) => ` ${JSON.stringify(field)}: ${JSON.stringify(value)}`).join(",\n")}\n}\n`;
   const refusal = await writeInsideProject(directory, project, themeFileName, file);
   if (refusal) return { isError: true, text: `The theme was not saved: ${refusal}` };
-  const warnings = contrastWarnings(theme);
+  const warnings = [...contrastWarnings(theme), ...huesTheWorldLineDoesNotName(theme)];
   const missing = missingFrom(theme);
   const defaultChoices = defaultChoicesIn(theme);
   const logoProblems = logoProblemsIn(theme.logo);

@@ -97,7 +97,7 @@ export async function startStudio({ directory, defaultProject, port = 4747 }) {
     }
   }
 
-  async function checked(project, slug) {
+  async function checked(project, slug, isWhole) {
     const check = await checkInBrowser(url, `${project}/${slug}`);
     if (!check) return [];
     const lines = [];
@@ -114,7 +114,12 @@ export async function startStudio({ directory, defaultProject, port = 4747 }) {
       lines.push(`Typefaces to change with save_theme: ${check.missingTypefaces.map((typeface) => `"${typeface}"`).join(", ")} isn't installed on this computer, so the next one in its list is shown. Put an installed one first.`);
     }
     if (check.screenshot && !(await writeInsideProject(directory, project, `${slug}.png`, check.screenshot))) {
-      lines.push(`Screenshot: ${join(directory, project, `${slug}.png`)}. Read it to check the design. If it looks wrong, show an improved spec once. If it looks right, this mockup is done: give the user its links, and make no other page unless they asked for one.`);
+      const screenshot = join(directory, project, `${slug}.png`);
+      lines.push(
+        isWhole
+          ? `Screenshot: ${screenshot}. Read it to check the design. If it looks wrong, show an improved spec once. If it looks right, this mockup is done: give the user its links, and make no other page unless they asked for one.`
+          : `Screenshot of the first part: ${screenshot}.`,
+      );
     }
     return lines;
   }
@@ -139,11 +144,15 @@ export async function startStudio({ directory, defaultProject, port = 4747 }) {
     return {
       isError: false,
       text: [
-        `Showing "${slug}" at ${url}/#${projectSlug}/${slug} (saved to ${join(directory, projectSlug, `${slug}.json`)}). Give the user this link exactly as written.`,
-        `Prototype: ${url}/?prototype=1#${projectSlug}/${slug} shows it full-window, where clicking a nav item or button opens the project's mockup named page-<its label>, if it has one. Don't make those pages unless the user asked for them. Give the user this link too, exactly as written.`,
+        ...(prepared.isCutShort
+          ? [`Showing only the first part of "${slug}" at ${url}/#${projectSlug}/${slug} (saved to ${join(directory, projectSlug, `${slug}.json`)}): the rest of its spec could not be read and was left out, so this mockup is not done. Fix what "Repaired while showing it" lists, then send the whole spec again.`]
+          : [
+              `Showing "${slug}" at ${url}/#${projectSlug}/${slug} (saved to ${join(directory, projectSlug, `${slug}.json`)}). Give the user this link exactly as written.`,
+              `Prototype: ${url}/?prototype=1#${projectSlug}/${slug} shows it full-window, where clicking a nav item or button opens the project's mockup named page-<its label>, if it has one. Don't make those pages unless the user asked for them. Give the user this link too, exactly as written.`,
+            ]),
         ...repairs,
         ...design,
-        ...(await checked(projectSlug, slug)),
+        ...(await checked(projectSlug, slug, !prepared.isCutShort)),
         ...(hasOwnTheme ? [] : [`Project "${projectSlug}" has no theme of its own, so it is shown in the ${chosenLook} look. To give it its own typefaces, colours, corners and logo, call save_theme, as the design skill describes.`]),
         `Mockups in project "${projectSlug}": ${names.join(", ")}`,
       ].join("\n"),

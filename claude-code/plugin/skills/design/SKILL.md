@@ -5,7 +5,7 @@ description: Build a product's brand, then give it its own look, so it doesn't l
 
 # Build a product's brand, then its look
 
-A look with no brand behind it comes out the same for every product. So start from the product: work out its brand in words, then let it decide the logo, typefaces, colours and corners. Save them with the save_theme tool. That tool is the only way to save a theme: don't write files, make folders or save a brief.
+Start from the product: work out its brand in words, then let it decide the logo, typefaces, colours and corners. Save them with the save_theme tool. That tool is the only way to save a theme: don't write files, make folders or save a brief.
 
 This page is your instructions, and you do every step yourself. Now that you have it, don't load the skill again. Do the steps in order, and for each choice in steps 2 to 5, say which brand line it comes from.
 
@@ -77,7 +77,7 @@ Pick `fonts.heading` from the row whose lettering is on the World line's things,
 
 Choose three colours as hex. The tool works out every other colour from them, so set no other token.
 
-- `primary`, the brand colour of buttons, links and the active item. Take the hue from a thing on the World line and name it ("stamp-pad red", "kiln clay"), not from habit. Hues that suit each field:
+- `primary`, the brand colour of buttons, links and the active item. Take the hue from a thing on the World line and name it ("stamp-pad red", "kiln clay"), not from habit. Only if no World thing has a colour, one that suits its field:
   - money, law, health: navy, plum, oxblood, deep green
   - food, family, craft: terracotta, mustard, tomato, olive
   - nature, wellbeing: teal, clay, moss, forest
@@ -92,8 +92,8 @@ For a product used in the dark or looked at all day (code, music, games, monitor
 
 ## 5. Corners and look
 
-- `radius`, in pixels: 0 is strict, 4 precise, 10 neutral, 20 soft.
-- `look`, the preset underneath: `classic` is plain, for office tools. `friendly` has soft shadows, room and pill buttons, for everyday apps. `technical` has hard borders, dense rows and small capital titles, for experts and data. `editorial` has flat sections under a rule and lots of air, for reading and browsing. `bold` has thick outlines, hard shadows and a sidebar in the primary colour, for loud, young brands.
+- `radius`, in pixels, by the Personality line: 0 is strict, 4 precise, 10 neutral, 20 soft.
+- `look`, by the Personality line: `classic` is plain, for careful and official. `friendly` has soft shadows, room and pill buttons, for warm and personal. `technical` has hard borders, dense rows and small capital titles, for exact and efficient. `editorial` has flat sections under a rule and lots of air, for calm and thoughtful. `bold` has thick outlines, hard shadows and a sidebar in the primary colour, for loud and young.
 
 ## Save it
 
