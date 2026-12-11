@@ -2,4 +2,13 @@
 set -euo pipefail
 repository=$(cd "$(dirname "$0")/.." && pwd)
 export LOCO_HOME=${LOCO_HOME:-$HOME/.loco}
-exec pi --provider lmstudio --model qwen/qwen4-35b-a3b --extension "$repository/pi/safe-settings.ts" --extension "$repository/pi/mockup.ts" --prompt-template "$repository/claude-code/plugin/commands/mockup.md" --prompt-template "$repository/claude-code/plugin/commands/brief.md" --prompt-template "$repository/claude-code/plugin/commands/theme.md" --skill "$repository/claude-code/plugin/skills/design" "$@"
+mockup_arguments=()
+pi_arguments=()
+for argument in "$@"; do
+  if [[ $argument == --mockup ]]; then
+    mockup_arguments=(--extension "$repository/pi/mockup.ts" --prompt-template "$repository/claude-code/plugin/commands/mockup.md" --prompt-template "$repository/claude-code/plugin/commands/brief.md" --prompt-template "$repository/claude-code/plugin/commands/theme.md" --skill "$repository/claude-code/plugin/skills/design")
+  else
+    pi_arguments+=("$argument")
+  fi
+done
+exec pi --provider lmstudio --model qwen/qwen4-35b-a3b --extension "$repository/pi/safe-settings.ts" ${mockup_arguments[@]+"${mockup_arguments[@]}"} ${pi_arguments[@]+"${pi_arguments[@]}"}

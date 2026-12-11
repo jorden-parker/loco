@@ -17,18 +17,25 @@ def status_line_tool_call(body):
     return None
 
 
-def mockup_tool_call(body, tool_names):
+def requested_tool_call(body, tool_names):
     transcript = json.dumps(body["messages"]).replace('\\"', '"')
-    request = re.search(r'call (show_mockup|change_mockup|save_brief|save_theme) with (\{.*?\}) now', transcript)
+    request = re.search(r'call (show_mockup|change_mockup|save_brief|save_theme|Read) with (\{.*?\}) now', transcript)
     names = [name for name in tool_names if request and name.endswith(request.group(1))]
     if not request or not names or '"type": "tool_result"' in transcript:
         return None
     return {"name": names[0], "input": json.loads(request.group(2))}
 
 
-def anthropic_events(model, tool_call):
+def lm_studio_usage(body):
+    report = re.search(r'report (\d+) prompt tokens, (\d+) of them cached', json.dumps(body["messages"]))
+    if not report:
+        return {"input_tokens": 1, "output_tokens": 1}
+    return {"input_tokens": int(report.group(1)), "cache_read_input_tokens": int(report.group(2)), "output_tokens": 1}
+
+
+def anthropic_events(model, tool_call, usage):
     message = {"id": "msg_stub", "type": "message", "role": "assistant", "model": model,
-               "content": [], "stop_reason": None, "usage": {"input_tokens": 1, "output_tokens": 1}}
+               "content": [], "stop_reason": None, "usage": usage}
     if tool_call:
         block = {"type": "tool_use", "id": "toolu_stub", "name": tool_call["name"], "input": {}}
         delta = {"type": "input_json_delta", "partial_json": json.dumps(tool_call["input"])}
@@ -40,7 +47,7 @@ def anthropic_events(model, tool_call):
         {"type": "content_block_start", "index": 0, "content_block": block},
         {"type": "content_block_delta", "index": 0, "delta": delta},
         {"type": "content_block_stop", "index": 0},
-        {"type": "message_delta", "delta": {"stop_reason": "tool_use" if tool_call else "end_turn"}, "usage": {"output_tokens": 1}},
+        {"type": "message_delta", "delta": {"stop_reason": "tool_use" if tool_call else "end_turn"}, "usage": usage},
         {"type": "message_stop"},
     ]
 
@@ -75,10 +82,19 @@ class Handler(BaseHTTPRequestHandler):
             log.write(json.dumps({"path": self.path.split("?")[0], "header_names": header_names, "body": body}) + "\n")
         is_anthropic = self.path.startswith("/v1/messages")
         if is_anthropic:
-            tool_call = status_line_tool_call(body) or mockup_tool_call(body, [tool["name"] for tool in body.get("tools", [])])
-            events = anthropic_events(body["model"], tool_call)
+            tool_call = status_line_tool_call(body) or requested_tool_call(body, [tool["name"] for tool in body.get("tools", [])])
+            events = anthropic_events(body["model"], tool_call, lm_studio_usage(body))
         else:
             events = openai_chunks(body["model"], pi_tool_call(body))
+        if is_anthropic and body.get("stream") is False:
+            reply = json.dumps({"id": "msg_stub", "type": "message", "role": "assistant", "model": body["model"], "stop_reason": "end_turn",
+                                "content": [{"type": "text", "text": "stub-reply"}], "usage": lm_studio_usage(body)}, indent=2).encode()
+            self.send_response(200)
+            self.send_header("content-type", "application/json")
+            self.send_header("content-length", str(len(reply)))
+            self.end_headers()
+            self.wfile.write(reply)
+            return
         self.send_response(200)
         self.send_header("content-type", "text/event-stream")
         self.end_headers()

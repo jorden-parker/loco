@@ -167,6 +167,26 @@ expect 'map(select(.body.tools | length > 0)) | length > 0 and all(.body.context
 expect 'map(select(.body.tools | length > 0)) | all([.body.tools[].name] | index("WebSearch") == null)' "claude code offers no web search"
 expect 'map(select(.body.tools | length > 0)) | length > 0 and all([.body.tools[].name] as $names | (["Monitor", "SendMessage", "Workflow", "ScheduleWakeup", "CronCreate", "EnterWorktree", "ExitWorktree", "ReportFindings", "ListAgents", "NotebookEdit"] - $names | length == 10) and (["Read", "Edit", "Write", "Bash", "Agent"] - $names | length == 0))' "claude code leaves out tools a local session doesn't need"
 expect 'map(select(.path == "/v1/messages")) | length > 0 and all(tostring | contains("workplace-skill") | not)' "claude code leaves out plugins installed for claude code"
+expect 'map(select(.body.tools | length > 0)) | length > 0 and all(tostring | (contains("mcp__mockup__") or contains("loco:mockup") or contains("then give it its own look")) | not)' "claude code leaves out the mockup tools, commands and design skill unless asked"
+
+mkdir "$workspace/lms-none" "$workspace/compaction-project"
+printf '#!/bin/sh\necho "[]"\n' >"$workspace/lms-none/lms"
+chmod +x "$workspace/lms-none/lms"
+echo "a note" >"$workspace/compaction-project/note.txt"
+compaction_requests() {
+  : >"$requests"
+  (cd "$workspace/compaction-project" && PATH="$workspace/lms-none:$PATH" CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" -p "call Read with {\"file_path\": \"$workspace/compaction-project/note.txt\"} now and report $1 prompt tokens, $2 of them cached" </dev/null >/dev/null)
+  jq -s 'map(select(tostring | contains("create a detailed summary of the conversation so far"))) | length' "$requests"
+}
+[[ $(compaction_requests 120000 0) -gt 0 ]] || { echo "FAIL: claude code compacts a conversation that fills the context" >&2; exit 1; }
+echo "ok: claude code compacts a conversation that fills the context"
+[[ $(compaction_requests 70000 60000) == 0 ]] || { echo "FAIL: claude code counts lm studio's cached tokens once, so a half-full context isn't compacted" >&2; exit 1; }
+echo "ok: claude code counts lm studio's cached tokens once, so a half-full context isn't compacted"
+node "$repository/libexec/count-cached-tokens-once" http://127.0.0.1:1234 $$ >"$workspace/relay-port" &
+until [[ -s $workspace/relay-port ]]; do sleep 0.1; done
+unstreamed_usage=$(curl -s "http://127.0.0.1:$(cat "$workspace/relay-port")/v1/messages" -H 'content-type: application/json' -d "{\"model\": \"$model\", \"stream\": false, \"messages\": [{\"role\": \"user\", \"content\": \"report 70000 prompt tokens, 60000 of them cached\"}]}" | jq -c '.usage | [.input_tokens, .cache_read_input_tokens]')
+[[ $unstreamed_usage == "[10000,60000]" ]] || { echo "FAIL: the relay counts cached tokens once in a reply that isn't streamed: $unstreamed_usage" >&2; exit 1; }
+echo "ok: the relay counts cached tokens once in a reply that isn't streamed"
 
 jq '.env.NODE_AUTH_TOKEN = "from-user-settings"' "$workspace/claude/settings.json" >"$workspace/user-settings.json"
 mv "$workspace/user-settings.json" "$workspace/claude/settings.json"
@@ -248,28 +268,28 @@ expect 'tostring | contains("loco keeps its status line apart")' "a status line 
 
 mkdir "$workspace/claude-mockup-project"
 : >"$requests"
-(cd "$workspace/claude-mockup-project" && CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" --dangerously-skip-permissions -p "call show_mockup with {\"name\": \"claude-screen\", \"spec\": {\"root\": \"go\", \"elements\": {\"go\": {\"type\": \"Button\", \"props\": {\"label\": \"Go\"}}}}} now" </dev/null >/dev/null)
+(cd "$workspace/claude-mockup-project" && CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" --mockup --dangerously-skip-permissions -p "call show_mockup with {\"name\": \"claude-screen\", \"spec\": {\"root\": \"go\", \"elements\": {\"go\": {\"type\": \"Button\", \"props\": {\"label\": \"Go\"}}}}} now" </dev/null >/dev/null)
 expect 'map(select(.body.tools | length > 0)) | length > 0 and all([.body.tools[].name] | index("mcp__mockup__show_mockup") != null)' "claude code offers the mockup tool"
 jq -e '.root.props.label == "Go"' "$LOCO_HOME/mockups/claude-mockup-project/claude-screen.json" >/dev/null || { echo "FAIL: claude code shows a mockup" >&2; exit 1; }
 echo "ok: claude code shows a mockup"
 : >"$requests"
-(cd "$workspace/claude-mockup-project" && CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" -p "/loco:mockup a pricing page with three plans" </dev/null >/dev/null)
+(cd "$workspace/claude-mockup-project" && CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" --mockup -p "/loco:mockup a pricing page with three plans" </dev/null >/dev/null)
 expect 'map(select(.path == "/v1/messages")) | length > 0 and any(tostring | contains("Use the show_mockup tool to show me this as a UI mockup: a pricing page with three plans"))' "claude code has a /loco:mockup command"
 : >"$requests"
-(cd "$workspace/claude-mockup-project" && CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" --dangerously-skip-permissions -p "call save_brief with {\"name\": \"Notes\", \"purpose\": \"Keep class notes\", \"people\": [\"Students\"], \"jobs\": [\"Find last week's notes\"], \"data\": [\"Note: title, body, date\"]} now" </dev/null >/dev/null)
+(cd "$workspace/claude-mockup-project" && CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" --mockup --dangerously-skip-permissions -p "call save_brief with {\"name\": \"Notes\", \"purpose\": \"Keep class notes\", \"people\": [\"Students\"], \"jobs\": [\"Find last week's notes\"], \"data\": [\"Note: title, body, date\"]} now" </dev/null >/dev/null)
 grep -q '^## Jobs' "$LOCO_HOME/mockups/notes/brief.md" || { echo "FAIL: claude code saves a brief" >&2; exit 1; }
 echo "ok: claude code saves a brief"
 : >"$requests"
-(cd "$workspace/claude-mockup-project" && CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" -p "/loco:brief a recipe app for busy parents" </dev/null >/dev/null)
+(cd "$workspace/claude-mockup-project" && CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" --mockup -p "/loco:brief a recipe app for busy parents" </dev/null >/dev/null)
 expect 'map(select(.path == "/v1/messages")) | length > 0 and any(tostring | contains("Write a clean-room design brief for this, and save it with the save_brief tool: a recipe app for busy parents")) and any(tostring | contains("change an existing brief"))' "claude code has a /loco:brief command"
 : >"$requests"
-(cd "$workspace/claude-mockup-project" && CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" --dangerously-skip-permissions -p "call save_theme with {\"colours\": {\"primary\": \"#1D4ED8\"}, \"radius\": 4} now" </dev/null >/dev/null)
+(cd "$workspace/claude-mockup-project" && CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" --mockup --dangerously-skip-permissions -p "call save_theme with {\"colours\": {\"primary\": \"#1D4ED8\"}, \"radius\": 4} now" </dev/null >/dev/null)
 expect 'map(select(.body.tools | length > 0)) | length > 0 and all([.body.tools[].name] | index("mcp__mockup__save_theme") != null)' "claude code offers the theme tool"
 jq -e '.colours.primary == "#1d4ed8" and .radius == 4' "$LOCO_HOME/mockups/claude-mockup-project/theme.json" >/dev/null || { echo "FAIL: claude code saves a theme" >&2; exit 1; }
 echo "ok: claude code saves a theme"
 expect 'map(select(.path == "/v1/messages")) | length > 0 and any(tostring | contains("then give it its own look"))' "claude code offers the design skill"
 : >"$requests"
-(cd "$workspace/claude-mockup-project" && CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" -p "/loco:theme warmer and rounder" </dev/null >/dev/null)
+(cd "$workspace/claude-mockup-project" && CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" --mockup -p "/loco:theme warmer and rounder" </dev/null >/dev/null)
 expect 'map(select(.path == "/v1/messages")) | length > 0 and any(tostring | contains("theme with the save_theme tool: warmer and rounder"))' "claude code has a /loco:theme command"
 
 : >"$requests"
@@ -315,6 +335,17 @@ leaked=$(grep -E "^($(IFS='|'; echo "${inherited_variables[*]}"))=inherited" "$w
 echo "ok: claude code starts without inherited variables"
 
 PATH="$workspace/claude-stub:$PATH" "$repository/libexec/run-claude"
+if grep -qxE -- '--(mcp-config|add-dir|plugin-dir)' "$workspace/claude-args.log" || jq -e '.permissions.allow // [] | any(contains("plugin/skills"))' "$workspace/claude-settings.json" >/dev/null; then echo "FAIL: claude code starts without the mockup plugin unless asked" >&2; exit 1; fi
+echo "ok: claude code starts without the mockup plugin unless asked"
+relay_url=$(jq -r '.env.ANTHROPIC_BASE_URL' "$workspace/claude-settings.json")
+[[ $relay_url =~ ^http://127\.0\.0\.1:[0-9]+$ ]] || { echo "FAIL: claude code talks to lm studio through loco's token-count relay: $relay_url" >&2; exit 1; }
+echo "ok: claude code talks to lm studio through loco's token-count relay"
+sleep 2
+! curl -s -o /dev/null -m 2 "$relay_url" || { echo "FAIL: the token-count relay stops when claude code exits" >&2; exit 1; }
+echo "ok: the token-count relay stops when claude code exits"
+PATH="$workspace/claude-stub:$PATH" "$repository/libexec/run-claude" --mockup
+grep -A1 -xF -- --plugin-dir "$workspace/claude-args.log" | grep -qxF "$repository/claude-code/plugin" || { echo "FAIL: claude code loads the mockup plugin when asked" >&2; exit 1; }
+echo "ok: claude code loads the mockup plugin when asked"
 mockup_server_config=$(grep -A1 -xF -- --mcp-config "$workspace/claude-args.log" | tail -1)
 jq -e --arg node "$(command -v node)" --arg server "$repository/mockup/dist/mcp.mjs" --arg mockups "$LOCO_HOME/mockups" '.mcpServers.mockup == {command: $node, args: [$server, $mockups]}' <<<"$mockup_server_config" >/dev/null || { echo "FAIL: claude code starts the mockup server with node's full path: $mockup_server_config" >&2; exit 1; }
 [[ $(grep -A1 -xF -- --add-dir "$workspace/claude-args.log" | tail -1) == "$LOCO_HOME/mockups" ]] || { echo "FAIL: claude code can read loco's mockups folder" >&2; exit 1; }
@@ -326,9 +357,11 @@ echo "ok: claude code can't write in the plugin's skills folder"
 echo "ok: claude code starts the mockup server with node's full path"
 mkdir "$workspace/no-node-bin"
 ln -s "$(command -v jq)" "$workspace/no-node-bin/jq"
-warning=$(PATH="$workspace/no-node-bin:$workspace/claude-stub:/usr/bin:/bin" "$repository/libexec/run-claude" 2>&1 >/dev/null)
-! grep -qxF -- --mcp-config "$workspace/claude-args.log" && grep -q "node" <<<"$warning" || { echo "FAIL: claude code starts without the mockup tool when node is missing: $warning" >&2; exit 1; }
+warning=$(PATH="$workspace/no-node-bin:$workspace/claude-stub:/usr/bin:/bin" "$repository/libexec/run-claude" --mockup 2>&1 >/dev/null)
+! grep -qxF -- --mcp-config "$workspace/claude-args.log" && grep -q "show_mockup" <<<"$warning" || { echo "FAIL: claude code starts without the mockup tool when node is missing: $warning" >&2; exit 1; }
 echo "ok: claude code starts without the mockup tool when node is missing"
+jq -e '.env.ANTHROPIC_BASE_URL == null' "$workspace/claude-settings.json" >/dev/null && grep -q "compact" <<<"$warning" || { echo "FAIL: claude code talks to lm studio directly, with a warning, when node is missing: $warning" >&2; exit 1; }
+echo "ok: claude code talks to lm studio directly, with a warning, when node is missing"
 
 mkdir "$workspace/lms-loaded"
 cat >"$workspace/lms-loaded/lms" <<STUB
@@ -419,6 +452,7 @@ for level in off:none low:low high:high xhigh:xhigh; do
   expect "length > 0 and all(.path == \"/v1/chat/completions\" and .body.model == \$model and .body.reasoning_effort == \"${level#*:}\")" "pi thinking ${level%:*}"
   expect 'all(.body.messages[0].role == "system")' "pi uses the system role"
 done
+expect 'length > 0 and all(tostring | (contains("show_mockup") or contains("then give it its own look")) | not)' "pi leaves out the mockup tools and design skill unless asked"
 
 mkdir -p "$workspace/pi-project" "$workspace/pi-outside"
 echo inside-secret >"$workspace/pi-project/notes.txt"
@@ -426,7 +460,7 @@ echo outside-secret >"$workspace/pi-outside/notes.txt"
 ln -s "$workspace/pi-outside" "$workspace/pi-project/link"
 pi_tool() {
   : >"$requests"
-  (cd "$workspace/pi-project" && "$repository/libexec/run-pi" -p "call $1 with $2 now" </dev/null >/dev/null)
+  (cd "$workspace/pi-project" && "$repository/libexec/run-pi" --mockup -p "call $1 with $2 now" </dev/null >/dev/null)
   jq -rs '[.[].body.messages[] | select(.role == "tool") | .content | if type == "array" then map(.text) | join("") else . end] | join("")' "$requests"
 }
 grep -q inside-secret <<<"$(pi_tool read '{"path": "notes.txt"}')" || { echo "FAIL: pi reads inside the project" >&2; exit 1; }
@@ -452,12 +486,12 @@ pi_tool write "{\"path\": \"$LOCO_HOME/mockups/pi-project/written.json\", \"cont
 echo "ok: pi asks before writing to loco's mockups folder"
 echo "ok: pi shows a mockup"
 : >"$requests"
-(cd "$workspace/pi-project" && "$repository/libexec/run-pi" -p "/mockup a pricing page with three plans" </dev/null >/dev/null)
+(cd "$workspace/pi-project" && "$repository/libexec/run-pi" --mockup -p "/mockup a pricing page with three plans" </dev/null >/dev/null)
 expect 'length > 0 and any(tostring | contains("Use the show_mockup tool to show me this as a UI mockup: a pricing page with three plans"))' "pi has a /mockup command"
 grep -q 'Saved the brief' <<<"$(pi_tool save_brief "{\"name\": \"Pi Notes\", \"purpose\": \"Keep class notes\", \"people\": [\"Students\"], \"jobs\": [\"Find last week's notes\"], \"data\": [\"Note: title, body, date\"]}")" && grep -q '^## Jobs' "$LOCO_HOME/mockups/pi-notes/brief.md" || { echo "FAIL: pi saves a brief" >&2; exit 1; }
 echo "ok: pi saves a brief"
 : >"$requests"
-(cd "$workspace/pi-project" && "$repository/libexec/run-pi" -p "/brief a recipe app for busy parents" </dev/null >/dev/null)
+(cd "$workspace/pi-project" && "$repository/libexec/run-pi" --mockup -p "/brief a recipe app for busy parents" </dev/null >/dev/null)
 expect 'length > 0 and any(tostring | contains("Write a clean-room design brief for this, and save it with the save_brief tool: a recipe app for busy parents"))' "pi has a /brief command"
 grep -q 'Saved the theme' <<<"$(pi_tool save_theme "{\"colours\": {\"primary\": \"#1D4ED8\"}}")" && jq -e '.colours.primary == "#1d4ed8"' "$LOCO_HOME/mockups/pi-project/theme.json" >/dev/null || { echo "FAIL: pi saves a theme" >&2; exit 1; }
 echo "ok: pi saves a theme"
@@ -465,7 +499,7 @@ expect 'length > 0 and any(tostring | contains("then give it its own look"))' "p
 grep -q 'Two peaks' <<<"$(pi_tool read "{\"path\": \"$repository/claude-code/plugin/skills/design/references/marks.md\"}")" || { echo "FAIL: pi reads the design skill's references" >&2; exit 1; }
 echo "ok: pi reads the design skill's references"
 : >"$requests"
-(cd "$workspace/pi-project" && "$repository/libexec/run-pi" -p "/theme warmer and rounder" </dev/null >/dev/null)
+(cd "$workspace/pi-project" && "$repository/libexec/run-pi" --mockup -p "/theme warmer and rounder" </dev/null >/dev/null)
 expect 'length > 0 and any(tostring | contains("theme with the save_theme tool: warmer and rounder"))' "pi has a /theme command"
 
 other_model="google/gemma-other"
@@ -567,7 +601,13 @@ expect 'length > 0 and all(.body.reasoning_effort == "none")' "loco harness=pi t
 loco thinking=low -p "hello" >/dev/null
 expect 'map(select(.path == "/v1/messages")) | length > 0 and all(.body.output_config.effort == "low")' "loco defaults to claude code"
 
-for bad_argument in harness=vim thinking=medium; do
+for harness in claude pi; do
+  : >"$requests"
+  loco harness="$harness" mockup=on -p "hello" >/dev/null
+  expect 'map(select(.body.tools | length > 0)) | length > 0 and all(.body.tools | tostring | contains("show_mockup"))' "loco harness=$harness mockup=on offers the mockup tool"
+done
+
+for bad_argument in harness=vim thinking=medium mockup=maybe; do
   ! loco "$bad_argument" -p "hello" >/dev/null 2>&1 || { echo "FAIL: loco rejects $bad_argument" >&2; exit 1; }
   echo "ok: loco rejects $bad_argument"
 done
@@ -582,13 +622,14 @@ check_completion() {
   [[ $actual == "$expected" ]] || { echo "FAIL: completing '$*' gave '$actual', expected '$expected'" >&2; exit 1; }
   echo "ok: completes '$*'"
 }
-check_completion "model= harness= thinking=|install update uninstall plugin marketplace" loco ""
+check_completion "model= harness= thinking= mockup=|install update uninstall plugin marketplace" loco ""
 check_completion "|install update uninstall enable disable" loco plugin ""
 check_completion "|add update remove" loco marketplace ""
 check_completion "|" loco plugin install ""
-check_completion "harness= thinking=|" loco model=first/model ""
-check_completion "model=|" loco harness=pi thinking=off ""
-check_completion "|" loco model=first/model harness=pi thinking=off ""
+check_completion "harness= thinking= mockup=|" loco model=first/model ""
+check_completion "model= mockup=|" loco harness=pi thinking=off ""
+check_completion "|" loco model=first/model harness=pi thinking=off mockup=on ""
+check_completion "|mockup=on" loco mockup=
 check_completion "|model=first/model model=$other_model" loco model=
 check_completion "|harness=claude harness=pi" loco harness=
 check_completion "|thinking=off thinking=low thinking=high thinking=xhigh" loco thinking=x

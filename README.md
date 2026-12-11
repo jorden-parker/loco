@@ -7,7 +7,7 @@ Runs Claude Code or Pi on a model served by LM Studio. It comes configured for `
 - At least 22 GB of memory for the model ([model page](https://lmstudio.ai/models/qwen/qwen4-35b-a3b)). A 128K context needs more on top.
 - LM Studio 0.4.30 or later, with the `lms` command
 - Claude Code, Pi, or both
-- Node.js 18 or later, for the mockup tool
+- Node.js 18 or later, so Claude Code counts the context correctly (see [Claude Code](#claude-code)), and for the mockup tool
 - Optional: Chrome, Chromium, Brave or Edge, so the mockup tool can check layouts and accessibility, and take screenshots
 
 ## Setup
@@ -61,6 +61,7 @@ The settings also adapt Claude Code to LM Studio:
 - Claude Code's bundled skills are off, because their descriptions take up context in every request.
 - Tools a local session rarely needs are off, because every tool takes up context: Monitor, SendMessage, Workflow, ScheduleWakeup, CronCreate, EnterWorktree, ExitWorktree, ReportFindings, ListAgents and NotebookEdit.
 - Replies are capped at 16384 tokens and file reads at 10000, so more of the context is left for the conversation before Claude Code compacts it.
+- Requests go through a small relay that `run-claude` starts on a free local port. LM Studio reports the whole prompt as input tokens and the cached part of it again as cache-read tokens. Claude Code adds the two, so it would take the context for almost twice as full as it is and compact at about half the context length. The relay takes the cached part out of the input tokens and passes everything else on unchanged. It stops when the session ends, and it forwards to the `ANTHROPIC_BASE_URL` in `~/.loco/claude-code/settings.json`; an `https://` address there is used directly, without the relay. The relay needs Node.js: without it, `loco` talks to LM Studio directly and tells you that Claude Code will compact early. This matches what LM Studio 0.4.30 reports. If a later version reports the cached part separately from the input tokens, as Anthropic's API does, the relay would make Claude Code count too few tokens and has to go.
 
 ### Your Claude Code settings
 
@@ -115,7 +116,15 @@ Pi gives up on a server that stays silent for 5 minutes, and LM Studio sends not
 
 ## Mockups
 
-Both harnesses get a `show_mockup` tool, so the model can show you a UI mockup without writing code. It describes the screen as a short JSON tree of components: shadcn/ui ones (Card, Table, Input, Tabs and 28 more) rendered by [json-render](https://github.com/vercel-labs/json-render), plus four page pieces of loco's own (AppShell, PageHeader, Stat, Logo). The tool:
+Mockups are off unless you ask for them, because their tools, commands and design skill take up context in every request. Start the session with `mockup=on`:
+
+```sh
+loco mockup=on
+```
+
+With the scripts in `libexec/`, pass `--mockup`: `libexec/run-claude --mockup` or `libexec/run-pi --mockup`.
+
+Both harnesses then get a `show_mockup` tool, so the model can show you a UI mockup without writing code. It describes the screen as a short JSON tree of components: shadcn/ui ones (Card, Table, Input, Tabs and 28 more) rendered by [json-render](https://github.com/vercel-labs/json-render), plus four page pieces of loco's own (AppShell, PageHeader, Stat, Logo). The tool:
 
 1. reads the spec forgivingly (see [Forgiving input](#forgiving-input)) and checks every element against the component catalog. It rejects a spec only when nothing in it can be shown.
 2. saves it to `~/.loco/mockups/<project>/<name>.json`, so mockups stay out of your repositories. Each project gets its own folder; the model passes a project name, or the tool uses the name of the folder you started the session in. The file holds the tree with only the props the model set, one element per line, so it is short for the model to read back.
@@ -360,7 +369,7 @@ To judge a change to the tool, its rules or its components, run the same prompts
 node mockup/sample.mjs
 ```
 
-It runs 8 fixed prompts through `/loco:mockup`, one after another: a dashboard, a list, a detail page, settings, a sign-in page, a phone home screen, a pricing page and a short product spec that needs several pages. Each prompt ends with "Don't ask me anything first; choose the look yourself.", because nobody is there to answer the model's questions. The model may use the design skill and `save_theme`, as in a normal session. It then writes a sheet, `index.html`, and prints its path. The sheet shows a screenshot of every mockup with the design, layout and accessibility problems the tool still found in it, and these counts for each prompt and for the whole run: mockups, calls to `show_mockup`, calls that showed nothing, calls that needed repairs, problems left and seconds.
+It runs 8 fixed prompts through `/loco:mockup`, each in a `loco mockup=on` session, one after another: a dashboard, a list, a detail page, settings, a sign-in page, a phone home screen, a pricing page and a short product spec that needs several pages. Each prompt ends with "Don't ask me anything first; choose the look yourself.", because nobody is there to answer the model's questions. The model may use the design skill and `save_theme`, as in a normal session. It then writes a sheet, `index.html`, and prints its path. The sheet shows a screenshot of every mockup with the design, layout and accessibility problems the tool still found in it, and these counts for each prompt and for the whole run: mockups, calls to `show_mockup`, calls that showed nothing, calls that needed repairs, problems left and seconds.
 
 | Setting | What it does |
 | --- | --- |
@@ -376,7 +385,7 @@ It reads Claude Code's transcript, so it doesn't work with `harness=pi`. The scr
 ## Using another model
 
 ```sh
-loco model=<model-id> harness=claude|pi thinking=off|low|high|xhigh
+loco model=<model-id> harness=claude|pi thinking=off|low|high|xhigh mockup=on
 ```
 
 Every setting is optional and they can come in any order; press Tab to see them, and Tab after `model=` to list your LM Studio models.
@@ -384,6 +393,7 @@ Every setting is optional and they can come in any order; press Tab to see them,
 - `model=` loads that model if it isn't loaded yet. Without it, `loco` uses the model loaded in LM Studio. If several are loaded you choose one, and if none are you choose a downloaded model to load. Choosing needs [fzf](https://github.com/junegunn/fzf).
 - `harness=` is `claude` (Claude Code, the default) or `pi`.
 - `thinking=` sets thinking for both the model and the harness. Without it, the harness's own settings apply.
+- `mockup=on` adds the [mockup](#mockups) tools, commands and design skill to the session. Without it, the session has none of them.
 
 Anything else is passed to the harness, for example `loco harness=pi thinking=off -p "hello"`.
 

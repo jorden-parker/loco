@@ -57,6 +57,8 @@ while (($#)); do
     model=?*) model=${1#model=} ;;
     thinking=off | thinking=low | thinking=high | thinking=xhigh) harness_arguments+=(--thinking "${1#thinking=}") ;;
     thinking=*) echo "unknown thinking level '${1#thinking=}'; use off, low, high or xhigh" >&2; exit 2 ;;
+    mockup=on) harness_arguments+=(--mockup) ;;
+    mockup=*) echo "unknown mockup setting '${1#mockup=}'; use on" >&2; exit 2 ;;
     *) harness_arguments+=("$1") ;;
   esac
   shift

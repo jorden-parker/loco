@@ -136,7 +136,7 @@ function runSample(sample, locoArguments, runFolder) {
   return new Promise((done) => {
     const loco = spawn(
       join(repository, "bin", "loco"),
-      [...locoArguments, "--output-format", "stream-json", "--verbose", "--allowedTools", "mcp__mockup__show_mockup", "mcp__mockup__change_mockup", "mcp__mockup__save_theme", "Skill", "Read", "-p", `/loco:mockup ${sample.prompt}. ${unattended}`],
+      [...locoArguments, "mockup=on", "--output-format", "stream-json", "--verbose", "--allowedTools", "mcp__mockup__show_mockup", "mcp__mockup__change_mockup", "mcp__mockup__save_theme", "Skill", "Read", "-p", `/loco:mockup ${sample.prompt}. ${unattended}`],
       {
         cwd: join(runFolder, "work", sample.name),
         env: { ...process.env, LOCO_HOME: join(runFolder, "home"), CLAUDE_CONFIG_DIR: join(runFolder, "claude-home") },
