@@ -20,6 +20,8 @@ const browserPaths = [
 const offlineHeadlessFlags = [
   "--headless=new",
   "--no-first-run",
+  "--use-mock-keychain",
+  "--password-store=basic",
   "--no-default-browser-check",
   "--disable-extensions",
   "--disable-background-networking",
