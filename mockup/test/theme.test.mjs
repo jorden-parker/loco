@@ -169,8 +169,8 @@ test("the theme tool's description says where themes go and how to write colours
   for (const expected of ["/home/me/.loco/mockups/<project>/theme.json", "primary", "background", "foreground", "hex", "font-family", "32 by 32", "circle", "path", "design skill"]) {
     assert.ok(description.includes(expected), `missing ${expected}`);
   }
-  assert.ok(description.length < 1700, `description is ${description.length} characters`);
-  assert.deepEqual(Object.keys(themeInputSchema.properties), ["project", "look", "mode", "colours", "dark", "fonts", "headingWeight", "radius", "logo"]);
+  assert.ok(description.length < 1900, `description is ${description.length} characters`);
+  assert.deepEqual(Object.keys(themeInputSchema.properties), ["project", "brand", "look", "mode", "colours", "dark", "fonts", "headingWeight", "radius", "logo"]);
 });
 
 test("colours are mixed in oklab, where a near-grey keeps its hue", async () => {
@@ -323,4 +323,78 @@ test("a theme of default choices is saved, and the reply asks for ones with char
   assert.doesNotMatch(own.text, /every other app/);
   const navy = await saveTheme({ directory, input: { project: "navy", colours: { primary: "#1d3a8a", background: "#f6f8fc", foreground: "#0f172a" }, fonts: { heading: "Charter, serif", body: "'Helvetica Neue', Arial, sans-serif" } } });
   assert.doesNotMatch(navy.text, /every other app/);
+});
+
+const crumb = {
+  product: "Takes tomorrow's orders for a village bakery.",
+  people: "The baker, on a floury phone, at five in the morning.",
+  promise: "Tomorrow's bake at a glance.",
+  personality: "Early, warm, floury. Not corporate.",
+  world: "A flour sack, a chalk price board, a brass scale.",
+  name: "Crumb",
+  signature: "Chalk lettering on a slate-dark page.",
+};
+const brandLineNames = ["product", "people", "promise", "personality", "world", "name", "signature"];
+
+test("the brand is the first thing the theme tool asks for, with a line of guidance for each of its seven lines", () => {
+  const { brand, fonts, colours } = themeInputSchema.properties;
+  assert.deepEqual(Object.keys(brand.properties), brandLineNames);
+  assert.match(brand.description, /^Write this first/);
+  for (const line of brandLineNames) assert.match(brand.properties[line].description, /, such as "/, line);
+  assert.match(fonts.description, /brand\.world/);
+  assert.match(colours.description, /brand\.world/);
+  assert.match(themeToolDescription("/home/me/.loco/mockups"), /brand is the product in seven lines[^.]*first call/);
+});
+
+test("a theme saved with no brand is told to write one, and to take the typeface and colour from its world line", async () => {
+  const directory = await newMockupsFolder();
+  const { text } = await saveTheme({ directory, input: { project: "bakery", ...sunrise } });
+  assert.match(text, /Brand first: this theme has no brand lines, and its look is meant to come from them\. Call save_theme again with brand \(product, people, promise, personality, world, name and signature\), and with a heading typeface and a primary colour taken from the things on its world line\./);
+  assert.doesNotMatch(text, /Still missing/);
+});
+
+test("the brand lines are saved with the theme, and a later call changes only the lines it sends", async () => {
+  const directory = await newMockupsFolder();
+  const { world, signature, ...firstLines } = crumb;
+  const started = await saveTheme({ directory, input: { project: "bakery", brand: firstLines, ...sunrise } });
+  assert.match(started.text, /Still missing: brand\.world, brand\.signature\. Send them in another save_theme call, and nothing else\./);
+  assert.doesNotMatch(started.text, /Brand first/);
+  const finished = await saveTheme({ directory, input: { project: "bakery", brand: { world, signature, promise: "  Tomorrow's bake, counted.  " } } });
+  assert.doesNotMatch(finished.text, /Still missing|Brand first|Brand to fix|Left out/);
+  assert.match(finished.text, /The theme now holds: the brand of Crumb in 7 lines\. look friendly/);
+  const saved = await savedTheme(directory, "bakery");
+  assert.deepEqual(saved.brand, { ...crumb, promise: "Tomorrow's bake, counted." });
+  assert.equal(Object.keys(saved)[0], "brand");
+  assert.deepEqual(saved.colours, { primary: "#ff6b4a", background: "#fff8f3", foreground: "#2b1d16" });
+});
+
+test("a brand line that isn't one, or isn't a sentence, is left out with a note", async () => {
+  const directory = await newMockupsFolder();
+  const { text } = await saveTheme({ directory, input: { project: "bakery", brand: { ...crumb, tagline: "Rise and shine", promise: 3 }, ...sunrise } });
+  assert.match(text, /Left out[^\n]*\n(- [^\n]*\n)*- brand\.tagline isn't a brand line: they are product, people, promise, personality, world, name and signature/);
+  assert.match(text, /- brand\.promise must be a sentence/);
+  assert.match(text, /Still missing: brand\.promise\./);
+  assert.match((await saveTheme({ directory, input: { project: "bakery", brand: "Crumb, a bakery" } })).text, /brand must hold its lines, such as \{"name": /);
+});
+
+test("a brand that any product could have is pointed out: adjectives everyone claims, a world of fewer than three things, a name that describes", async () => {
+  const directory = await newMockupsFolder();
+  const { text } = await saveTheme({
+    directory,
+    input: { project: "bakery", brand: { ...crumb, personality: "Simple, modern, professional. Not cluttered.", world: "Small bakeries", name: "BakeFlow" }, ...sunrise },
+  });
+  assert.match(text, /Brand to fix, by calling save_theme with only those lines of brand:\n/);
+  assert.match(text, /- brand\.personality has "simple", "modern" and "professional", which every product claims; give three adjectives a competitor couldn't also claim/);
+  assert.match(text, /- brand\.world names 1 thing; name three real things you could touch where the product is used, each with its colour or material/);
+  assert.match(text, /- brand\.name "BakeFlow" is a description with Flow on the end, as most products of its kind have; give it one short word that hints at what it promises, and keep project "bakery"/);
+  const plainSpoken = await saveTheme({ directory, input: { project: "stall", brand: { ...crumb, personality: "Brisk, warm, plain-spoken. Not simple-minded or modern." }, ...sunrise } });
+  assert.doesNotMatch(plainSpoken.text, /Brand to fix/);
+});
+
+test("brand lines copied from the tool's own examples are pointed out, and so is an example's name", async () => {
+  const directory = await newMockupsFolder();
+  const exampleOf = (line) => /, such as "(.+)"$/.exec(themeInputSchema.properties.brand.properties[line].description)[1];
+  const { text } = await saveTheme({ directory, input: { project: "bakery", brand: { ...crumb, people: exampleOf("people"), world: exampleOf("world").toUpperCase(), name: exampleOf("name") }, ...sunrise } });
+  assert.match(text, /- brand\.people and brand\.world are the example's lines, about a pottery studio; write this product's own/);
+  assert.match(text, new RegExp(`- brand\\.name "${exampleOf("name")}" is the name in an example of these instructions; unless the user chose it, give the product one short word of its own that hints at what it promises, and keep project "bakery"`));
 });

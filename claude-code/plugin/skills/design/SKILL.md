@@ -11,14 +11,14 @@ This page is your instructions, and you do every step yourself. Now that you hav
 
 ## 1. Brand
 
-Write these seven lines and show them to the user, before any visual choice. Take them from what the user said. Decide the rest yourself from what the product does: don't stop to ask.
+Write these seven lines and show them to the user, before any visual choice. They are save_theme's `brand`, sent first in the same call as the look. Take them from what the user said. Decide the rest yourself from what the product does: don't stop to ask. The examples are Kiln's, a pottery studio's booking app.
 
-- **Product**: what it does, in one plain sentence.
-- **People**: who uses it, on what device, in what state of mind. "A café owner, on a phone, between customers."
-- **Promise**: the one thing it gives them that the alternatives don't. "The day's takings at a glance."
-- **Personality**: three adjectives a competitor couldn't also claim, and one it is not. "Brisk, warm, plain-spoken. Not corporate." Never "simple, modern, professional": those fit every product.
-- **World**: three real things found where the product is used, with their colour or material. "A rubber stamp, ruled ledger paper, a brass paperclip." The typeface and colour are taken from these.
-- **Name**: the user's name for it. If it has none, one short word that hints at the promise, such as Tally or Kiln. Not a description with App, Flow, Hub, Pro or -ify on the end.
+- **Product**: what it does, in one plain sentence. "Books a wheel at a pottery studio."
+- **People**: who uses it, on what device, in what state of mind. "A hobby potter, on a phone, with clay on their hands."
+- **Promise**: the one thing it gives them that the alternatives don't. "A free wheel in two taps."
+- **Personality**: three adjectives a competitor couldn't also claim, and one it is not. "Earthy, unhurried, hand-made. Not corporate." Never "simple, modern, professional": those fit every product.
+- **World**: three real things found where the product is used, with their colour or material. "Wet clay, a brick kiln's arch, a maker's stamp." The typeface and colour are taken from these.
+- **Name**: the user's name for it. If it has none, one short word that hints at the promise, as "Kiln" does. Not a description with App, Flow, Hub, Pro or -ify on the end.
 - **Signature**: the one thing people will remember seeing, which follows from the lines above. "A slab heading on clay-coloured paper."
 
 ## 2. Logo
@@ -97,10 +97,19 @@ For a product used in the dark or looked at all day (code, music, games, monitor
 
 ## Save it
 
-Call save_theme once with all the choices. This example is Kiln, a booking app for a pottery studio. World: wet clay, a brick kiln's arch, a maker's stamp. So the heading is a slab like the stamp, the colour is clay, and the mark is the arch. Yours must differ from it in typeface, colour and logo. The tool reports a copy of it:
+Call save_theme once with the brand and all the choices. This example is Kiln: the heading is a slab like the maker's stamp, the colour is clay, and the mark is the kiln's arch. Yours must differ from it in every brand line, typeface, colour and logo. The tool reports a copy of it:
 
 ```json
 {
+  "brand": {
+    "product": "Books a wheel at a pottery studio.",
+    "people": "A hobby potter, on a phone, with clay on their hands.",
+    "promise": "A free wheel in two taps.",
+    "personality": "Earthy, unhurried, hand-made. Not corporate.",
+    "world": "Wet clay, a brick kiln's arch, a maker's stamp.",
+    "name": "Kiln",
+    "signature": "A slab heading on clay-coloured paper."
+  },
   "look": "classic",
   "colours": { "primary": "#a8481f", "background": "#f6efe6", "foreground": "#2a1f17" },
   "fonts": { "heading": "Rockwell, 'Rockwell Nova', 'Roboto Slab', serif", "body": "Seravek, 'Gill Sans', Calibri, 'DejaVu Sans', sans-serif" },
@@ -115,6 +124,7 @@ Call save_theme once with all the choices. This example is Kiln, a booking app f
 
 Then read the result, and do what it says:
 
+- "Brand first" or "Brand to fix": call save_theme again with those brand lines, written for this product.
 - "Colours to fix", "Logo to fix" or "Left out": call save_theme again with only those values, corrected.
 - "Still missing": call save_theme again with only the missing part.
 - Then show a page: call show_mockup with the project the result names.
@@ -130,12 +140,4 @@ Read `theme.json` in the project's folder in the mockups folder, then send only 
 
 ## Going deeper
 
-Read only the one you need, from the `references` folder beside this file:
-
-- `references/brand.md`: the brand lines, and what each personality means for the look
-- `references/logos.md`: the kinds of logo, and how to test a mark
-- `references/marks.md`: 14 marks drawn out
-- `references/typography.md`: more typefaces, and pairing them
-- `references/colour.md`: a palette from one colour, contrast, dark mode
-- `references/themes.md`: every field of save_theme
-- `references/directions.md`: four finished brands
+Read only the one you need, in the `references` folder beside this file: `references/brand.md` (what each personality means for the look), `references/logos.md` (kinds of logo, testing a mark), `references/marks.md` (14 marks drawn out), `references/typography.md` (more typefaces, pairing them), `references/colour.md` (a palette from one colour, dark mode), `references/themes.md` (every field of save_theme), `references/directions.md` (four finished brands).

@@ -75,7 +75,7 @@ test("the examples in the tool description follow its own design rules", () => {
   assert.equal(examples.length, 2);
   for (const example of examples) {
     const { problems, notes, design } = prepareSpec(example);
-    assert.deepEqual([...problems, ...notes, ...design], [], example);
+    assert.deepEqual([...problems, ...notes, ...design].filter((report) => !/is the name in an example of these instructions/.test(report)), [], example);
   }
 });
 
@@ -111,12 +111,43 @@ test("a wide table squeezed into one column of a grid is pointed out, and a full
   assert.equal(designProblemsOf(card("Recent invoices", invoices)), "");
 });
 
+test("Stat stacked in a column are pointed out, with the Grid to put them in", () => {
+  const stat = (label) => ({ type: "Stat", props: { label, value: "$12,480" } });
+  const page = (...children) => ({ type: "AppShell", props: { appName: "Due", nav: ["Home", "Invoices"] }, children: [{ type: "PageHeader", props: { title: "Home" } }, ...children] });
+  const fourStats = ["Outstanding", "Overdue", "Pending", "Paid"].map(stat);
+  assert.match(designProblemsOf(page(...fourStats)), /^4 Stat \("Outstanding", "Overdue", "Pending", "Paid"\) are stacked in a column, each as wide as the page; put them side by side in a Grid of 4 columns$/);
+  assert.match(designProblemsOf(page({ type: "Stack", props: { direction: "vertical" }, children: fourStats.slice(0, 2) })), /^2 Stat \("Outstanding", "Overdue"\) are stacked in a column[^;]*; put them side by side in a Grid of 2 columns$/);
+  assert.equal(designProblemsOf(page({ type: "Grid", props: { columns: 4 }, children: fourStats })), "");
+  assert.equal(designProblemsOf(page(fourStats[0], card("Recent invoices", text("None yet")))), "");
+});
+
+test("a page in an app frame with no PageHeader is pointed out, and a page with no frame isn't", () => {
+  const withoutAHeader = { type: "AppShell", props: { appName: "Due", nav: ["Home", "Invoices"] }, children: [card("Recent invoices", text("None yet"))] };
+  assert.equal(designProblemsOf(withoutAHeader), "the page has no PageHeader, so nothing says which page this is; make a PageHeader (title, description, action) the first child of the AppShell");
+  assert.equal(designProblemsOf(card("Sign in", text("Welcome back"))), "");
+});
+
 test("an app name that is a description with Flow, Hub, Pro, App or -ify on the end is pointed out", () => {
   const page = (appName) => ({ type: "AppShell", props: { appName, nav: ["Invoices", "Clients"] }, children: [{ type: "PageHeader", props: { title: "Invoices" } }] });
   for (const name of ["InvoiceFlow", "invoice-flow", "Invoice Hub", "PlumbPro", "Habitify"]) {
-    assert.match(designProblemsOf(page(name)), new RegExp(`the name "${name}" is a description with [A-Za-z-]+ on the end, as most products of its kind have; give it one short word that hints at what it promises, such as Tally or Kiln`), name);
+    assert.match(designProblemsOf(page(name)), new RegExp(`the name "${name}" is a description with [A-Za-z-]+ on the end, as most products of its kind have; give it one short word that hints at what it promises$`), name);
   }
-  for (const name of ["Tally", "Kiln", "Due", "Streaklight", "Relay"]) assert.equal(designProblemsOf(page(name)), "", name);
+  for (const name of ["Tally", "Due", "Streaklight", "Relay"]) assert.equal(designProblemsOf(page(name)), "", name);
+});
+
+test("an app name taken from an example in the instructions is pointed out, so a product doesn't end up with the example's name", () => {
+  const page = (appName) => ({ type: "AppShell", props: { appName, nav: ["Invoices", "Clients"] }, children: [{ type: "PageHeader", props: { title: "Invoices" } }] });
+  const [, nameInThePageExample] = /Example: \{"type":"AppShell","props":\{"appName":"([^"]+)"/.exec(toolDescription("/home/me/.loco/mockups"));
+  for (const name of [nameInThePageExample, nameInThePageExample.toLowerCase(), "Kiln"]) {
+    assert.match(designProblemsOf(page(name)), new RegExp(`the name "${name}" is the name in an example of these instructions; unless the user chose it, give the product one short word of its own that hints at what it promises$`), name);
+  }
+});
+
+test("a prop used under its right name isn't also reported as ignored", () => {
+  const { notes } = prepareSpec(card("Invoice", { type: "Badge", props: { label: "Paid", colour: "green" } }, { type: "Badge", props: { label: "Overdue" } }));
+  assert.equal(notes.filter((note) => /Badge has no "label", so it was used as its "text"/.test(note)).length, 1, notes.join("\n"));
+  assert.ok(notes.includes('Badge has no "colour", so it was ignored; it takes text and variant'), notes.join("\n"));
+  assert.ok(!notes.some((note) => /"label"[^;]*ignored/.test(note)), notes.join("\n"));
 });
 
 test("props a component doesn't have are pointed out once per component, with the ones it takes", () => {
@@ -139,7 +170,7 @@ test("a box in a box is pointed out: Stats in a Card, and a Card inside a Card",
   const stat = (label) => ({ type: "Stat", props: { label, value: "4", change: "2 this week", trend: "flat" } });
   const threeStats = { type: "Grid", props: { columns: 3 }, children: ["Outstanding", "Overdue", "Due today"].map(stat) };
   const invoices = { type: "Table", props: { columns: ["Client", "Amount"], rows: ["Acme Ltd", "Globex", "Northwind Traders", "Initech", "Umbrella Co"].map((client) => [client, "$1,200"]) } };
-  assert.match(designProblemsOf(card("Key numbers", threeStats)), /the Card "Key numbers" holds 3 Stat, and a Stat is a card already, which draws boxes inside a box; put the Grid of Stat straight on the page, outside any Card/);
+  assert.match(designProblemsOf(card("Key numbers", threeStats)), /the Card "Key numbers" holds 3 Stat, and a Stat is a card already, which draws boxes inside a box; take the Card "Key numbers" away and leave its Stat in a Grid, straight on the page/);
   assert.match(designProblemsOf(card("Key numbers", text("This week"), card("Due this week", invoices))), /the Card "Due this week" is inside the Card "Key numbers", which draws a box inside a box; close "Key numbers" first, so "Due this week" comes after it/);
   assert.equal(designProblemsOf({ type: "Stack", props: {}, children: [threeStats, card("Due this week", invoices)] }), "");
 });

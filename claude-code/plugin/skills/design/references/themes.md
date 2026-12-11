@@ -23,6 +23,7 @@ Send everything in one call. Every field is optional, but a theme without fonts 
 | Field | What it sets |
 | --- | --- |
 | `project` | Which project. Leave it out for the current folder's project. Pass it when you design from a brief |
+| `brand` | The seven brand lines the look comes from: `product`, `people`, `promise`, `personality`, `world`, `name`, `signature`. Send it in the first call. See brand.md |
 | `look` | The preset underneath: `classic` (plain), `friendly` (soft shadows, roomy, pill buttons), `technical` (hard borders, dense, small capital titles), `editorial` (flat sections under a rule, airy), `bold` (thick outlines, hard shadows, a sidebar in the primary colour) |
 | `colours` | Light mode colours, as hex. See colour.md |
 | `dark` | Dark mode colours, as hex. Leave it out and they are worked out from `primary` |

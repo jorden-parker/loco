@@ -4,7 +4,7 @@ import { mkdtemp, readdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { saveTheme } from "../dist/studio.mjs";
+import { saveTheme, themeInputSchema } from "../dist/studio.mjs";
 
 const plugin = fileURLToPath(new URL("../../claude-code/plugin/", import.meta.url));
 const skill = join(plugin, "skills", "design");
@@ -118,7 +118,7 @@ test("no mark the skill draws out, and no part of its logo kit, is reported as a
 
 test("the design skill is enough on its own: it holds a whole theme, and says save_theme is the only way to save one", async () => {
   const instructions = await readFile(join(skill, "SKILL.md"), "utf8");
-  assert.ok(instructions.length < 10200, `SKILL.md is ${instructions.length} characters`);
+  assert.ok(instructions.length < 10800, `SKILL.md is ${instructions.length} characters`);
   assert.match(instructions, /don't write files/);
   assert.match(instructions, /don't load the skill again/);
   assert.match(instructions, /don't stop to ask/);
@@ -151,4 +151,34 @@ test("the sources list pages on brand and on logo design", async () => {
   const linksUnder = (heading) => (sources.split(/^## /m).find((section) => section.startsWith(heading))?.match(/https:\/\//g) ?? []).length;
   assert.ok(linksUnder("Brand") >= 4, `${linksUnder("Brand")} brand sources`);
   assert.ok(linksUnder("Logos") >= 8, `${linksUnder("Logos")} logo sources`);
+});
+
+test("the skill's brand lines are the theme tool's, with the same examples, so the tool can report a copy of them", async () => {
+  const instructions = await readFile(join(skill, "SKILL.md"), "utf8");
+  const brand = instructions.slice(instructions.indexOf("## 1."), instructions.indexOf("## 2."));
+  assert.match(brand, /save_theme's `brand`/);
+  for (const [line, { description }] of Object.entries(themeInputSchema.properties.brand.properties)) {
+    const [, example] = /, such as "(.+)"$/.exec(description);
+    assert.ok(brand.includes(example), `the skill's ${line} line doesn't have the tool's example: ${example}`);
+  }
+});
+
+test("the skill's example theme starts with its brand, and saving it asks for no brand", async () => {
+  const instructions = await readFile(join(skill, "SKILL.md"), "utf8");
+  const example = [...instructions.matchAll(jsonBlocks)].map(([, block]) => JSON.parse(block)).find((theme) => theme.fonts && theme.colours?.background);
+  assert.equal(Object.keys(example)[0], "brand");
+  assert.deepEqual(Object.keys(example.brand), Object.keys(themeInputSchema.properties.brand.properties));
+  const directory = join(await mkdtemp(join(tmpdir(), "skill-brand-")), "mockups");
+  const result = await saveTheme({ directory, input: { project: "example", ...example } });
+  assert.doesNotMatch(result.text, /Brand first|Still missing/);
+  assert.match(result.text, /Brand to fix[^\n]*\n- brand\.product, [^\n]* are the example's lines, about a pottery studio/);
+  assert.match(instructions, /"Brand to fix"/);
+});
+
+test("the commands have the model send the brand lines to save_theme as its brand", async () => {
+  const command = await readFile(join(plugin, "commands", "mockup.md"), "utf8");
+  const brandStep = command.slice(command.indexOf("\n3. "), command.indexOf("\n4. "));
+  assert.match(brandStep, /call save_theme with the seven lines as its `brand`/);
+  assert.match(await readFile(join(plugin, "commands", "theme.md"), "utf8"), /seven lines as its `brand`/);
+  assert.match(await readFile(join(skill, "references", "themes.md"), "utf8"), /\| `brand` \|/);
 });

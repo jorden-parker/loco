@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { lookNames } from "./catalog.mjs";
-import { slugFor } from "./names.mjs";
+import { slugFor, whatIsWrongWithTheName } from "./names.mjs";
 import { readInsideProject, writeInsideProject } from "./safe-write.mjs";
 
 export const themeFileName = "theme.json";
@@ -33,6 +33,19 @@ const defaultBlue = { hue: [250, 285], lightness: [0.42, 0.72], leastChroma: 0.1
 const strongest = ":root:root:root";
 const headingParts = 'h1,h2,h3,[data-slot="card-title"],[data-slot="app-name"],[data-slot="stat-value"],[data-slot="logo-name"],[data-slot="logo-letter"]';
 
+const brandLines = [
+  { line: "product", guidance: "What it does, in one plain sentence", example: "Books a wheel at a pottery studio." },
+  { line: "people", guidance: "Who uses it, on what device, in what state of mind", example: "A hobby potter, on a phone, with clay on their hands." },
+  { line: "promise", guidance: "The one thing it gives them that the alternatives don't", example: "A free wheel in two taps." },
+  { line: "personality", guidance: "Three adjectives a competitor couldn't also claim, and one it is not", example: "Earthy, unhurried, hand-made. Not corporate." },
+  { line: "world", guidance: "Three real things found where it is used, with their colour or material", example: "Wet clay, a brick kiln's arch, a maker's stamp." },
+  { line: "name", guidance: "The user's name for it. If it has none, one short word that hints at the promise", example: "Kiln" },
+  { line: "signature", guidance: "The one thing people will remember seeing, which follows from the lines before it", example: "A slab heading on clay-coloured paper." },
+];
+const brandLineNames = brandLines.map(({ line }) => line);
+const adjectivesEveryProductClaims = ["simple", "modern", "professional", "clean", "sleek", "intuitive", "user-friendly"];
+const fewestThingsInAWorld = 3;
+const allOf = new Intl.ListFormat("en-GB", { type: "conjunction" });
 const isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 const isNumberBetween = (value, least, most) => typeof value === "number" && value >= least && value <= most;
 const asKebabCase = (name) => name.replace(/^--/, "").replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
@@ -41,14 +54,19 @@ export const themeInputSchema = {
   type: "object",
   properties: {
     project: { type: "string", description: "The project folder, such as habit-tracker. Leave out to use the current folder's name" },
+    brand: {
+      type: "object",
+      properties: Object.fromEntries(brandLines.map(({ line, guidance, example }) => [line, { type: ["string", "null"], description: `${guidance}, such as ${JSON.stringify(example)}` }])),
+      description: "Write this first, before any look: the product in seven lines of its own. The typefaces, colours and logo below come from these lines",
+    },
     look: { type: "string", enum: lookNames, description: "The preset look to start from: it sets spacing, borders and shadows" },
     mode: { type: "string", enum: modes, description: "dark if the product is dark by default" },
-    colours: { type: "object", additionalProperties: { type: ["string", "null"] }, description: 'Light mode colour tokens as hex, such as {"primary": "#c43d22", "background": "#fff8f3", "foreground": "#2b1d16"}' },
+    colours: { type: "object", additionalProperties: { type: ["string", "null"] }, description: 'Light mode colour tokens as hex, such as {"primary": "#c43d22", "background": "#fff8f3", "foreground": "#2b1d16"}. primary is the hue of a thing on brand.world' },
     dark: { type: "object", additionalProperties: { type: ["string", "null"] }, description: "Dark mode colour tokens as hex. Leave out to have them worked out from primary" },
     fonts: {
       type: "object",
       properties: Object.fromEntries(fontRoles.map((role) => [role, { type: ["string", "null"] }])),
-      description: 'Typefaces as CSS font-family lists, such as {"heading": "Didot, \'Bodoni MT\', serif", "body": "Avenir Next, Avenir, sans-serif"}',
+      description: 'Typefaces as CSS font-family lists, such as {"heading": "Didot, \'Bodoni MT\', serif", "body": "Avenir Next, Avenir, sans-serif"}. heading is the lettering on a thing on brand.world, copied from the design skill\'s table',
     },
     headingWeight: { type: ["number", "null"], description: "Weight of headings, 100 to 900" },
     radius: { type: ["number", "null"], description: "Corner radius in pixels, 0 (square) to 32 (very round)" },
@@ -59,6 +77,7 @@ export const themeInputSchema = {
 export function themeToolDescription(directory) {
   return [
     `Create or update a project's own theme: the typefaces, colours, corners and logo that every mockup in the project is shown in, instead of a preset theme. It is saved to ${directory}/<project>/theme.json. Send only what you want to set or change: everything else keeps its saved value, and null removes a value. To change a theme you didn't create in this conversation, read that file first.`,
+    "brand is the product in seven lines (" + allOf.format(brandLineNames) + "), and the look comes from it: send it in the first call, before the look.",
     "colours (light mode) and dark (dark mode) hold shadcn/ui colour tokens as hex. Set primary (the brand colour), background (the page) and foreground (the text): every other token is worked out from those three. primary is also the colour of links, so it needs a contrast of 4.5:1 with background. Set another only on purpose: card, muted, secondary, accent and sidebar are surfaces that text sits on, and muted-foreground is the colour of secondary text.",
     "fonts.heading and fonts.body are CSS font-family lists of typefaces installed on the user's computer, most wanted first, ending in serif, sans-serif or monospace.",
     `logo is up to ${mostLogoShapes} shapes drawn in order on a 32 by 32 grid: {shape: "circle", cx, cy, r}, {shape: "rect", x, y, width, height, radius?}, {shape: "path", d} or {shape: "text", text} for one to three letters. Each takes fill, stroke and strokeWidth; a colour is ${logoColours.join(", ")} or hex. AppShell and the Logo component show it.`,
@@ -121,6 +140,38 @@ function withPaletteChanges(saved, given, field, notes) {
     else palette[token] = `#${value.trim().replace("#", "").toLowerCase()}`;
   }
   return palette;
+}
+
+function withBrandChanges(saved, given, notes) {
+  if (!isRecord(given)) {
+    notes.push('brand must hold its lines, such as {"name": "Kiln", "promise": "A free wheel in two taps."}');
+    return saved;
+  }
+  const brand = { ...saved };
+  for (const [line, sentence] of Object.entries(given)) {
+    if (!brandLineNames.includes(line)) notes.push(`brand.${line} isn't a brand line: they are ${allOf.format(brandLineNames)}`);
+    else if (sentence === null) delete brand[line];
+    else if (typeof sentence !== "string" || sentence.trim() === "") notes.push(`brand.${line} must be a sentence`);
+    else brand[line] = sentence.trim();
+  }
+  return Object.fromEntries(brandLineNames.filter((line) => line in brand).map((line) => [line, brand[line]]));
+}
+
+const wordsOf = (sentence) => sentence.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+
+function brandProblemsIn(brand, project) {
+  if (!brand) return [];
+  const copiedLines = brandLines.filter(({ line, example }) => line !== "name" && brand[line] && wordsOf(brand[line]) === wordsOf(example)).map(({ line }) => `brand.${line}`);
+  const whatItIs = (brand.personality ?? "").toLowerCase().split(/\bnot\b/)[0];
+  const claimedByEveryone = adjectivesEveryProductClaims.filter((adjective) => new RegExp(`\\b${adjective}\\b`).test(whatItIs));
+  const thingsInItsWorld = (brand.world ?? "").split(/,|;|\band\b/).filter((thing) => thing.trim() !== "").length;
+  const wrongWithItsName = brand.name && whatIsWrongWithTheName(brand.name);
+  return [
+    copiedLines.length > 0 && `${allOf.format(copiedLines)} ${copiedLines.length > 1 ? "are the example's lines" : "is the example's line"}, about a pottery studio; write this product's own`,
+    claimedByEveryone.length > 0 && `brand.personality has ${allOf.format(claimedByEveryone.map((adjective) => `"${adjective}"`))}, which every product claims; give three adjectives a competitor couldn't also claim`,
+    brand.world && thingsInItsWorld < fewestThingsInAWorld && `brand.world names ${thingsInItsWorld} ${thingsInItsWorld === 1 ? "thing" : "things"}; name three real things you could touch where the product is used, each with its colour or material`,
+    wrongWithItsName && `brand.name "${brand.name}" ${wrongWithItsName}, and keep project "${project}"`,
+  ].filter(Boolean);
 }
 
 function withFontChanges(saved, given, notes) {
@@ -201,6 +252,7 @@ function withChanges(saved, input) {
     if (given[field] === null) delete theme[field];
     return given[field] !== undefined && given[field] !== null;
   };
+  if (changing("brand")) set("brand", withBrandChanges(theme.brand, given.brand, notes));
   for (const field of Object.keys(palettes)) if (changing(field)) set(field, withPaletteChanges(theme[field], given[field], field, notes));
   if (changing("fonts")) set("fonts", withFontChanges(theme.fonts, given.fonts, notes));
   if (changing("logo")) set("logo", asLogo(given.logo, notes));
@@ -369,6 +421,7 @@ function copiedFromTheSkillsExample(theme) {
 function missingFrom(theme) {
   const hasSeedColours = Object.keys(palettes).some((field) => seedColours.every((token) => theme[field]?.[token]));
   return [
+    ...(theme.brand ? brandLineNames.filter((line) => !theme.brand[line]).map((line) => `brand.${line}`) : []),
     !hasSeedColours && "colours (primary, background and foreground)",
     !fontRoles.every((role) => theme.fonts?.[role]) && "typefaces (fonts.heading and fonts.body)",
     !theme.logo && "a logo",
@@ -378,6 +431,7 @@ function missingFrom(theme) {
 function summaryOf(theme) {
   const tokens = (palette) => Object.entries(palette).map(([token, colour]) => `${token} ${colour}`).join(", ");
   return [
+    theme.brand && `the brand of ${theme.brand.name ?? "the product"} in ${Object.keys(theme.brand).length} lines`,
     theme.look && `look ${theme.look}`,
     theme.mode && `${theme.mode} by default`,
     theme.colours && `colours: ${tokens(theme.colours)}`,
@@ -464,7 +518,7 @@ export async function saveTheme({ directory, input, defaultProject }) {
   if (!isRecord(input)) return notSaved(['send the theme as an object, such as {"colours": {"primary": "#1d4ed8"}, "fonts": {"heading": "Didot, serif"}}']);
   const project = slugFor(typeof input.project === "string" ? input.project : (defaultProject ?? ""), "mockups");
   const { theme, notes } = withChanges((await readTheme(directory, project)) ?? {}, input);
-  if (Object.keys(theme).length === 0) return notSaved(notes.length > 0 ? notes : ["it sets nothing: send colours, fonts, radius, a logo, a look or a mode"]);
+  if (Object.keys(theme).length === 0) return notSaved(notes.length > 0 ? notes : ["it sets nothing: send a brand, colours, fonts, radius, a logo, a look or a mode"]);
   const file = `{\n${Object.entries(theme).map(([field, value]) => ` ${JSON.stringify(field)}: ${JSON.stringify(value)}`).join(",\n")}\n}\n`;
   const refusal = await writeInsideProject(directory, project, themeFileName, file);
   if (refusal) return { isError: true, text: `The theme was not saved: ${refusal}` };
@@ -473,6 +527,7 @@ export async function saveTheme({ directory, input, defaultProject }) {
   const defaultChoices = defaultChoicesIn(theme);
   const logoProblems = logoProblemsIn(theme.logo);
   const copied = copiedFromTheSkillsExample(theme);
+  const brandProblems = brandProblemsIn(theme.brand, project);
   const warnsOfASurface = warnings.some((warning) => surfacesWithText.some((surface) => warning.includes(` on ${surface} `)));
   return {
     isError: false,
@@ -480,6 +535,8 @@ export async function saveTheme({ directory, input, defaultProject }) {
       `Saved the theme of "${project}" to ${join(directory, project, themeFileName)}. Every mockup in the project is now shown in it, and open viewers update by themselves.`,
       `The theme now holds: ${summaryOf(theme)}.`,
       ...(notes.length > 0 ? [`Left out, so send these again if you want them:\n${notes.map((note) => `- ${note}`).join("\n")}`] : []),
+      ...(theme.brand ? [] : [`Brand first: this theme has no brand lines, and its look is meant to come from them. Call save_theme again with brand (${allOf.format(brandLineNames)}), and with a heading typeface and a primary colour taken from the things on its world line.`]),
+      ...(brandProblems.length > 0 ? [`Brand to fix, by calling save_theme with only those lines of brand:\n${brandProblems.map((problem) => `- ${problem}`).join("\n")}`] : []),
       ...(warnings.length > 0 ? [`Colours to fix, by calling save_theme with better ones:\n${warnings.map((warning) => `- ${warning}`).join("\n")}`] : []),
       ...(warnsOfASurface ? [`${surfacesWithText.join(", ")} are surfaces that text sits on, so keep them close to background. The colour of secondary text is muted-foreground.`] : []),
       ...(defaultChoices.length > 0

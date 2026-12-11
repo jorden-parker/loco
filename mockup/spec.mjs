@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { validateSpec } from "@json-render/core";
 import { catalog, componentDefinitions, lookNames, themeNames } from "./catalog.mjs";
+import { whatIsWrongWithTheName } from "./names.mjs";
 
 const invisibleInStaticMockups = new Set(["Dialog", "Drawer", "Popover", "Tooltip"]);
 const everyComponentName = Object.keys(componentDefinitions);
@@ -212,7 +213,6 @@ function withTidyElements(flat, notes) {
   if (unknownTypes.size > 0) notes.push(`these are the only components, general parts with none named after a product's own things: ${componentNames.join(", ")}`);
   for (const [what, { count, nearest }] of unknownTypes) notes.push(`${what}${count > 1 ? ` (${count} times)` : ""}; use ${nearest ?? "one of those"}`);
   const kept = new Set(components.map(([key]) => key));
-  const propsItDoesNotHave = new Map();
   const elements = Object.fromEntries(
     components.map(([key, element]) => {
       const { type } = element;
@@ -224,8 +224,6 @@ function withTidyElements(flat, notes) {
         tidy.props[name] = others[name];
         delete tidy[name];
       }
-      const unknownProps = propNames.length > 0 ? Object.keys(tidy.props).filter((name) => !propNames.includes(name)) : [];
-      if (unknownProps.length > 0) propsItDoesNotHave.set(type, new Set([...(propsItDoesNotHave.get(type) ?? []), ...unknownProps]));
       if (propNames.includes("name")) tidy.props.name ??= key;
       tidy.children = (Array.isArray(children) ? children : []).filter((child) => {
         if (kept.has(child)) return true;
@@ -235,10 +233,6 @@ function withTidyElements(flat, notes) {
       return [key, tidy];
     }),
   );
-  for (const [type, names] of propsItDoesNotHave) {
-    const propsItTakes = Object.keys(componentDefinitions[type].props.shape).filter((name) => !isHiddenFromTheModel(type, name));
-    notes.push(`${type} has no ${eitherOf.format([...names].sort().map((name) => JSON.stringify(name)))}, so ${names.size > 1 ? "they were" : "it was"} ignored; it takes ${allOf.format(propsItTakes)}`);
-  }
   return { ...flat, elements };
 }
 
@@ -287,12 +281,14 @@ const otherNamesForText = ["text", "label", "title", "name", "content", "value"]
 function propProblems(spec, notes) {
   const problems = [];
   const leftOut = new Map();
+  const propsItDoesNotHave = new Map();
   const noteOnce = (note) => {
     if (!notes.includes(note)) notes.push(note);
   };
   for (const [key, element] of Object.entries(spec.elements)) {
     const propsSchema = componentDefinitions[element?.type]?.props;
     if (!propsSchema) continue;
+    const usedUnderAnotherName = new Set();
     for (const issue of propsSchema.safeParse(element.props).error?.issues ?? []) {
       const holder = issue.path.slice(0, -1).reduce((value, step) => value?.[step], element.props);
       const given = holder?.[issue.path.at(-1)];
@@ -301,9 +297,12 @@ function propProblems(spec, notes) {
       const otherName = wantsText && issue.path.length === 1 && given == null && otherNamesForText.find((name) => !(name in propsSchema.shape) && typeof element.props[name] === "string");
       if (otherName) {
         element.props[issue.path[0]] = element.props[otherName];
+        usedUnderAnotherName.add(otherName);
         noteOnce(`${element.type} has no "${otherName}", so it was used as its "${issue.path[0]}"`);
       }
     }
+    const ignoredProps = Object.keys(propsSchema.shape).length > 0 ? Object.keys(element.props).filter((name) => !(name in propsSchema.shape) && !usedUnderAnotherName.has(name)) : [];
+    if (ignoredProps.length > 0) propsItDoesNotHave.set(element.type, new Set([...(propsItDoesNotHave.get(element.type) ?? []), ...ignoredProps]));
     for (const issue of propsSchema.safeParse(element.props).error?.issues ?? []) {
       const [propName] = issue.path;
       const isOptional = propsSchema.shape[propName]?.safeParse(null).success;
@@ -317,6 +316,10 @@ function propProblems(spec, notes) {
         problems.push(`elements.${key}.props.${issue.path.join(".")}: ${issue.message}`);
       }
     }
+  }
+  for (const [type, names] of propsItDoesNotHave) {
+    const propsItTakes = Object.keys(componentDefinitions[type].props.shape).filter((name) => !isHiddenFromTheModel(type, name));
+    notes.push(`${type} has no ${eitherOf.format([...names].sort().map((name) => JSON.stringify(name)))}, so ${names.size > 1 ? "they were" : "it was"} ignored; it takes ${allOf.format(propsItTakes)}`);
   }
   for (const [key, note] of leftOut) {
     delete spec.elements[key];
@@ -335,7 +338,7 @@ const numberAlone = /^\W*\d[\d.,]*\s*\S{0,3}$/;
 const fillerData = /\b(lorem ipsum|john doe|jane doe|john smith|(item|user|option) [0-9])\b/i;
 const mostDesignProblems = 6;
 const mostColumnsOfANarrowTable = 3;
-const endingsOfANameThatDescribes = [/[a-z](App|Flow|Hub|Pro)$/, /[- ](app|flow|hub|pro)$/i, /[a-z]{3}(ify)$/];
+const mostStatsInARow = 4;
 const eitherOf = new Intl.ListFormat("en-GB", { type: "disjunction" });
 const allOf = new Intl.ListFormat("en-GB", { type: "conjunction" });
 const quoted = (labels) => labels.map((label) => `"${label}"`).join(", ");
@@ -371,15 +374,18 @@ function designProblems(spec) {
       problems.push(`the Card "${labelOf({ type, props })}" is inside the Card "${cardAround}", which draws a box inside a box; close "${cardAround}" first, so "${labelOf({ type, props })}" comes after it`);
     }
     if (type === "Stat" && cardAround) statsInCards.set(cardAround, (statsInCards.get(cardAround) ?? 0) + 1);
-    const endingOfItsName = type === "AppShell" && typeof props.appName === "string" && endingsOfANameThatDescribes.map((ending) => ending.exec(props.appName)?.[1]).find(Boolean);
-    if (endingOfItsName) {
-      problems.push(`the name "${props.appName}" is a description with ${endingOfItsName === "ify" ? "-ify" : endingOfItsName} on the end, as most products of its kind have; give it one short word that hints at what it promises, such as Tally or Kiln`);
-    }
+    const wrongWithItsName = type === "AppShell" && typeof props.appName === "string" && whatIsWrongWithTheName(props.appName);
+    if (wrongWithItsName) problems.push(`the name "${props.appName}" ${wrongWithItsName}`);
     if (type === "PageHeader") hasPageHeader = true;
     if (type === "PageHeader" && props.action) primaryButtons.push(props.action);
     if (type === "Button" && !props.disabled && (props.variant ?? "primary") === "primary") primaryButtons.push(props.label);
     if (type === "Heading" && props.level === "h1") pageTitleHeadings.push(props.text);
     if (fieldTypes.has(type) && !isNarrow) stretchedFields.push(props.label);
+    const stackedStats = type === "AppShell" || (type === "Stack" && !isRow) ? inside.filter((element) => element.type === "Stat") : [];
+    if (stackedStats.length > 1) {
+      const columnsForThem = stackedStats.length <= mostStatsInARow ? stackedStats.length : `${mostStatsInARow - 1} or ${mostStatsInARow}`;
+      problems.push(`${stackedStats.length} Stat (${quoted(stackedStats.map(labelOf))}) are stacked in a column, each as wide as the page; put them side by side in a Grid of ${columnsForThem} columns`);
+    }
     if (type === "Card" || type === "AppShell" || (type === "Stack" && !isRow)) {
       inside.forEach((element, index) => {
         const next = inside[index + 1];
@@ -393,13 +399,16 @@ function designProblems(spec) {
   };
   visit(spec.root, false, 1);
   for (const [cardTitle, count] of statsInCards) {
-    problems.push(`the Card "${cardTitle}" holds ${count} Stat, and a Stat is a card already, which draws boxes inside a box; put the Grid of Stat straight on the page, outside any Card`);
+    problems.push(`the Card "${cardTitle}" holds ${count} Stat, and a Stat is a card already, which draws boxes inside a box; take the Card "${cardTitle}" away and leave its Stat in a Grid, straight on the page`);
   }
   if (numberCards.length === 1) problems.push(`the Card ${quoted(numberCards)} shows a number as plain text; use a Stat (label, value, change, trend) in its place`);
   if (numberCards.length > 1) problems.push(`the Cards ${quoted(numberCards)} show a number as plain text; use a Stat (label, value, change, trend) in their place`);
   if (primaryButtons.length > 1) problems.push(`${primaryButtons.length} primary buttons (${quoted(primaryButtons)}) compete for attention; keep the main one and give the rest variant secondary`);
   if (stretchedFields.length > 0) problems.push(`${quoted(stretchedFields)} stretch across the page; pair fields in a Grid of 2 columns, or set maxWidth on their Card`);
   if (!hasPageHeader) problems.push(...pageTitleHeadings.map((title) => `"${title}" is a Heading; make the page title a PageHeader (title, description, action)`));
+  if (!hasPageHeader && pageTitleHeadings.length === 0 && spec.elements[spec.root].type === "AppShell") {
+    problems.push("the page has no PageHeader, so nothing says which page this is; make a PageHeader (title, description, action) the first child of the AppShell");
+  }
   const filler = fillerData.exec(JSON.stringify(Object.values(spec.elements).map((element) => element.props)))?.[0];
   if (filler) problems.push(`"${filler}" is filler; use specific, realistic names, amounts and dates`);
   return problems.slice(0, mostDesignProblems);

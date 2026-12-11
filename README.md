@@ -183,7 +183,7 @@ These six are presets. A project can have a theme of its own instead, which the 
 
 A look is saved with the mockup and works like the theme: a mockup sent without one takes the look of the newest mockup in its project, and the viewer's toolbar has a Look menu to try any mockup in another one. Each look works in light and dark mode and with every theme. Looks use fonts already on your machine, so `friendly` and `editorial` differ a little between macOS, Windows and Linux.
 
-`/loco:mockup` is six numbered steps, because a small model follows a list better than a paragraph: work out the kind of request, load the design skill, build the brand and save its theme, plan and show each page, check each result, and finish with the links. Before each spec the model writes the page's plan in three lines taken from the brand: who it is for (which decides the sidebar, top bar or phone tabs), what they come for (which goes first), and the 2 to 4 sections after it. That is what keeps two products' pages from coming out with the same structure. For a new idea it first asks you who will use it and on what device, the one thing it must do better than what they use now, three words for how it should feel, and its name if it has one. It then works out the product's brand from your answer, shows it to you in seven lines, writes the look in five lines (logo, heading, body, colour, shape) that each end with the brand line they come from, and saves the project's own theme. To skip the questions, say how it should feel in the prompt, or add "don't ask". Given a brief, it reads the brief's Feel section instead.
+`/loco:mockup` is six numbered steps, because a small model follows a list better than a paragraph: work out the kind of request, load the design skill, build the brand and save its theme, plan and show each page, check each result, and finish with the links. Before each spec the model writes the page's plan in three lines taken from the brand: who it is for (which decides the sidebar, top bar or phone tabs), what they come for (which goes first), and the 2 to 4 sections after it. That is what keeps two products' pages from coming out with the same structure. For a new idea it first asks you who will use it and on what device, the one thing it must do better than what they use now, three words for how it should feel, and its name if it has one. It then works out the product's brand from your answer, shows it to you in seven lines, writes the look in five lines (logo, heading, body, colour, shape) that each end with the brand line they come from, and saves the brand and the look as the project's own theme. To skip the questions, say how it should feel in the prompt, or add "don't ask". Given a brief, it reads the brief's Feel section instead.
 
 ### A project's own theme
 
@@ -193,6 +193,7 @@ The theme is saved to `~/.loco/mockups/<project>/theme.json`, and every mockup i
 
 | Field | What the model sets |
 | --- | --- |
+| `brand` | The product in seven lines, written first: `product`, `people`, `promise`, `personality`, `world`, `name` and `signature`. The look comes from these lines, and they are saved at the top of `theme.json` |
 | `colours`, `dark` | shadcn/ui colour tokens as hex, for light and dark mode. It sets `primary`, `background` and `foreground`; the tool works out the other tokens (card, muted, border, sidebar and the rest) from those, and the text colour on `primary`. Any token it does set wins |
 | `fonts` | `heading` and `body`, as CSS font-family lists |
 | `headingWeight`, `radius` | The weight of headings, and the corner radius in pixels |
@@ -200,13 +201,14 @@ The theme is saved to `~/.loco/mockups/<project>/theme.json`, and every mockup i
 | `look` | The preset look underneath |
 | `mode` | `dark` for a product that is dark by default |
 
+- **Brand first:** the brand is the first field of `save_theme`, with a line of guidance for each of its seven lines, so the model writes the product's world before it picks a typeface or a colour. A theme saved with no brand gets the reply "Brand first", which asks for the seven lines and for a heading typeface and a primary colour taken from the things on its world line. A missing line is named. The reply also names a personality every product claims (simple, modern, professional), a world of fewer than three things, a name that describes or that comes from an example in the instructions, and lines copied from the tool's own examples, which are all Kiln's, a pottery studio.
 - **Changing a theme:** the model sends only what changes, and `null` removes a value. Everything else keeps its saved value.
 - **Typefaces come from your computer.** The tool downloads nothing, so a font list names typefaces that ship with macOS, Windows or Linux. When a mockup is shown, the tool checks whether the first typeface in each list is installed, and tells the model if it isn't.
 - **Readable colours:** the tool tells the model when text has less than 4.5:1 contrast with its background, when `primary` has less than 4.5:1 with the page (links are written in it), and when it set a surface such as `muted`, `card` or `sidebar` to a colour its text can't be read on. Each report says which way to move the colour ("so make primary darker"), and shows a contrast that falls just short to two decimals, so 4.46 is never reported as 4.5. The tool reports and the model fixes: it never changes a colour the model chose.
 - **A logo you can see:** the model can't see what it draws, so the tool measures the logo and says so in words: a shape drawn in `primary-foreground` or `background` with no filled shape before it, a shape hidden under one of its own colour, a mark that sits off-centre or small on its 32 by 32 grid, and one that runs off the grid. The reply says which shapes and how to fix them. A shape with a made-up name, such as `disc`, is answered with that name and the four real ones.
 - **Not the skill's example:** a small model copies the example it is shown. A theme with the colours of Kiln, the example theme on the skill's page, is saved, and the reply says whose colours they are and to take the hue from the product's own World line. The same goes for Kiln's pair of typefaces when they come with its colours.
 - **Not the defaults:** a theme whose heading typeface is Inter or the system font, or whose primary is the default blue, is saved, and the reply asks the model for a typeface with character and a hue that comes from the product.
-- **Nothing forgotten:** the tool's reply names what the theme still lacks (colours, typefaces or a logo) and the project to show mockups in, so the model's next call is spelled out.
+- **Nothing forgotten:** the tool's reply names what the theme still lacks (brand lines, colours, typefaces or a logo) and the project to show mockups in, so the model's next call is spelled out.
 - **Dark mode:** without `dark` colours, the tool makes a dark version from `primary`. The viewer's Mode control shows a mockup as designed, or in light or dark mode.
 - **Forgiving, and safe to draw:** a value that can't be used is left out and reported, and the rest is saved. Colours must be hex, font lists plain typeface names, and logo shapes numbers and SVG path commands, so a theme can't carry CSS or markup of its own into the viewer.
 - The viewer's Colour menu still shows any mockup in a preset colour, and the Look menu in another look.
@@ -254,9 +256,10 @@ After each mockup the tool checks the spec against those rules and adds what it 
 - a Table of more than 3 columns inside a Grid of 2 or more columns, which cuts its last columns off
 - a number shown as plain text in a Card
 - a box in a box: Stats inside a Card, or a Card inside a Card
-- an app name that is a description with Flow, Hub, Pro, App or -ify on the end, such as `InvoiceFlow`
+- two or more Stats stacked in a column, each as wide as the page, with the Grid to put them in
+- an app name that is a description with Flow, Hub, Pro, App or -ify on the end, such as `InvoiceFlow`, or that is the name in one of the instructions' examples, such as `Ledger`
 - a Table with only 1 or 2 rows
-- a level 1 Heading used as the page title
+- a level 1 Heading used as the page title, and a page in an app frame with no PageHeader
 - filler data, such as "John Doe", "Item 1" or lorem ipsum
 
 A slip in the spec is answered the same way, in words the model can act on. A component it made up, such as `StatsGrid`, is shown as a plain column, and the answer names the nearest real one (`Grid`) and lists the real ones once, as general parts with none named after a product's own things. JSON that breaks because an element was never closed is shown up to the break, and the answer names that slip and how an element ends. A prop a component doesn't have, such as an Alert's `description`, is named once per component along with the props it does take.
@@ -295,7 +298,7 @@ Older versions saved mockups in a `mockups/` folder inside each project. Those d
 
 Claude Code sessions get `--add-dir ~/.loco/mockups`, and Pi's path guard lets the `read` tool into that folder, so the model can read an earlier mockup or the project's theme without asking. Writing there with other tools still asks.
 
-Claude Code asks before the first call of each tool, like any MCP tool. The three tool descriptions (`show_mockup`, `save_theme` and `save_brief`) add about 3,600 tokens to every request, about 700 of them the design rules and examples. They leave out the props and advice a static mockup can't use, such as validation checks and state binding.
+Claude Code asks before the first call of each tool, like any MCP tool. The three tool descriptions (`show_mockup`, `save_theme` and `save_brief`) add about 3,900 tokens to every request, about 700 of them the design rules and examples. They leave out the props and advice a static mockup can't use, such as validation checks and state binding.
 
 The tool is built to stay on your machine:
 

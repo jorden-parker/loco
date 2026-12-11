@@ -19,7 +19,7 @@ Do these six steps in order, yourself, in this conversation. Only save_theme and
    - **Colour**: the primary hue, named after a World thing, not the first hue that comes to mind.
    - **Shape**: the corners and the look that suit the People line.
 
-   Then call save_theme with exactly those choices, and fix what its answer lists. Two different products should never come out looking the same, so not the system font and not the default blue.
+   Then call save_theme with the seven lines as its `brand` and exactly those choices, and fix what its answer lists. Two different products should never come out looking the same, so not the system font and not the default blue.
 4. **Plan each page in three lines, then show it with show_mockup**, in the project that save_theme named. Write the plan to me before the spec:
    - **For**: the brand's People line, and so the AppShell `navigation`: `sidebar` for a desk tool with many sections, `top` for a product people browse, `tabs` for a phone app. Set it in the AppShell's props, such as `"navigation": "tabs"`.
    - **First**: the one thing the Promise line says they come for, and the component that shows it. It goes straight under the PageHeader.
