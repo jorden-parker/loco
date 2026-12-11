@@ -111,6 +111,30 @@ test("a wide table squeezed into one column of a grid is pointed out, and a full
   assert.equal(designProblemsOf(card("Recent invoices", invoices)), "");
 });
 
+test("an app name that is a description with Flow, Hub, Pro, App or -ify on the end is pointed out", () => {
+  const page = (appName) => ({ type: "AppShell", props: { appName, nav: ["Invoices", "Clients"] }, children: [{ type: "PageHeader", props: { title: "Invoices" } }] });
+  for (const name of ["InvoiceFlow", "invoice-flow", "Invoice Hub", "PlumbPro", "Habitify"]) {
+    assert.match(designProblemsOf(page(name)), new RegExp(`the name "${name}" is a description with [A-Za-z-]+ on the end, as most products of its kind have; give it one short word that hints at what it promises, such as Tally or Kiln`), name);
+  }
+  for (const name of ["Tally", "Kiln", "Due", "Streaklight", "Relay"]) assert.equal(designProblemsOf(page(name)), "", name);
+});
+
+test("props a component doesn't have are pointed out once per component, with the ones it takes", () => {
+  const { notes } = prepareSpec({
+    type: "Stack",
+    props: {},
+    children: [
+      { type: "Alert", props: { title: "3 overdue invoices", description: "Total: $1,540", variant: "warning" } },
+      { type: "Alert", props: { title: "Paid", description: "All settled" } },
+      { type: "Button", props: { label: "Save changes" } },
+    ],
+  });
+  const report = notes.join("\n");
+  assert.match(report, /Alert has no "description" or "variant", so they were ignored; it takes title, message and type/);
+  assert.equal(report.match(/Alert has no/g).length, 1);
+  assert.doesNotMatch(report, /Button has no|Stack has no/);
+});
+
 test("a box in a box is pointed out: Stats in a Card, and a Card inside a Card", () => {
   const stat = (label) => ({ type: "Stat", props: { label, value: "4", change: "2 this week", trend: "flat" } });
   const threeStats = { type: "Grid", props: { columns: 3 }, children: ["Outstanding", "Overdue", "Due today"].map(stat) };

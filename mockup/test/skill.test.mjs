@@ -90,6 +90,17 @@ test("the design skill has the model say what its mark shows and build it from p
   assert.match(logo, /Centre the mark on 16, 16/);
 });
 
+test("the tool knows the skill's example theme, so a copy of it is reported, and the skill says so", async () => {
+  const instructions = await readFile(join(skill, "SKILL.md"), "utf8");
+  const example = [...instructions.matchAll(jsonBlocks)].map(([, block]) => JSON.parse(block)).find((theme) => theme.fonts && theme.colours?.background);
+  const directory = join(await mkdtemp(join(tmpdir(), "skill-copy-")), "mockups");
+  const result = await saveTheme({ directory, input: { project: "copy", ...example } });
+  assert.match(result.text, /Copied from the design skill's example[^\n]*\n- primary[^\n]*\n- the heading and body typefaces/);
+  assert.match(instructions, /The tool reports a copy of it/);
+  const logo = instructions.slice(instructions.indexOf("## 2."), instructions.indexOf("## 3."));
+  assert.match(logo, /`circle` for a disc or ring, `rect` for a tile or bar/);
+});
+
 test("no mark the skill draws out, and no part of its logo kit, is reported as a logo to fix", async () => {
   const directory = join(await mkdtemp(join(tmpdir(), "skill-marks-")), "mockups");
   const instructions = await readFile(join(skill, "SKILL.md"), "utf8");

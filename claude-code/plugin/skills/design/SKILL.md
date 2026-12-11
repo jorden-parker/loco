@@ -44,7 +44,7 @@ The logo is the brand's one idea, drawn small. `logo` is 1 to 4 shapes on a 32 b
 | leaf | `M5 27 Q5 5 27 5 Q27 27 5 27 Z` | fill |
 | drop | `M16 3 L24 17 A8.5 8.5 0 1 1 8 17 Z` | fill |
 
-Also: a disc or ring (`circle`), a tile or bar (`rect`), a letter (`text`) on either.
+Also `circle` for a disc or ring, `rect` for a tile or bar, and `text` for a letter on either.
 
 A check in a disc: `[{"shape":"circle","cx":16,"cy":16,"r":15},{"shape":"path","d":"M9 16.5 L14 21.5 L23 11","stroke":"primary-foreground","strokeWidth":3.5,"fill":"none"}]`
 
@@ -97,7 +97,7 @@ For a product used in the dark or looked at all day (code, music, games, monitor
 
 ## Save it
 
-Call save_theme once with all the choices. This example is Kiln, a booking app for a pottery studio: earthy, sturdy, unhurried, not slick. World: wet clay, a brick kiln's arch, a maker's stamp. So the heading is a slab like the stamp, the colour is clay, and the mark is the arch. Yours has to differ from it in typeface, colour and logo:
+Call save_theme once with all the choices. This example is Kiln, a booking app for a pottery studio. World: wet clay, a brick kiln's arch, a maker's stamp. So the heading is a slab like the stamp, the colour is clay, and the mark is the arch. Yours must differ from it in typeface, colour and logo. The tool reports a copy of it:
 
 ```json
 {

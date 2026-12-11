@@ -203,7 +203,8 @@ The theme is saved to `~/.loco/mockups/<project>/theme.json`, and every mockup i
 - **Changing a theme:** the model sends only what changes, and `null` removes a value. Everything else keeps its saved value.
 - **Typefaces come from your computer.** The tool downloads nothing, so a font list names typefaces that ship with macOS, Windows or Linux. When a mockup is shown, the tool checks whether the first typeface in each list is installed, and tells the model if it isn't.
 - **Readable colours:** the tool tells the model when text has less than 4.5:1 contrast with its background, when `primary` has less than 4.5:1 with the page (links are written in it), and when it set a surface such as `muted`, `card` or `sidebar` to a colour its text can't be read on. Each report says which way to move the colour ("so make primary darker"), and shows a contrast that falls just short to two decimals, so 4.46 is never reported as 4.5. The tool reports and the model fixes: it never changes a colour the model chose.
-- **A logo you can see:** the model can't see what it draws, so the tool measures the logo and says so in words: a shape drawn in `primary-foreground` or `background` with no filled shape before it, a shape hidden under one of its own colour, a mark that sits off-centre or small on its 32 by 32 grid, and one that runs off the grid. The reply says which shapes and how to fix them.
+- **A logo you can see:** the model can't see what it draws, so the tool measures the logo and says so in words: a shape drawn in `primary-foreground` or `background` with no filled shape before it, a shape hidden under one of its own colour, a mark that sits off-centre or small on its 32 by 32 grid, and one that runs off the grid. The reply says which shapes and how to fix them. A shape with a made-up name, such as `disc`, is answered with that name and the four real ones.
+- **Not the skill's example:** a small model copies the example it is shown. A theme with the colours of Kiln, the example theme on the skill's page, is saved, and the reply says whose colours they are and to take the hue from the product's own World line. The same goes for Kiln's pair of typefaces when they come with its colours.
 - **Not the defaults:** a theme whose heading typeface is Inter or the system font, or whose primary is the default blue, is saved, and the reply asks the model for a typeface with character and a hue that comes from the product.
 - **Nothing forgotten:** the tool's reply names what the theme still lacks (colours, typefaces or a logo) and the project to show mockups in, so the model's next call is spelled out.
 - **Dark mode:** without `dark` colours, the tool makes a dark version from `primary`. The viewer's Mode control shows a mockup as designed, or in light or dark mode.
@@ -253,11 +254,12 @@ After each mockup the tool checks the spec against those rules and adds what it 
 - a Table of more than 3 columns inside a Grid of 2 or more columns, which cuts its last columns off
 - a number shown as plain text in a Card
 - a box in a box: Stats inside a Card, or a Card inside a Card
+- an app name that is a description with Flow, Hub, Pro, App or -ify on the end, such as `InvoiceFlow`
 - a Table with only 1 or 2 rows
 - a level 1 Heading used as the page title
 - filler data, such as "John Doe", "Item 1" or lorem ipsum
 
-A slip in the spec is answered the same way, in words the model can act on. A component it made up, such as `StatsGrid`, is shown as a plain column, and the answer names the nearest real one (`Grid`) and lists the real ones once, as general parts with none named after a product's own things. JSON that breaks because an element was never closed is shown up to the break, and the answer names that slip and how an element ends.
+A slip in the spec is answered the same way, in words the model can act on. A component it made up, such as `StatsGrid`, is shown as a plain column, and the answer names the nearest real one (`Grid`) and lists the real ones once, as general parts with none named after a product's own things. JSON that breaks because an element was never closed is shown up to the break, and the answer names that slip and how an element ends. A prop a component doesn't have, such as an Alert's `description`, is named once per component along with the props it does take.
 
 These checks read the spec, so they need no browser. The viewer does its part too: a field shows the `value` it was given, an Avatar shows the initials of its `name`, and a button in a full-width Card keeps its own width.
 

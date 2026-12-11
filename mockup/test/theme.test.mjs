@@ -283,6 +283,22 @@ test("a logo that sits off-centre or small on its grid, or hides a shape under o
   assert.doesNotMatch(relative.text, /Logo to fix/);
 });
 
+test("a theme that copies the design skill's example is saved, and the reply says whose colours and typefaces they are", async () => {
+  const directory = await newMockupsFolder();
+  const kilnsTypefaces = { heading: "Rockwell, 'Rockwell Nova', 'Roboto Slab', serif", body: "Seravek, 'Gill Sans', Calibri, 'DejaVu Sans', sans-serif" };
+  const copied = await saveTheme({ directory, input: { project: "invoice-flow", look: "classic", colours: { primary: "#A8481F", background: "#f6efe6", foreground: "#2a1f17" }, fonts: kilnsTypefaces } });
+  assert.equal(copied.isError, false);
+  assert.match(copied.text, /Copied from the design skill's example, so change it:\n- primary #a8481f and background #f6efe6 are the colours of Kiln, a pottery studio; take the primary hue from a thing on your own World line\n- the heading and body typefaces are Kiln's pair too; pick the heading from the row whose lettering is on your World line's things/);
+  assert.doesNotMatch((await saveTheme({ directory, input: { ...sunrise, project: "own" } })).text, /Copied from/);
+  assert.doesNotMatch((await saveTheme({ directory, input: { ...sunrise, project: "slab", fonts: { ...kilnsTypefaces, body: "Charter, Georgia, serif" } } })).text, /Copied from/);
+});
+
+test("a logo shape with a made-up name is answered with that name and the four real ones", async () => {
+  const directory = await newMockupsFolder();
+  const result = await saveTheme({ directory, input: { ...sunrise, project: "disc", logo: [{ shape: "disc", cx: 16, cy: 16, r: 14 }, { shape: "circle", cx: 16, cy: 16, r: 14 }] } });
+  assert.match(result.text, /logo shape 1 is a "disc", which isn't a shape: use circle \(cx, cy, r\), rect \(x, y, width, height\), path \(d, as SVG path commands\) or text \(text\)/);
+});
+
 test("saving a theme says what it still lacks and which project to show mockups in", async () => {
   const directory = await newMockupsFolder();
   const { logo, ...withoutLogo } = sunrise;

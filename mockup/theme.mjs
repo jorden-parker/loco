@@ -14,6 +14,7 @@ const fontRoles = ["heading", "body"];
 const modes = ["light", "dark"];
 const logoColours = ["primary", "primary-foreground", "foreground", "background", "none"];
 const mostLogoShapes = 12;
+const logoShapeNames = ["circle", "rect", "path", "text"];
 const hexColour = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i;
 const fontFamilyList = /^[\w ,'"-]{1,200}$/;
 const genericFamily = /^(serif|sans-serif|monospace|cursive|fantasy|system-ui|ui-[a-z-]+)$/i;
@@ -173,7 +174,10 @@ function asLogo(given, notes) {
   if (shapes.length > mostLogoShapes) notes.push(`the logo has ${shapes.length} shapes, so only the first ${mostLogoShapes} were kept; a mark should be simple`);
   return shapes.slice(0, mostLogoShapes).flatMap((shape, index) => {
     const logoShape = asLogoShape(shape);
-    if (!logoShape) notes.push(`logo shape ${index + 1} isn't a circle (cx, cy, r), rect (x, y, width, height), path (d, as SVG path commands) or text (text) with numbers on the 32 by 32 grid`);
+    const kind = shape?.shape ?? shape?.type;
+    const everyShape = "circle (cx, cy, r), rect (x, y, width, height), path (d, as SVG path commands) or text (text)";
+    const isMadeUp = typeof kind === "string" && !logoShapeNames.includes(kind);
+    if (!logoShape) notes.push(isMadeUp ? `logo shape ${index + 1} is a ${JSON.stringify(kind)}, which isn't a shape: use ${everyShape}` : `logo shape ${index + 1} isn't a ${everyShape} with numbers on the 32 by 32 grid`);
     return logoShape ? [logoShape] : [];
   });
 }
@@ -350,6 +354,18 @@ function defaultChoicesIn(theme) {
   ].filter(Boolean);
 }
 
+const theSkillsExample = { primary: "#a8481f", background: "#f6efe6", heading: "rockwell", body: "seravek" };
+const firstFamilyOf = (families) => families?.split(",")[0].trim().replace(/^['"]|['"]$/g, "").toLowerCase();
+
+function copiedFromTheSkillsExample(theme) {
+  const hasItsColours = theme.colours?.primary?.toLowerCase() === theSkillsExample.primary && theme.colours?.background?.toLowerCase() === theSkillsExample.background;
+  const hasItsTypefaces = firstFamilyOf(theme.fonts?.heading) === theSkillsExample.heading && firstFamilyOf(theme.fonts?.body) === theSkillsExample.body;
+  return [
+    hasItsColours && `primary ${theme.colours.primary} and background ${theme.colours.background} are the colours of Kiln, a pottery studio; take the primary hue from a thing on your own World line`,
+    hasItsColours && hasItsTypefaces && "the heading and body typefaces are Kiln's pair too; pick the heading from the row whose lettering is on your World line's things",
+  ].filter(Boolean);
+}
+
 function missingFrom(theme) {
   const hasSeedColours = Object.keys(palettes).some((field) => seedColours.every((token) => theme[field]?.[token]));
   return [
@@ -456,6 +472,7 @@ export async function saveTheme({ directory, input, defaultProject }) {
   const missing = missingFrom(theme);
   const defaultChoices = defaultChoicesIn(theme);
   const logoProblems = logoProblemsIn(theme.logo);
+  const copied = copiedFromTheSkillsExample(theme);
   const warnsOfASurface = warnings.some((warning) => surfacesWithText.some((surface) => warning.includes(` on ${surface} `)));
   return {
     isError: false,
@@ -469,6 +486,7 @@ export async function saveTheme({ directory, input, defaultProject }) {
         ? [`Looks like every other app, so change this unless the user asked for exactly it:\n${defaultChoices.map((choice) => `- ${choice}`).join("\n")}\nFollowing the design skill's page (load it once if you haven't), pick a heading typeface with character and a hue that comes from the product, and call save_theme again with only those.`]
         : []),
       ...(logoProblems.length > 0 ? [`Logo to fix, by calling save_theme with a new logo:\n${logoProblems.map((problem) => `- ${problem}`).join("\n")}`] : []),
+      ...(copied.length > 0 ? [`Copied from the design skill's example, so change it:\n${copied.map((choice) => `- ${choice}`).join("\n")}`] : []),
       ...(missing.length > 0 ? [`Still missing: ${missing.join(", ")}. Send ${missing.length > 1 ? "them" : "it"} in another save_theme call, and nothing else.`] : []),
       `To see the theme, call show_mockup with project "${project}".`,
     ].join("\n"),

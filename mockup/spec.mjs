@@ -212,6 +212,7 @@ function withTidyElements(flat, notes) {
   if (unknownTypes.size > 0) notes.push(`these are the only components, general parts with none named after a product's own things: ${componentNames.join(", ")}`);
   for (const [what, { count, nearest }] of unknownTypes) notes.push(`${what}${count > 1 ? ` (${count} times)` : ""}; use ${nearest ?? "one of those"}`);
   const kept = new Set(components.map(([key]) => key));
+  const propsItDoesNotHave = new Map();
   const elements = Object.fromEntries(
     components.map(([key, element]) => {
       const { type } = element;
@@ -223,6 +224,8 @@ function withTidyElements(flat, notes) {
         tidy.props[name] = others[name];
         delete tidy[name];
       }
+      const unknownProps = propNames.length > 0 ? Object.keys(tidy.props).filter((name) => !propNames.includes(name)) : [];
+      if (unknownProps.length > 0) propsItDoesNotHave.set(type, new Set([...(propsItDoesNotHave.get(type) ?? []), ...unknownProps]));
       if (propNames.includes("name")) tidy.props.name ??= key;
       tidy.children = (Array.isArray(children) ? children : []).filter((child) => {
         if (kept.has(child)) return true;
@@ -232,6 +235,10 @@ function withTidyElements(flat, notes) {
       return [key, tidy];
     }),
   );
+  for (const [type, names] of propsItDoesNotHave) {
+    const propsItTakes = Object.keys(componentDefinitions[type].props.shape).filter((name) => !isHiddenFromTheModel(type, name));
+    notes.push(`${type} has no ${eitherOf.format([...names].sort().map((name) => JSON.stringify(name)))}, so ${names.size > 1 ? "they were" : "it was"} ignored; it takes ${allOf.format(propsItTakes)}`);
+  }
   return { ...flat, elements };
 }
 
@@ -328,6 +335,9 @@ const numberAlone = /^\W*\d[\d.,]*\s*\S{0,3}$/;
 const fillerData = /\b(lorem ipsum|john doe|jane doe|john smith|(item|user|option) [0-9])\b/i;
 const mostDesignProblems = 6;
 const mostColumnsOfANarrowTable = 3;
+const endingsOfANameThatDescribes = [/[a-z](App|Flow|Hub|Pro)$/, /[- ](app|flow|hub|pro)$/i, /[a-z]{3}(ify)$/];
+const eitherOf = new Intl.ListFormat("en-GB", { type: "disjunction" });
+const allOf = new Intl.ListFormat("en-GB", { type: "conjunction" });
 const quoted = (labels) => labels.map((label) => `"${label}"`).join(", ");
 const labelOf = (element) => element.props.title ?? element.props.label ?? element.props.text ?? element.type;
 
@@ -361,6 +371,10 @@ function designProblems(spec) {
       problems.push(`the Card "${labelOf({ type, props })}" is inside the Card "${cardAround}", which draws a box inside a box; close "${cardAround}" first, so "${labelOf({ type, props })}" comes after it`);
     }
     if (type === "Stat" && cardAround) statsInCards.set(cardAround, (statsInCards.get(cardAround) ?? 0) + 1);
+    const endingOfItsName = type === "AppShell" && typeof props.appName === "string" && endingsOfANameThatDescribes.map((ending) => ending.exec(props.appName)?.[1]).find(Boolean);
+    if (endingOfItsName) {
+      problems.push(`the name "${props.appName}" is a description with ${endingOfItsName === "ify" ? "-ify" : endingOfItsName} on the end, as most products of its kind have; give it one short word that hints at what it promises, such as Tally or Kiln`);
+    }
     if (type === "PageHeader") hasPageHeader = true;
     if (type === "PageHeader" && props.action) primaryButtons.push(props.action);
     if (type === "Button" && !props.disabled && (props.variant ?? "primary") === "primary") primaryButtons.push(props.label);
