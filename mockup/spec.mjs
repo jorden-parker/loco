@@ -17,9 +17,7 @@ const isTheme = (value) => themeNames.includes(value);
 const isLook = (value) => lookNames.includes(value);
 const isHiddenFromTheModel = (componentName, propName) => propsHiddenFromTheModel.has(propName) && !(componentName === "Avatar" && propName === "name");
 const pageExample =
-  'The frame of a page, whose sections follow the PageHeader in the same children list. Page example: {"type":"AppShell","props":{"appName":"Kiln","nav":["Classes","Firings","Members"],"active":"Classes","navigation":"top"},"children":[{"type":"PageHeader","props":{"title":"Classes","description":"3 wheels free today","action":"Book a wheel"}}]}';
-const formExample =
-  'Form example: {"type":"Card","props":{"title":"Profile","description":"Shown on your invoices"},"children":[{"type":"Grid","props":{"columns":2},"children":[{"type":"Input","props":{"label":"Full name","value":"Maya Okafor"}},{"type":"Input","props":{"label":"Email","type":"email","value":"maya@northwind.co"}}]},{"type":"Stack","props":{"direction":"horizontal","justify":"end"},"children":[{"type":"Button","props":{"label":"Cancel","variant":"secondary"}},{"type":"Button","props":{"label":"Save changes"}}]}]}';
+  'Write every page of an app in this frame, with its sections after the PageHeader in the same children list. Page example: {"type":"AppShell","props":{"appName":"Kiln","nav":["Classes","Firings","Members"],"active":"Classes","navigation":"top"},"children":[{"type":"PageHeader","props":{"title":"Classes","description":"3 wheels free today","action":"Book a wheel"}}]}';
 const designRules = [
   "Design rules. A good screen is ordered, even and specific:",
   "- Structure: the root is an AppShell when the app has navigation, and its children are a PageHeader, then the sections, with what matters most first. Put each section (a table, a form, a list) in its own Card with a title, and keep what belongs together in one Card.",
@@ -41,7 +39,7 @@ const designRules = [
   '- Numbers to watch (takings, stock, visits): a Grid of 3 or 4 Stat, on a page whose job is watching them, each {"type":"Stat","props":{"label":"Wheels booked","value":"14 of 18","change":"+3 on last week","trend":"up"}}',
   '- One number over time (visits a day, sales a month): {"type":"Chart","props":{"type":"line","label":"Bookings a day","labels":["Mon","Tue","Wed"],"values":[12,18,15]}}',
   '- One goal with an end (a budget, a day\'s target): {"type":"Progress","props":{"shape":"ring","value":4,"max":6,"label":"Pieces glazed"}}',
-  "- Fields to fill in: one Card per group, with a title and a description, its buttons last.",
+  '- Fields to fill in: one Card per group, with a title and a description, its buttons last: {"type":"Card","props":{"title":"Profile","description":"Shown on your invoices"},"children":[{"type":"Grid","props":{"columns":2},"children":[{"type":"Input","props":{"label":"Full name","value":"Maya Okafor"}},{"type":"Input","props":{"label":"Email","type":"email","value":"maya@northwind.co"}}]},{"type":"Stack","props":{"direction":"horizontal","justify":"end"},"children":[{"type":"Button","props":{"label":"Cancel","variant":"secondary"}},{"type":"Button","props":{"label":"Save changes"}}]}]}',
   "- One thing in detail: a Grid of 2 Cards, its facts and its activity.",
 ];
 
@@ -76,7 +74,6 @@ export function toolDescription(directory) {
     `Show a UI mockup to the user in their browser, built from shadcn/ui components. You write no code and start no server: describe the screen as a JSON spec and this tool renders it, saves it to ${directory}/<project>/<name>.json and serves it in its own viewer. Give the user the link exactly as returned, and never make one up.`,
     "Spec format: a tree of elements, each {type, props, children: [<elements>]}, sent as a JSON string. An element has one children list holding everything inside it. Leave out children when empty and any prop marked ?. Write strict JSON: double-quoted keys, no trailing commas, no comments.",
     pageExample,
-    formExample,
     ...designRules,
     `theme sets the accent colour: ${themeNames.join(", ")}. look sets the whole screen's style: classic (plain), friendly (round, soft, roomy), technical (square, dense, monospaced), editorial (serif headings, airy, flat), bold (heavy type, thick outlines). Keep both and the AppShell nav the same for every mockup in a project. Better, give the project a theme of its own with save_theme: its typefaces, colours, corners and logo replace these presets.`,
     "The viewer shows each mockup at desktop, tablet and phone widths, and in light and dark mode. Grid columns collapse to one at phone width, so one spec works at every width. To show sample text in an empty field, use placeholder, not value. If the result lists layout, design or accessibility problems, or its screenshot looks wrong when you read it, fix them once with change_mockup. If the mockup was not shown, fix the problems it reports and call this tool again.",
@@ -437,6 +434,29 @@ const allOf = new Intl.ListFormat("en-GB", { type: "conjunction" });
 const quoted = (labels) => labels.map((label) => `"${label}"`).join(", ");
 const labelOf = (element) => element.props.title ?? element.props.label ?? element.props.text ?? element.type;
 
+const boxesThatShowOnlyWhatTheyHold = new Set(["Card", "Stack", "Grid"]);
+
+function idsByKey(spec) {
+  const numberOfEachType = new Map();
+  const ids = new Map();
+  const visit = (key, path) => {
+    const element = spec.elements[key];
+    const base = element.type.toLowerCase();
+    numberOfEachType.set(base, (numberOfEachType.get(base) ?? 0) + 1);
+    if (!ids.has(key)) ids.set(key, `${base}-${numberOfEachType.get(base)}`);
+    for (const child of element.children.filter((child) => !path.includes(child))) visit(child, [...path, child]);
+  };
+  visit(spec.root, [spec.root]);
+  return ids;
+}
+
+function showsNothing(spec, key, seen = new Set()) {
+  const element = spec.elements[key];
+  if (!element || seen.has(key)) return true;
+  seen.add(key);
+  return boxesThatShowOnlyWhatTheyHold.has(element.type) && element.children.every((child) => showsNothing(spec, child, seen));
+}
+
 function designProblems(spec) {
   const problems = [];
   const primaryButtons = [];
@@ -448,13 +468,20 @@ function designProblems(spec) {
   const statLabelsByTheirValue = new Map();
   const visited = new Set();
   let hasPageHeader = false;
+  const cardsInTheRootCard = [];
   const isInAnAppShell = spec.elements[spec.root].type === "AppShell";
   const isAPhonePage = isInAnAppShell && spec.elements[spec.root].props.navigation === "tabs";
-  const visit = (key, isNarrow, columnsShared, cardAround) => {
+  const idOf = idsByKey(spec);
+  const visit = (key, isNarrow, columnsShared, cardAround, isInAnEmptyBox, keyOfCardAround) => {
     if (visited.has(key)) return;
     visited.add(key);
     const { type, props, children } = spec.elements[key];
     const inside = children.map((child) => spec.elements[child]);
+    const isAnEmptyBox = boxesThatShowOnlyWhatTheyHold.has(type) && showsNothing(spec, key) && !(type === "Card" && narrowCardWidths.has(props.maxWidth));
+    if (isAnEmptyBox && !isInAnEmptyBox) {
+      const name = labelOf({ type, props }) === type ? type : `${type} "${labelOf({ type, props })}"`;
+      problems.push(`the ${name} (${idOf.get(key)}) has nothing to show in it, so the page shows an empty box; put what it holds into it, such as a List, a Board or a Table, with {"do": "add", "into": "${idOf.get(key)}", "element": {…}}, or take it out`);
+    }
     if (type === "Logo" && isInAnAppShell) problems.push("the Logo is inside an AppShell, which already shows the mark and the name beside its nav, so the page shows them twice; take the Logo out");
     const isRow = type === "Stack" && props.direction === "horizontal";
     const columns = type === "Grid" ? Math.max(1, Math.min(6, props.columns ?? 1)) : 1;
@@ -479,8 +506,9 @@ function designProblems(spec) {
     if (type === "Table" && columnsShared > 1 && props.columns.length > mostColumnsOfANarrowTable) {
       problems.push(`the Table starting with "${props.columns[0]}" has ${props.columns.length} columns in a Grid of ${columnsShared} columns, which cuts its last columns off; give a Table of more than ${mostColumnsOfANarrowTable} columns the full width`);
     }
-    if (type === "Card" && cardAround) {
-      problems.push(`the Card "${labelOf({ type, props })}" is inside the Card "${cardAround}", which draws a box inside a box; close "${cardAround}" first, so "${labelOf({ type, props })}" comes after it`);
+    if (type === "Card" && keyOfCardAround === spec.root) cardsInTheRootCard.push(labelOf({ type, props }));
+    if (type === "Card" && cardAround && keyOfCardAround !== spec.root) {
+      problems.push(`the Card "${labelOf({ type, props })}" (${idOf.get(key)}) is inside the Card "${cardAround}" (${idOf.get(keyOfCardAround)}), which draws a box inside a box; move it out with {"do": "move", "id": "${idOf.get(key)}", "after": "${idOf.get(keyOfCardAround)}"}`);
     }
     if (type === "Board" && cardAround) {
       problems.push(`the Board is inside the Card "${cardAround}", and its columns are boxes already, which draws boxes inside a box; take the Card "${cardAround}" away and leave the Board straight on the page`);
@@ -520,9 +548,16 @@ function designProblems(spec) {
       return;
     }
     const narrowsWhatItHolds = isRow || columns > 1 || (type === "Card" && narrowCardWidths.has(props.maxWidth));
-    for (const child of children) visit(child, isNarrow || narrowsWhatItHolds, columns > 1 ? columns : columnsShared, type === "Card" ? labelOf({ type, props }) : cardAround);
+    for (const child of children) visit(child, isNarrow || narrowsWhatItHolds, columns > 1 ? columns : columnsShared, type === "Card" ? labelOf({ type, props }) : cardAround, isInAnEmptyBox || isAnEmptyBox, type === "Card" ? key : keyOfCardAround);
   };
   visit(spec.root, false, 1);
+  const rootId = idOf.get(spec.root);
+  if (hasPageHeader && !isInAnAppShell) {
+    problems.unshift(`the page has a PageHeader but no AppShell around it, so the app's name, logo and nav don't show; make an AppShell the root with {"do": "replace", "id": "${rootId}", "element": {"type": "AppShell", "props": {"appName": …, "nav": […], "active": …, "navigation": …}}}, which keeps what ${rootId} holds`);
+  } else if (cardsInTheRootCard.length > 0) {
+    const cards = cardsInTheRootCard.length > 1 ? "Cards" : "Card";
+    problems.push(`the Card "${labelOf(spec.elements[spec.root])}" (${rootId}) is the whole page and holds the ${cards} ${quoted(cardsInTheRootCard)}, which draws a box inside a box; swap ${rootId} for a Stack with {"do": "replace", "id": "${rootId}", "element": {"type": "Stack"}}, which keeps what it holds`);
+  }
   for (const [cardTitle, count] of statsInCards) {
     problems.push(`the Card "${cardTitle}" holds ${count} Stat, and a Stat is a card already, which draws boxes inside a box; take the Card "${cardTitle}" away and leave its Stat in a Grid, straight on the page`);
   }
@@ -616,7 +651,7 @@ export const changeInputSchema = {
           do: {
             type: "string",
             enum: kindsOfChange,
-            description: "set: change props of the element id. remove: take the element id out, with what it holds. replace: put element where id is. add: put element on the page, after one element or into one. move: move the element id, after one element or into one",
+            description: "set: change props of the element id. remove: take the element id out, with what it holds. replace: put element where id is; an element with no children of its own keeps what id held. add: put element on the page, after one element or into one. move: move the element id, after one element or into one",
           },
           id: { type: "string", description: 'The element to change, by its id under "Elements, by id", such as card-1' },
           props: { type: "object", description: "For set: only the props that change. null takes a prop away" },
@@ -636,7 +671,7 @@ export function changeToolDescription() {
   return [
     "Change a mockup that show_mockup has shown, without sending its spec again. Use it for every fix: it changes only the elements you name, so the rest of the page stays as it is and can't break.",
     'Each element has an id, such as card-1 or table-1. show_mockup and change_mockup list them under "Elements, by id", where an element is followed by the ones it holds, in square brackets.',
-    'One call makes one or more changes: {"do": "set", "id": …, "props": {…}} changes props, {"do": "remove", "id": …} takes an element out, {"do": "replace", "id": …, "element": {…}} swaps it for a new one, {"do": "add", "element": {…}, "after": …} adds one after another ("into" adds it as the last child), and {"do": "move", "id": …, "after": …} moves one.',
+    'One call makes one or more changes: {"do": "set", "id": …, "props": {…}} changes props, {"do": "remove", "id": …} takes an element out, {"do": "replace", "id": …, "element": {…}} swaps it for a new one, which keeps what the old one held when it has no children of its own, {"do": "add", "element": {…}, "after": …} adds one after another ("into" adds it as the last child), and {"do": "move", "id": …, "after": …} moves one.',
     "The answer shows the page again with its checks, and lists the ids as they are now.",
   ].join("\n");
 }
@@ -665,7 +700,17 @@ export function outlineOf(root) {
 
 export const outlineOfSpec = (spec) => outlineOf(asTree(spec));
 
-export function changedTree(savedRoot, changes) {
+function asListOfChanges(given) {
+  const changes = typeof given === "string" ? parseLeniently(given)?.value : given;
+  return isRecord(changes) ? [changes] : changes;
+}
+
+const idsWrittenAsChildren = /"children"\s*:\s*\[\s*[a-z]+-\d+\s*[,\]]/;
+const childrenAreElements = '"children" lists ids, and an id is not an element; leave "children" out of the new element and it keeps what the element it replaces holds, or write each child whole as {type, props, children}';
+
+export function changedTree(savedRoot, given) {
+  if (typeof given === "string" && idsWrittenAsChildren.test(given)) return { problems: [childrenAreElements] };
+  const changes = asListOfChanges(given);
   if (!Array.isArray(changes) || changes.length === 0) return { problems: ['changes must be a list of at least one change, such as {"do": "set", "id": "card-1", "props": {"title": "Today"}}'] };
   const page = { children: [structuredClone(savedRoot)] };
   const byId = elementsById(page.children[0]);
@@ -695,9 +740,12 @@ export function changedTree(savedRoot, changes) {
     const given = typeof change.element === "string" ? parseLeniently(change.element)?.value : change.element;
     const element = change.do === "move" ? target : given;
     if (!isRecord(element) || typeof element.type !== "string") return say(`${change.do} needs "element", the new element {type, props, children}`);
+    if (Array.isArray(element.children) && element.children.some((child) => typeof child === "string")) return say(childrenAreElements);
     if (change.do === "replace") {
       if (!holder) return say(`${change.id} was taken out by an earlier change`);
-      holder.children = holder.children.map((child) => (child === target ? element : child));
+      const keepsWhatWasHeld = element.children === undefined && (componentDefinitions[element.type]?.slots ?? []).length > 0;
+      const replacement = keepsWhatWasHeld ? { ...element, children: target.children } : element;
+      holder.children = holder.children.map((child) => (child === target ? replacement : child));
       return;
     }
     if (change.after === undefined && change.into === undefined) return say(`${change.do} needs "after" or "into", the id of the element it comes after or goes into`);
@@ -712,5 +760,5 @@ export function changedTree(savedRoot, changes) {
     const place = change.after === undefined ? siblings.length : siblings.indexOf(anchor) + 1;
     newHolder.children = [...siblings.slice(0, place), element, ...siblings.slice(place)];
   });
-  return { root: page.children[0], problems };
+  return { root: page.children[0], problems, made: changes.length };
 }

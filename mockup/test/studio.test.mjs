@@ -6,7 +6,7 @@ import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { browserPath, componentNames, lookNames, pageOpenedBy, prepareSpec, startStudio, themeNames, toolDescription } from "../dist/studio.mjs";
+import { browserPath, changeToolDescription, componentNames, lookNames, pageOpenedBy, prepareSpec, startStudio, themeNames, toolDescription } from "../dist/studio.mjs";
 
 const settingsPage = {
   root: "page",
@@ -72,7 +72,7 @@ test("the tool description lets the model name an Avatar, and still hides the na
 
 test("the examples in the tool description follow its own design rules", () => {
   const examples = toolDescription().split("\n").filter((line) => /example: \{/i.test(line)).map((line) => line.slice(line.indexOf("{")));
-  assert.equal(examples.length, 2);
+  assert.equal(examples.length, 1);
   for (const example of examples) {
     const { problems, notes, design } = prepareSpec(example);
     assert.deepEqual([...problems, ...notes, ...design].filter((report) => !/is the name in an example of these instructions/.test(report)), [], example);
@@ -85,10 +85,10 @@ const button = (label, variant) => ({ type: "Button", props: variant ? { label, 
 const designProblemsOf = (root) => prepareSpec(root).design.join("\n");
 
 test("a grid that leaves a gap in its last row is pointed out, with the column counts that fit", () => {
-  const fourCards = ["Users", "Revenue", "Orders", "Refunds"].map((title) => card(title));
+  const fourCards = ["Users", "Revenue", "Orders", "Refunds"].map((title) => card(title, text("12 this week")));
   assert.match(designProblemsOf({ type: "Grid", props: { columns: 3 }, children: fourCards }), /Grid starting with "Users" has 4 items in 3 columns.*set columns to 2 or 4/);
   assert.match(designProblemsOf({ type: "Grid", props: { columns: 4 }, children: fourCards.slice(0, 2) }), /2 items in 4 columns.*set columns to 2/);
-  assert.match(designProblemsOf({ type: "Grid", props: { columns: 3 }, children: [...fourCards, card("Visits")] }), /5 items in 3 columns.*add or remove an item/);
+  assert.match(designProblemsOf({ type: "Grid", props: { columns: 3 }, children: [...fourCards, card("Visits", text("12 this week"))] }), /5 items in 3 columns.*add or remove an item/);
   assert.equal(designProblemsOf({ type: "Grid", props: { columns: 2 }, children: fourCards }), "");
 });
 
@@ -140,7 +140,7 @@ test("an extra } after an element is ignored, and the answer says so and how a c
   const { notes, problems, design } = prepareSpec(spec);
   assert.deepEqual(problems, []);
   assert.ok(notes.includes("the spec's JSON had 1 extra } after an element, which was ignored, so the children list it was in stayed open and what follows is still inside it; a children list closes with ]}, and nothing comes after an element's props but children"), notes.join("\n"));
-  assert.match(design.join("\n"), /the Card "Paid" is inside the Card "Overdue"/);
+  assert.match(design.join("\n"), /the Card "Paid" \(card-2\) is inside the Card "Overdue" \(card-1\)/);
   const twice = spec.replace('"props":{"text":"All"}}]}', '"props":{"text":"All"}}},{"type":"Text","props":{"text":"More"}}]}');
   assert.match(prepareSpec(twice).notes.join("\n"), /had 2 extra } after elements, which were ignored, so the children lists they were in stayed open and what follows is still inside them; a children list closes with \]\}/);
 });
@@ -219,7 +219,9 @@ test("a box in a box is pointed out: Stats in a Card, and a Card inside a Card",
   const threeStats = { type: "Grid", props: { columns: 3 }, children: ["Outstanding", "Overdue", "Due today"].map(stat) };
   const invoices = { type: "Table", props: { columns: ["Client", "Amount"], rows: ["Acme Ltd", "Globex", "Northwind Traders", "Initech", "Umbrella Co"].map((client, place) => [client, `$${1200 + place * 150}`]) } };
   assert.match(designProblemsOf(card("Key numbers", threeStats)), /the Card "Key numbers" holds 3 Stat, and a Stat is a card already, which draws boxes inside a box; take the Card "Key numbers" away and leave its Stat in a Grid, straight on the page/);
-  assert.match(designProblemsOf(card("Key numbers", text("This week"), card("Due this week", invoices))), /the Card "Due this week" is inside the Card "Key numbers", which draws a box inside a box; close "Key numbers" first, so "Due this week" comes after it/);
+  const framed = (...children) => ({ type: "AppShell", props: { appName: "Due", nav: ["Home", "Invoices"] }, children: [{ type: "PageHeader", props: { title: "Home" } }, ...children] });
+  assert.equal(designProblemsOf(framed(card("Key numbers", text("This week"), card("Due this week", invoices)))), 'the Card "Due this week" (card-2) is inside the Card "Key numbers" (card-1), which draws a box inside a box; move it out with {"do": "move", "id": "card-2", "after": "card-1"}');
+  assert.equal(designProblemsOf(card("Key numbers", text("This week"), card("Due this week", invoices))), 'the Card "Key numbers" (card-1) is the whole page and holds the Card "Due this week", which draws a box inside a box; swap card-1 for a Stack with {"do": "replace", "id": "card-1", "element": {"type": "Stack"}}, which keeps what it holds');
   assert.equal(designProblemsOf({ type: "Stack", props: {}, children: [threeStats, card("Due this week", invoices)] }), "");
 });
 
@@ -240,7 +242,9 @@ test("the page example is only the frame, an AppShell and a PageHeader, so the m
   const description = toolDescription();
   const pageExamples = description.split("\n").filter((line) => line.includes("Page example: {"));
   assert.equal(pageExamples.length, 1);
-  assert.match(pageExamples[0], /^The frame of a page, whose sections follow the PageHeader in the same children list\. Page example: \{/);
+  assert.match(pageExamples[0], /^Write every page of an app in this frame, with its sections after the PageHeader in the same children list\. Page example: \{/);
+  assert.doesNotMatch(description, /Form example/);
+  assert.match(description, /\n- Fields to fill in: [^\n]*\{"type":"Card"[^\n]*"type":"Input"[^\n]*"type":"Button"/);
   const page = JSON.parse(pageExamples[0].slice(pageExamples[0].indexOf("{")));
   assert.equal(page.type, "AppShell");
   assert.deepEqual(Object.keys(page.props).sort(), ["active", "appName", "nav", "navigation"]);
@@ -490,6 +494,70 @@ test("nav items written as objects are read by their label, and the answer says 
   assert.deepEqual(notes, ['AppShell nav items are words, so the label of each was used; write nav as ["Jobs","Customers","Inventory"] and the current page as "active": "Jobs"']);
 });
 
+test("a Card, a Stack or a Grid with nothing to show in it is pointed out by its id, because the page shows an empty box", () => {
+  const page = (...children) => ({ type: "AppShell", props: { appName: "Racks", nav: ["Today", "Jobs"] }, children: [{ type: "PageHeader", props: { title: "Today" } }, ...children] });
+  const emptyStack = { type: "Stack", props: {}, children: [] };
+  const howToFill = (id) => `put what it holds into it, such as a List, a Board or a Table, with {"do": "add", "into": "${id}", "element": {…}}, or take it out`;
+  assert.equal(designProblemsOf(page(card("Notes", text("Call Marcus")), card("Today's jobs", emptyStack))), `the Card "Today's jobs" (card-2) has nothing to show in it, so the page shows an empty box; ${howToFill("card-2")}`);
+  assert.equal(designProblemsOf(page(card("Notes"))), `the Card "Notes" (card-1) has nothing to show in it, so the page shows an empty box; ${howToFill("card-1")}`);
+  assert.equal(designProblemsOf(page(emptyStack, card("Notes", text("Call Marcus")))), `the Stack (stack-1) has nothing to show in it, so the page shows an empty box; ${howToFill("stack-1")}`);
+  assert.equal(designProblemsOf(page(card("Notes", text("Call Marcus")))), "");
+  assert.equal(designProblemsOf({ type: "Card", props: { title: "No jobs yet", description: "Jobs you add show up here.", maxWidth: "sm", centered: true } }), "");
+});
+
+const pageWithNoFrame = () => card("Today", { type: "PageHeader", props: { title: "Today", action: "Add job" } }, card("Today's jobs", text("3 repairs on the stand")));
+const howToFrame = (id) => `the page has a PageHeader but no AppShell around it, so the app's name, logo and nav don't show; make an AppShell the root with {"do": "replace", "id": "${id}", "element": {"type": "AppShell", "props": {"appName": …, "nav": […], "active": …, "navigation": …}}}, which keeps what ${id} holds`;
+
+test("a page with a PageHeader and no AppShell around it is pointed out with the change that frames it, because the brand doesn't show", () => {
+  assert.ok(designProblemsOf(pageWithNoFrame()).split("\n").includes(howToFrame("card-1")), designProblemsOf(pageWithNoFrame()));
+  const stackOfSections = { type: "Stack", props: {}, children: [{ type: "PageHeader", props: { title: "Today" } }, card("Today's jobs", text("3 repairs on the stand"))] };
+  assert.equal(designProblemsOf(stackOfSections), howToFrame("stack-1"));
+  assert.equal(designProblemsOf({ type: "AppShell", props: { appName: "Racks", nav: ["Today", "Jobs"] }, children: stackOfSections.children }), "");
+  assert.equal(designProblemsOf(card("Sign in", text("Welcome back"))), "");
+});
+
+test("replace keeps what the element held when the new element gives no children, so one change puts a page in its frame", () =>
+  withStudio(async (studio, directory) => {
+    const shown = await studio.show("today", pageWithNoFrame(), "shop");
+    assert.ok(shown.text.includes(`- ${howToFrame("card-1")}`), shown.text);
+    const framed = await studio.change("today", [{ do: "replace", id: "card-1", element: { type: "AppShell", props: { appName: "Racks", nav: ["Today", "Jobs"], active: "Today" } } }], "shop");
+    assert.equal(framed.isError, false, framed.text);
+    assert.match(framed.text, /\nElements, by id: appshell-1 \[pageheader-1, card-1 "Today's jobs" \[text-1\]\]\n/);
+    assert.doesNotMatch(framed.text, /no AppShell/);
+    const withItsOwn = await studio.change("today", [{ do: "replace", id: "card-1", element: card("Ready to collect", text("2 bikes"), text("Call Emma Wilson")) }], "shop");
+    assert.match(withItsOwn.text, /\nElements, by id: appshell-1 \[pageheader-1, card-1 "Ready to collect" \[text-1, text-2\]\]\n/);
+    const holdsNothing = await studio.change("today", [{ do: "replace", id: "card-1", element: { type: "List", props: { items: [{ title: "Emma Wilson" }, { title: "Lisa Park" }] } } }], "shop");
+    assert.match(holdsNothing.text, /\nElements, by id: appshell-1 \[pageheader-1, list-1\]\n/);
+    assert.deepEqual((await savedRootOf(directory, "shop", "today")).children.map((child) => child.type), ["PageHeader", "List"]);
+  }));
+
+test("ids written as the children of a new element are answered with how a replacement keeps what the element held", () =>
+  withStudio(async (studio, directory) => {
+    await studio.show("today", pageWithNoFrame(), "shop");
+    const before = await savedRootOf(directory, "shop", "today");
+    const why = '"children" lists ids, and an id is not an element; leave "children" out of the new element and it keeps what the element it replaces holds, or write each child whole as {type, props, children}';
+    const bareIds = await studio.change("today", '[{"do": "replace", "id": "card-1", "element": {"type": "Stack", "props": {"gap": "md"}, "children": [pageheader-1, card-2]}}]', "shop");
+    assert.equal(bareIds.isError, true);
+    assert.ok(bareIds.text.includes(`\n- ${why}\n`), bareIds.text);
+    const quotedIds = await studio.change("today", [{ do: "replace", id: "card-1", element: { type: "Stack", props: {}, children: ["pageheader-1", "card-2"] } }], "shop");
+    assert.equal(quotedIds.isError, true);
+    assert.ok(quotedIds.text.includes(`\n- change 1: ${why}\n`), quotedIds.text);
+    assert.deepEqual(await savedRootOf(directory, "shop", "today"), before);
+  }));
+
+test("the change tool says that a replacement keeps what the element held", () => {
+  assert.match(changeToolDescription(), /\{"do": "replace", "id": …, "element": \{…\}\} swaps it for a new one, which keeps what the old one held when it has no children of its own, /);
+});
+
+test("a change that leaves the page as it was says so, instead of saying that a change was made", () =>
+  withStudio(async (studio) => {
+    await studio.show("jobs", jobsPage(), "shop");
+    const moved = await studio.change("jobs", [{ do: "move", id: "grid-1", after: "pageheader-1" }], "shop");
+    assert.equal(moved.isError, false, moved.text);
+    assert.match(moved.text, /^Nothing changed in "jobs": the page was already as this change says, so what is listed below is the same as before\.\nShowing "jobs" at /);
+    assert.doesNotMatch(moved.text, /change made|already had/);
+  }));
+
 test("every snippet beside a kind of section is a spec the tool accepts as it is written, so what the model copies is right", () => {
   const snippets = toolDescription().split("\n").filter((line) => line.startsWith("- ") && line.includes('{"type":')).map((line) => line.slice(line.indexOf('{"type":'), line.lastIndexOf("}") + 1));
   assert.ok(snippets.length >= 8, `only ${snippets.length} snippets`);
@@ -660,6 +728,22 @@ test("change_mockup takes an element as a JSON string too, and changes nothing w
     assert.equal(missing.text, 'There is no mockup "orders" in project "shop" to change: show it first with show_mockup. Mockups in project "shop": jobs');
     const noChanges = await studio.change("jobs", [], "shop");
     assert.match(noChanges.text, /^Nothing was changed in "jobs"\. Fix these and call change_mockup again:\n- changes must be a list of at least one change, such as \{"do": "set", "id": "card-1", "props": \{"title": "Today"\}\}/);
+  }));
+
+test("changes sent as a JSON string, the way a spec is sent, are read as the list they hold", () =>
+  withStudio(async (studio, directory) => {
+    await studio.show("jobs", jobsPage(), "shop");
+    const asText = await studio.change("jobs", '[{"do": "set", "id": "card-1", "props": {"title": "On the stand"}}, {"do": "remove", "id": "stat-3"}]', "shop");
+    assert.equal(asText.isError, false, asText.text);
+    assert.match(asText.text, /^Changed "jobs": 2 changes made\. Showing "jobs" at /);
+    const saved = await savedRootOf(directory, "shop", "jobs");
+    assert.equal(saved.children[2].props.title, "On the stand");
+    assert.equal(saved.children[1].children.length, 2);
+    const oneChange = await studio.change("jobs", '{"do": "set", "id": "card-1", "props": {"title": "In progress"}}', "shop");
+    assert.match(oneChange.text, /^Changed "jobs": 1 change made\. /);
+    const notJson = await studio.change("jobs", "make the title bigger", "shop");
+    assert.equal(notJson.isError, true);
+    assert.match(notJson.text, /^Nothing was changed in "jobs"\. Fix these and call change_mockup again:\n- changes must be a list of at least one change, such as \{"do": "set", "id": "card-1", "props": \{"title": "Today"\}\}/);
   }));
 
 async function renderedPage(url) {
@@ -835,7 +919,7 @@ test("in the prototype and in the viewer, clicking a nav item or button opens th
 
 test("showing a mockup reports its design problems with the link, and says nothing when there are none", () =>
   withStudio(async (studio) => {
-    const uneven = await studio.show("uneven", { type: "Grid", props: { columns: 3 }, children: ["Users", "Revenue", "Orders", "Refunds"].map((title) => card(title)) }, "shop");
+    const uneven = await studio.show("uneven", { type: "Grid", props: { columns: 3 }, children: ["Users", "Revenue", "Orders", "Refunds"].map((title) => card(title, text("12 this week"))) }, "shop");
     assert.equal(uneven.isError, false, uneven.text);
     assert.match(uneven.text, /Design problems to fix, once, with change_mockup:\n- the Grid starting with "Users" has 4 items in 3 columns/);
     assert.doesNotMatch((await studio.show("tidy", settingsPage, "shop")).text, /Design problems/);

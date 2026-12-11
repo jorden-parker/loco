@@ -161,11 +161,11 @@ A small model that sends a whole page again to fix one thing makes new bracket s
 |---|---|---|
 | `set` | Changes props of an element. `null` takes a prop away | `id`, `props` |
 | `remove` | Takes an element out, with what it holds | `id` |
-| `replace` | Puts a new element where one is | `id`, `element` |
+| `replace` | Puts a new element where one is. A new element with no children of its own keeps what the old one held | `id`, `element` |
 | `add` | Adds a new element after another, or into one as its last child | `element`, and `after` or `into` |
 | `move` | Moves an element after another, or into one | `id`, and `after` or `into` |
 
-The changes are made in order on the saved mockup, then the page is shown and checked again, so the reply is `show_mockup`'s reply with the ids as they are now. If any change can't be made, such as an id that doesn't exist, a missing field or removing the root, nothing is changed and the reply says why for each one. An `element` can be an object or a JSON string. When a spec was cut short, the reply says the first part is saved and to add each missing section with `change_mockup`, one at a time.
+The changes are made in order on the saved mockup, then the page is shown and checked again, so the reply is `show_mockup`'s reply with the ids as they are now. If any change can't be made, such as an id that doesn't exist, a missing field or removing the root, nothing is changed and the reply says why for each one. An `element` can be an object or a JSON string. When a spec was cut short, the reply says the first part is saved and to add each missing section with `change_mockup`, one at a time. The changes may be sent as a JSON string, the way a spec is: the first time the 9B model called the tool, it sent them that way. In the same session it tried to swap the page's outer Card for a Stack by listing the ids of what the Card held as the new element's children. No change could do that, so `replace` now keeps what the old element held when the new one gives no children, and ids written as children are answered with that.
 
 ### Design help
 
@@ -256,7 +256,7 @@ Claude Code loads the skill with the plugin, and gets a `Read` permission rule f
 
 A local model knows the components but not how to compose them, so the tool teaches it in two places.
 
-The tool description gives the rules in terms of the components, with a page example and a form example that follow them. The page example is only the frame, an AppShell and a PageHeader with no sections, and there are no whole-page recipes, because a small model copies a page part for part: with an invoicing page as the example, every page in 16 runs was a sidebar, a row of Stat and a Card with a Table, whatever the product. With no page example at all it built the nav out of made-up `NavItem` elements and wrote a Table as a list of objects, so the frame stays. Instead of a whole page, the description says which component each kind of section takes, by what the section holds, and gives a small snippet of that component to copy with the product's own content: things to tick off are a List with tick boxes, things that move through stages are a Board, what happens when is a Timeline, days are a Calendar, people or messages are a List with initials, things with the same facts are a Table, things chosen by looking are a Grid of Cards, numbers to watch are a Grid of Stat, one number over time is a Chart, and one goal with an end is a Progress. The model is told to put what the product's people come to do first and to name sections after the product's own things, so the product decides the structure:
+The tool description gives the rules in terms of the components, with one example that follows them. It is only the frame of a page, an AppShell and a PageHeader with no sections, and there are no whole-page recipes, because a small model copies a page part for part: with an invoicing page as the example, every page in 16 runs was a sidebar, a row of Stat and a Card with a Table, whatever the product. With no page example at all it built the nav out of made-up `NavItem` elements and wrote a Table as a list of objects, so the frame stays. It is the only example: when a form was shown as a second, larger example, the model copied the form's Card and Grid as the page. Instead of a whole page, the description says which component each kind of section takes, by what the section holds, and gives a small snippet of that component to copy with the product's own content: things to tick off are a List with tick boxes, things that move through stages are a Board, what happens when is a Timeline, days are a Calendar, people or messages are a List with initials, things with the same facts are a Table, things chosen by looking are a Grid of Cards, numbers to watch are a Grid of Stat, one number over time is a Chart, and one goal with an end is a Progress. The model is told to put what the product's people come to do first and to name sections after the product's own things, so the product decides the structure:
 
 | Rule | What it tells the model |
 |---|---|
@@ -277,7 +277,9 @@ After each mockup the tool checks the spec against those rules and adds what it 
 - a Table of more than 3 columns inside a Grid of 2 or more columns, which cuts its last columns off
 - a Table of more than 3 columns on a phone page (`navigation` tabs), which scrolls sideways
 - a number shown as plain text in a Card
-- a box in a box: Stats inside a Card, a Board inside a Card, or a Card inside a Card
+- a box in a box: Stats inside a Card, a Board inside a Card, or a Card inside a Card. The report names both Cards by id and gives the change that fixes it: a move, or, when the outer Card is the whole page, the swap of that Card for a Stack
+- a page with a PageHeader and no AppShell around it, where the app's name, logo and nav don't show, with the one change that makes an AppShell the root and keeps what the page holds
+- a Card, Stack or Grid with nothing to show in it, which is an empty box on the page (a narrow Card with only a title and a description is an empty state, and is fine)
 - a Chart whose labels and values don't line up
 - two or more Stats stacked in a column, each as wide as the page, with the Grid to put them in
 - an app name that is a description with Flow, Hub, Pro, App or -ify on the end, such as `InvoiceFlow`, or that is the name in one of the instructions' examples, such as `Ledger`

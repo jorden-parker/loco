@@ -73,6 +73,12 @@ test("the mcp server speaks the protocol and offers show_mockup", async () => {
     assert.equal(changed.isError, false, changed.content[0].text);
     assert.match(changed.content[0].text, /^Changed "login": 1 change made\. Showing "login" at /);
     assert.equal(JSON.parse(await readFile(join(client.mockupsFolder, basename(client.project).toLowerCase(), "login.json"), "utf8")).root.props.label, "Sign in now");
+    const changesAsText = (await client.request("tools/call", {
+      name: "change_mockup",
+      arguments: { name: "login", changes: '[{"do": "set", "id": "button-1", "props": {"label": "Sign in"}}]' },
+    })).result;
+    assert.equal(changesAsText.isError, false, changesAsText.content[0].text);
+    assert.match(changesAsText.content[0].text, /^Changed "login": 1 change made\. /);
     const withoutChanges = (await client.request("tools/call", { name: "change_mockup", arguments: { name: "login" } })).result;
     assert.equal(withoutChanges.isError, true);
 

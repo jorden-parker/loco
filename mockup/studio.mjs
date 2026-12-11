@@ -74,6 +74,8 @@ function listen(server, port) {
   });
 }
 
+const sameSpecAsBefore = (slug) => `Nothing changed: this is the spec "${slug}" already had, so what is listed below is the same as before.`;
+
 export async function startStudio({ directory, defaultProject, port = 4747 }) {
   const server = createServer((request, response) => {
     respond(request, response, directory).catch(() => {
@@ -146,7 +148,7 @@ export async function startStudio({ directory, defaultProject, port = 4747 }) {
     return {
       isError: false,
       text: [
-        ...(changedNothing ? [`Nothing changed: this is the spec "${slug}" already had, so what is listed below is the same as before.`] : []),
+        ...(changedNothing ? [sameSpecAsBefore(slug)] : []),
         ...(prepared.isCutShort
           ? [`Showing only the first part of "${slug}" at ${url}/#${projectSlug}/${slug} (saved to ${join(directory, projectSlug, `${slug}.json`)}): the rest of its spec could not be read and was left out, so this mockup is not done. Its first part is saved: add each missing section with change_mockup, one at a time, and don't send the whole spec again.`]
           : [
@@ -174,11 +176,15 @@ export async function startStudio({ directory, defaultProject, port = 4747 }) {
       return { isError: true, text: `There is no mockup "${slug}" in project "${projectSlug}" to change: show it first with show_mockup. Mockups in project "${projectSlug}": ${names.join(", ") || "none"}` };
     }
     const nothingChanged = `Nothing was changed in "${slug}". Fix these and call change_mockup again:\n`;
-    const { root, problems } = changedTree(savedSpec.root, changes);
+    const { root, problems, made } = changedTree(savedSpec.root, changes);
     if (problems.length > 0) return { isError: true, text: `${nothingChanged}${problems.map((problem) => `- ${problem}`).join("\n")}\nElements, by id: ${outlineOf(savedSpec.root)}` };
     const shown = await show(name, { ...savedSpec, root }, project);
+    const unchanged = `${sameSpecAsBefore(slug)}\n`;
+    if (shown.text.startsWith(unchanged)) {
+      return { isError: false, text: `Nothing changed in "${slug}": the page was already as ${made === 1 ? "this change says" : "these changes say"}, so what is listed below is the same as before.\n${shown.text.slice(unchanged.length)}` };
+    }
     if (shown.isError) return { isError: true, text: `${nothingChanged}${shown.text.split("\n").slice(1).join("\n")}\nElements, by id: ${outlineOf(savedSpec.root)}` };
-    return { isError: false, text: `Changed "${slug}": ${changes.length} ${changes.length === 1 ? "change" : "changes"} made. ${shown.text}` };
+    return { isError: false, text: `Changed "${slug}": ${made} ${made === 1 ? "change" : "changes"} made. ${shown.text}` };
   }
 
   return { url, show, change, close: () => new Promise((resolve) => server.close(resolve)) };

@@ -46,7 +46,7 @@ async function callTool({ name, arguments: input } = {}) {
     return textResult(result.text, result.isError);
   }
   if (name === changeMockupTool.name) {
-    if (typeof input?.name !== "string" || !Array.isArray(input.changes) || !["string", "undefined"].includes(typeof input.project)) {
+    if (typeof input?.name !== "string" || !(Array.isArray(input.changes) || typeof input.changes === "string") || !["string", "undefined"].includes(typeof input.project)) {
       return textResult("change_mockup needs a string name, a list of changes and, if given, a string project.", true);
     }
     studio ??= await startStudio({ directory: mockupsFolder, defaultProject: basename(process.cwd()) });
