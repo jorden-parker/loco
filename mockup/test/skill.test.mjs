@@ -4,7 +4,7 @@ import { mkdtemp, readdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { saveTheme, themeInputSchema } from "../dist/studio.mjs";
+import { logoPartNames, saveTheme, themeInputSchema } from "../dist/studio.mjs";
 
 const plugin = fileURLToPath(new URL("../../claude-code/plugin/", import.meta.url));
 const skill = join(plugin, "skills", "design");
@@ -87,10 +87,13 @@ test("the design skill has the model say what its mark shows and build it from p
   const instructions = await readFile(join(skill, "SKILL.md"), "utf8");
   const logo = instructions.slice(instructions.indexOf("## 2."), instructions.indexOf("## 3."));
   assert.match(logo, /Say in one line what the mark shows, then build it from the parts below/);
-  assert.match(logo, /as written: each is centred already/);
-  assert.match(logo, /move a part only by the numbers the tool gives/);
+  assert.match(logo, /name a part, and the tool draws it centred/);
   assert.match(logo, /You can't see what you draw/);
-  assert.match(logo, /Centre the mark on 16, 16/);
+  const named = [...logo.matchAll(/`([a-z]+)`/g)].map(([, name]) => name);
+  for (const part of logoPartNames) assert.ok(named.includes(part), `the skill doesn't name the part ${part}`);
+  assert.match(logo, /`size`[^\n]*8 to 28/);
+  assert.match(logo, /"colour": "primary-foreground"/);
+  assert.doesNotMatch(logo, /\[\{"shape"/);
 });
 
 test("the tool knows the skill's example theme, so a copy of it is reported, and the skill says so", async () => {
@@ -98,10 +101,10 @@ test("the tool knows the skill's example theme, so a copy of it is reported, and
   const example = [...instructions.matchAll(jsonBlocks)].map(([, block]) => JSON.parse(block)).find((theme) => theme.fonts && theme.colours?.background);
   const directory = join(await mkdtemp(join(tmpdir(), "skill-copy-")), "mockups");
   const result = await saveTheme({ directory, input: { project: "copy", ...example } });
-  assert.match(result.text, /Copied from the design skill's example[^\n]*\n- primary[^\n]*\n- the heading and body typefaces/);
+  assert.match(result.text, /Copied from the design skill's example[^\n]*\n- primary[^\n]*\n- the heading and body typefaces[^\n]*\n- the logo is Kiln's arch too; build the mark from this product's own three ideas/);
   assert.match(instructions, /The tool reports a copy of it/);
   const logo = instructions.slice(instructions.indexOf("## 2."), instructions.indexOf("## 3."));
-  assert.match(logo, /`circle` for a disc or ring, `rect` for a tile or bar/);
+  assert.match(logo, /`circle` \(cx, cy, r\) for a disc or ring, `rect` \(x, y, width, height, radius\) for a tile or bar/);
 });
 
 test("no mark the skill draws out, and no part of its logo kit, is reported as a logo to fix", async () => {
@@ -109,11 +112,11 @@ test("no mark the skill draws out, and no part of its logo kit, is reported as a
   const instructions = await readFile(join(skill, "SKILL.md"), "utf8");
   const marks = await readFile(join(skill, "references", "marks.md"), "utf8");
   const drawn = [...marks.matchAll(jsonBlocks), ...instructions.matchAll(jsonBlocks)].map(([, block]) => JSON.parse(block).logo).filter(Array.isArray).map((shapes, index) => [`mark ${index + 1}`, shapes]);
-  const logo = instructions.slice(instructions.indexOf("## 2."), instructions.indexOf("## 3."));
-  const parts = [...logo.matchAll(/^\| ([a-z ]+) \| `([^`]+)` \| (line|fill) \|$/gm)].map(([, name, d, paint]) => [name, [paint === "line" ? { shape: "path", d, stroke: "primary", strokeWidth: 3.5, fill: "none" } : { shape: "path", d }]]);
+  const parts = logoPartNames.map((name) => [name, [{ shape: name }]]);
+  const partsOnADisc = logoPartNames.map((name) => [`${name} on a disc`, [{ shape: "circle", cx: 16, cy: 16, r: 15 }, { shape: name, size: 17, colour: "primary-foreground" }]]);
   assert.ok(drawn.length >= 14, `${drawn.length} marks drawn out`);
-  assert.ok(parts.length >= 8, `${parts.length} logo parts`);
-  for (const [name, shapes] of [...drawn, ...parts]) {
+  assert.ok(parts.length >= 24, `${parts.length} logo parts`);
+  for (const [name, shapes] of [...drawn, ...parts, ...partsOnADisc]) {
     const result = await saveTheme({ directory, input: { project: "marks", logo: shapes } });
     assert.doesNotMatch(result.text, /Logo to fix|Left out/, `${name}: ${result.text}`);
   }

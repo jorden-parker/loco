@@ -296,7 +296,7 @@ test("a theme that copies the design skill's example is saved, and the reply say
 test("a logo shape with a made-up name is answered with that name and the four real ones", async () => {
   const directory = await newMockupsFolder();
   const result = await saveTheme({ directory, input: { ...sunrise, project: "disc", logo: [{ shape: "disc", cx: 16, cy: 16, r: 14 }, { shape: "circle", cx: 16, cy: 16, r: 14 }] } });
-  assert.match(result.text, /logo shape 1 is a "disc", which isn't a shape: use circle \(cx, cy, r\), rect \(x, y, width, height\), path \(d, as SVG path commands\) or text \(text\)/);
+  assert.match(result.text, /logo shape 1 is a "disc", which isn't a shape or a part: use circle \(cx, cy, r\), rect \(x, y, width, height\), path \(d, as SVG path commands\) or text \(text\), or name a part: check, /);
 });
 
 test("saving a theme says what it still lacks and which project to show mockups in", async () => {
@@ -442,7 +442,7 @@ test("a logo that is off-centre or off the grid is answered with the exact move,
   const logoReportOf = async (logo) => (await saveTheme({ directory, input: { ...sunrise, project: "tally", logo } })).text;
   const sittingDown = await logoReportOf([peak("M6 25 L14 11 L24 25 Z"), { shape: "circle", cx: 25, cy: 25, r: 5 }]);
   assert.match(sittingDown, /- the logo covers 4\.3 to 30 across and 9\.3 to 30 down on the 32 by 32 grid, so it sits down; move it to the middle: subtract 1 from every x and 4 from every y \(a circle's cx and cy, a rect's x and y, each point of a path\)/);
-  assert.match(sittingDown, /\nIf a shape is hard to place, use one part from the design skill's logo table exactly as written: each is centred already\./);
+  assert.match(sittingDown, /\nIf a shape is hard to place, name a part in its place, and the tool draws it centred: check, arrow, rise, [a-z, ]+, moon or chat\./);
   const offTheGrid = await logoReportOf([{ shape: "circle", cx: 24, cy: 24, r: 10 }]);
   assert.match(offTheGrid, /- the logo covers 14 to 34 across and 14 to 34 down on the 32 by 32 grid, so part of it is outside the grid and is cut off; move it inside: subtract 8 from every x and 8 from every y \(/);
   const tooBig = await logoReportOf([{ shape: "circle", cx: 9, cy: 16, r: 16 }]);
@@ -506,4 +506,79 @@ test("saving the values a theme already holds says that nothing changed, and sti
   assert.match(again.text, /- primary #FF6B4A on background #FFF8F3 has a contrast of [0-9.]+:1[^\n]*so make primary darker/i);
   const darker = await saveTheme({ directory, input: { project: "habits", colours: { primary: "#a8481f" } } });
   assert.match(darker.text, /^Saved the theme of "habits" to /);
+});
+
+test("a logo shape given another shape's numbers is answered with which numbers it lacks and which shape they make", async () => {
+  const directory = await newMockupsFolder();
+  const mixedUp = await saveTheme({ directory, input: { ...sunrise, project: "racks", logo: [{ shape: "rect", cx: 16, cy: 16, r: 14 }, { shape: "circle", cx: 16, cy: 16, r: 14 }] } });
+  assert.ok(mixedUp.text.includes("- logo shape 1 is called rect but has no x, y, width or height; it has cx, cy and r, which make a circle, so call it circle"), mixedUp.text);
+  const incomplete = await saveTheme({ directory, input: { ...sunrise, project: "racks", logo: [{ shape: "rect", x: 4, y: 4 }, { shape: "circle", cx: 16, cy: 16, r: 14 }] } });
+  assert.ok(incomplete.text.includes("- logo shape 1 is called rect but has no width or height; a rect takes x, y, width and height, as numbers on the 32 by 32 grid"), incomplete.text);
+  const offTheGrid = await saveTheme({ directory, input: { ...sunrise, project: "racks", logo: [{ shape: "circle", cx: 16, cy: 16, r: 900 }, { shape: "circle", cx: 16, cy: 16, r: 14 }] } });
+  assert.match(offTheGrid.text, /logo shape 1 isn't a circle \(cx, cy, r\), rect/);
+});
+
+test("a dark page saved as the light palette is answered with the same colours as dark mode, because status colours are worked out for a light page", async () => {
+  const directory = await newMockupsFolder();
+  const charcoal = { primary: "#f0932b", background: "#2a2d32", foreground: "#d1d5db" };
+  const asLight = await saveTheme({ directory, input: { ...sunrise, project: "racks", brand: crumb, colours: charcoal } });
+  assert.ok(
+    asLight.text.includes(
+      '- colours.background #2a2d32 is a dark page, but colours is the palette of light mode, so badges and other status colours are worked out for a light page and can\'t be read on it; send "mode": "dark", "dark": {"primary":"#f0932b","background":"#2a2d32","foreground":"#d1d5db"} and "colours": null',
+    ),
+    asLight.text,
+  );
+  const asDark = await saveTheme({ directory, input: { project: "racks", mode: "dark", dark: charcoal, colours: null } });
+  assert.doesNotMatch(asDark.text, /is a dark page|Still missing|Colours to fix/);
+  const paper = await saveTheme({ directory, input: { ...sunrise, project: "bakery", brand: crumb } });
+  assert.doesNotMatch(paper.text, /is a dark page/);
+});
+
+test("a world made of parts of the app is pointed out, because the typeface and colour come from real things", async () => {
+  const directory = await newMockupsFolder();
+  const ofTheApp = await saveTheme({ directory, input: { ...sunrise, project: "habits", brand: { ...crumb, world: "Calendar days, streak counters, habit checkboxes." } } });
+  assert.ok(
+    ofTheApp.text.includes('- brand.world names parts of the app ("streak counters" and "habit checkboxes"); name three real things you could touch where the product is used, each with its colour or material'),
+    ofTheApp.text,
+  );
+  const real = await saveTheme({ directory, input: { project: "habits", brand: { world: "A flour sack, a chalk price board, a brass scale." } } });
+  assert.doesNotMatch(real.text, /parts of the app/);
+});
+
+const savedLogoOf = async (directory, project) => JSON.parse(await readFile(join(directory, project, "theme.json"), "utf8")).logo;
+
+test("a logo part named as a shape is drawn as that part, centred, in its own paint", async () => {
+  const directory = await newMockupsFolder();
+  const line = await saveTheme({ directory, input: { ...sunrise, project: "racks", logo: [{ shape: "wheel" }] } });
+  assert.doesNotMatch(line.text, /Left out|Logo to fix/);
+  assert.deepEqual(await savedLogoOf(directory, "racks"), [
+    { shape: "path", d: "M5 16 A11 11 0 1 0 27 16 A11 11 0 1 0 5 16 Z M16 5 L16 27 M6.5 10.5 L25.5 21.5 M6.5 21.5 L25.5 10.5", fill: "none", stroke: "primary", strokeWidth: 3.5 },
+  ]);
+  const filled = await saveTheme({ directory, input: { project: "racks", logo: [{ shape: "leaf", fill: "primary", strokeWidth: 4, stroke: "none" }] } });
+  assert.doesNotMatch(filled.text, /Left out|Logo to fix/);
+  assert.deepEqual(await savedLogoOf(directory, "racks"), [{ shape: "path", d: "M5 27 Q5 5 27 5 Q27 27 5 27 Z", fill: "primary" }]);
+});
+
+test("a logo part takes a size and a colour, so it can sit on a disc or a tile", async () => {
+  const directory = await newMockupsFolder();
+  const onATile = await saveTheme({ directory, input: { ...sunrise, project: "racks", logo: [{ shape: "rect", x: 2, y: 2, width: 28, height: 28, radius: 7 }, { shape: "wheel", size: 18, colour: "primary-foreground" }] } });
+  assert.doesNotMatch(onATile.text, /Left out|Logo to fix/);
+  const [, wheel] = await savedLogoOf(directory, "racks");
+  assert.equal(wheel.shape, "path");
+  assert.equal(wheel.fill, "none");
+  assert.equal(wheel.stroke, "primary-foreground");
+  assert.ok(wheel.strokeWidth >= 2 && wheel.strokeWidth < 3.5, `stroke ${wheel.strokeWidth}`);
+  const small = await saveTheme({ directory, input: { project: "racks", logo: [{ shape: "star", size: 10 }] } });
+  assert.match(small.text, /the logo covers only 10 by 9(\.\d)? of the 32 by 32 grid/);
+  const onADisc = await saveTheme({ directory, input: { project: "racks", logo: [{ shape: "circle", cx: 16, cy: 16, r: 15 }, { shape: "heart", size: 16, colour: "primary-foreground" }] } });
+  assert.doesNotMatch(onADisc.text, /Left out|Logo to fix/);
+  assert.equal((await savedLogoOf(directory, "racks"))[1].fill, "primary-foreground");
+  const tooBig = await saveTheme({ directory, input: { project: "racks", logo: [{ shape: "heart", size: 60 }] } });
+  assert.ok(tooBig.text.includes("- logo shape 1: size 60 isn't a number from 8 to 28, so the heart is drawn at its full size"), tooBig.text);
+});
+
+test("a made-up logo shape is answered with the shapes and with the parts by name", async () => {
+  const directory = await newMockupsFolder();
+  const result = await saveTheme({ directory, input: { ...sunrise, project: "racks", logo: [{ shape: "gear" }, { shape: "circle", cx: 16, cy: 16, r: 14 }] } });
+  assert.match(result.text, /- logo shape 1 is a "gear", which isn't a shape or a part: use circle \(cx, cy, r\), rect \(x, y, width, height\), path \(d, as SVG path commands\) or text \(text\), or name a part: check, arrow, rise, [a-z, ]+, moon or chat/);
 });

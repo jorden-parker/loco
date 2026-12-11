@@ -146,7 +146,7 @@ test("an extra } after an element is ignored, and the answer says so and how a c
 });
 
 test("three or more Tables with the same columns are pointed out, because the page says one thing several times", () => {
-  const invoices = (title) => card(title, { type: "Table", props: { columns: ["Invoice", "Client", "Amount", "Status"], rows: ["Acme Ltd", "Globex", "Northwind Traders", "Initech", "Umbrella Co"].map((client) => ["INV-1042", client, "$1,200", "Paid"]) } });
+  const invoices = (title) => card(title, { type: "Table", props: { columns: ["Invoice", "Client", "Amount", "Status"], rows: ["Acme Ltd", "Globex", "Northwind Traders", "Initech", "Umbrella Co"].map((client, place) => [`INV-${1042 + place}`, client, `$${1200 + place * 150}`, place % 2 ? "Paid" : "Due"]) } });
   const page = (...children) => ({ type: "AppShell", props: { appName: "Due", nav: ["Home", "Invoices"] }, children: [{ type: "PageHeader", props: { title: "Home" } }, ...children] });
   assert.equal(
     designProblemsOf(page(invoices("Overdue"), invoices("Due this week"), invoices("Pending"))),
@@ -218,7 +218,7 @@ test("props a component doesn't have are pointed out once per component, with th
 test("a box in a box is pointed out: Stats in a Card, and a Card inside a Card", () => {
   const stat = (label) => ({ type: "Stat", props: { label, value: "4", change: "2 this week", trend: "flat" } });
   const threeStats = { type: "Grid", props: { columns: 3 }, children: ["Outstanding", "Overdue", "Due today"].map(stat) };
-  const invoices = { type: "Table", props: { columns: ["Client", "Amount"], rows: ["Acme Ltd", "Globex", "Northwind Traders", "Initech", "Umbrella Co"].map((client) => [client, "$1,200"]) } };
+  const invoices = { type: "Table", props: { columns: ["Client", "Amount"], rows: ["Acme Ltd", "Globex", "Northwind Traders", "Initech", "Umbrella Co"].map((client, place) => [client, `$${1200 + place * 150}`]) } };
   assert.match(designProblemsOf(card("Key numbers", threeStats)), /the Card "Key numbers" holds 3 Stat, and a Stat is a card already, which draws boxes inside a box; take the Card "Key numbers" away and leave its Stat in a Grid, straight on the page/);
   assert.match(designProblemsOf(card("Key numbers", text("This week"), card("Due this week", invoices))), /the Card "Due this week" is inside the Card "Key numbers", which draws a box inside a box; close "Key numbers" first, so "Due this week" comes after it/);
   assert.equal(designProblemsOf({ type: "Stack", props: {}, children: [threeStats, card("Due this week", invoices)] }), "");
@@ -883,3 +883,24 @@ test("showing the spec a mockup already has says that nothing changed", () =>
     const changed = await studio.show("board", { ...board, children: [{ type: "Heading", props: { text: "Tomorrow" } }] }, "shop");
     assert.match(changed.text, /^Showing "board" at /);
   }));
+
+test("elements put inside a component that can't hold any are pointed out, because they are not shown", () => {
+  const stats = { type: "Stack", props: { direction: "horizontal" }, children: [{ type: "Stat", props: { label: "In progress", value: "8 jobs" } }, { type: "Stat", props: { label: "Ready to collect", value: "3 bikes" } }] };
+  const page = (...children) => ({ type: "AppShell", props: { appName: "Racks", nav: ["Dashboard", "Jobs"] }, children });
+  assert.equal(
+    designProblemsOf(page({ type: "PageHeader", props: { title: "Today's repair board" }, children: [stats] })),
+    'the PageHeader "Today\'s repair board" can\'t hold other elements, so the Stack in it is not shown; move it out, to come right after the PageHeader in the same children list',
+  );
+  assert.equal(
+    designProblemsOf(page({ type: "PageHeader", props: { title: "Today's repair board" } }, { type: "Button", props: { label: "Add new job", variant: "secondary" }, children: [{ type: "Badge", props: { text: "Quick add" } }, { type: "Badge", props: { text: "New" } }] })),
+    'the Button "Add new job" can\'t hold other elements, so the Badge and Badge in it are not shown; move them out, to come right after the Button in the same children list',
+  );
+  assert.equal(designProblemsOf(page({ type: "PageHeader", props: { title: "Today's repair board" } }, stats)), "");
+});
+
+test("a Table column that says the same thing in every row is pointed out, because it tells no row from another", () => {
+  const bikes = [["Cannondale Synapse", "Emma Chen"], ["Trek Domane", "Tom Bradley"], ["Specialized Roubaix", "Sarah Miller"], ["Road Master", "John Davis"], ["Colnago C60", "Marco Rossi"]];
+  const page = (jobOf) => ({ type: "AppShell", props: { appName: "Racks", nav: ["Dashboard", "Jobs"] }, children: [{ type: "PageHeader", props: { title: "Today" } }, card("Today's jobs", { type: "Table", props: { columns: ["Job", "Bike", "Customer"], rows: bikes.map((bike, place) => [jobOf(place), ...bike]) } })] });
+  assert.equal(designProblemsOf(page(() => "2026-01-15")), 'the Table column "Job" says "2026-01-15" in all 5 rows, so it tells no row from another; give each row its own value, or leave the column out');
+  assert.equal(designProblemsOf(page((place) => `#${1040 + place}`)), "");
+});

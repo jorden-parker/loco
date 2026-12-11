@@ -1,6 +1,7 @@
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { lookNames } from "./catalog.mjs";
+import { logoParts } from "./logo-parts.mjs";
 import { slugFor, whatIsWrongWithTheName } from "./names.mjs";
 import { isRealFolder, projectFolderName, readInsideProject, writeInsideProject } from "./safe-write.mjs";
 
@@ -16,6 +17,11 @@ const modes = ["light", "dark"];
 const logoColours = ["primary", "primary-foreground", "foreground", "background", "none"];
 const mostLogoShapes = 12;
 const logoShapeNames = ["circle", "rect", "path", "text"];
+export const logoPartNames = Object.keys(logoParts);
+const strokeOfALinePart = 3.5;
+const thinnestLineOfAPart = 2;
+const [smallestPart, largestPart] = [8, 28];
+const whatEachLogoShapeTakes = { circle: ["cx", "cy", "r"], rect: ["x", "y", "width", "height"], path: ["d"], text: ["text"] };
 const hexColour = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i;
 const fontFamilyList = /^[\w ,'"-]{1,200}$/;
 const genericFamily = /^(serif|sans-serif|monospace|cursive|fantasy|system-ui|ui-[a-z-]+)$/i;
@@ -57,6 +63,7 @@ const hueOfEachColourWord = { red: 29, orange: 55, brown: 60, yellow: 100, gold:
 const coloursAHueIsCalled = ["red", "orange", "yellow", "green", "teal", "blue", "purple", "pink"];
 const colourWords = new RegExp(`\\b(${Object.keys(hueOfEachColourWord).join("|")})\\b`, "g");
 const widestHueOfAColourWord = 35;
+const lightestDarkPage = 0.18;
 const lightestBrown = 0.6;
 const isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 const isNumberBetween = (value, least, most) => typeof value === "number" && value >= least && value <= most;
@@ -82,7 +89,7 @@ export const themeInputSchema = {
     },
     headingWeight: { type: ["number", "null"], description: "Weight of headings, 100 to 900" },
     radius: { type: ["number", "null"], description: "Corner radius in pixels, 0 (square) to 32 (very round), by brand.personality: 0 strict, 4 precise, 10 neutral, 20 soft" },
-    logo: { type: ["array", "null"], items: { type: "object" }, description: 'Shapes drawn in order on a 32 by 32 grid, such as [{"shape": "circle", "cx": 16, "cy": 16, "r": 14}, {"shape": "text", "text": "T"}]' },
+    logo: { type: ["array", "null"], items: { type: "object" }, description: `Shapes drawn in order on a 32 by 32 grid. Name a part and the tool draws it centred: ${logoPartNames.join(", ")}. A part takes size (its width, ${smallestPart} to ${largestPart}) and colour. For a disc or a tile under it: {"shape": "circle", "cx": 16, "cy": 16, "r": 15} or {"shape": "rect", "x": 2, "y": 2, "width": 28, "height": 28, "radius": 7}` },
   },
 };
 
@@ -92,7 +99,7 @@ export function themeToolDescription(directory) {
     "brand is the product in seven lines (" + allOf.format(brandLineNames) + "), and the look comes from it: send it in the first call, before the look.",
     "colours (light mode) and dark (dark mode) hold shadcn/ui colour tokens as hex. Set primary (the brand colour), background (the page) and foreground (the text): every other token is worked out from those three. primary is also the colour of links, so it needs a contrast of 4.5:1 with background. Set another only on purpose: card, muted, secondary, accent and sidebar are surfaces that text sits on, and muted-foreground is the colour of secondary text.",
     "fonts.heading and fonts.body are CSS font-family lists of typefaces installed on the user's computer, most wanted first, ending in serif, sans-serif or monospace.",
-    `logo is up to ${mostLogoShapes} shapes drawn in order on a 32 by 32 grid: {shape: "circle", cx, cy, r}, {shape: "rect", x, y, width, height, radius?}, {shape: "path", d} or {shape: "text", text} for one to three letters. Each takes fill, stroke and strokeWidth; a colour is ${logoColours.join(", ")} or hex. AppShell and the Logo component show it.`,
+    `logo is up to ${mostLogoShapes} shapes drawn in order on a 32 by 32 grid: a part named in the logo field, which the tool draws centred and which takes size and colour, or {shape: "circle", cx, cy, r}, {shape: "rect", x, y, width, height, radius?}, {shape: "path", d} or {shape: "text", text} for one to three letters, each with fill, stroke and strokeWidth. A colour is ${logoColours.join(", ")} or hex. AppShell and the Logo component show it.`,
     "Read the design skill once before the first call: it is a page of instructions for writing the product's brand, with the logo marks, typefaces and hues to choose from. Then show a mockup to see the theme, and call this tool again to adjust it.",
   ].join("\n");
 }
@@ -187,6 +194,8 @@ function withBrandChanges(saved, given, notes) {
   return Object.fromEntries(brandLineNames.filter((line) => line in brand).map((line) => [line, brand[line]]));
 }
 
+const partsOfAnApp = /\b(checkbox|streak|counter|dashboard|button|screen|notification|chart|icon|widget|toggle|progress bar|progress ring)(e?s)?\b/i;
+
 const wordsOf = (sentence) => sentence.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
 function brandProblemsIn(brand, project) {
@@ -194,13 +203,16 @@ function brandProblemsIn(brand, project) {
   const copiedLines = brandLines.filter(({ line, example }) => line !== "name" && brand[line] && wordsOf(brand[line]) === wordsOf(example)).map(({ line }) => `brand.${line}`);
   const whatItIs = (brand.personality ?? "").toLowerCase().split(/\bnot\b/)[0];
   const claimedByEveryone = adjectivesEveryProductClaims.filter((adjective) => new RegExp(`\\b${adjective}\\b`).test(whatItIs));
-  const thingsInItsWorld = (brand.world ?? "").split(/,|;|\band\b/).filter((thing) => thing.trim() !== "").length;
+  const everyThingInItsWorld = (brand.world ?? "").split(/,|;|\band\b/).map((thing) => thing.trim().replace(/\.$/, "")).filter((thing) => thing !== "");
+  const thingsInItsWorld = everyThingInItsWorld.length;
+  const thingsOfTheApp = everyThingInItsWorld.filter((thing) => partsOfAnApp.test(thing));
   const isMoreThanOneWord = /[a-z][A-Z]|\S[\s-]+\S/.test(brand.name ?? "");
   const wrongWithItsName = brand.name && (whatIsWrongWithTheName(brand.name) ?? (isMoreThanOneWord ? "is more than one word; unless the user chose it, give the product one short word that hints at what it promises" : null));
   return [
     copiedLines.length > 0 && `${allOf.format(copiedLines)} ${copiedLines.length > 1 ? "are the example's lines" : "is the example's line"}, about a pottery studio; write this product's own`,
     claimedByEveryone.length > 0 && `brand.personality has ${allOf.format(claimedByEveryone.map((adjective) => `"${adjective}"`))}, which every product claims; give three adjectives a competitor couldn't also claim`,
     brand.world && thingsInItsWorld < fewestThingsInAWorld && `brand.world names ${thingsInItsWorld} ${thingsInItsWorld === 1 ? "thing" : "things"}; name three real things you could touch where the product is used, each with its colour or material`,
+    thingsOfTheApp.length > 0 && `brand.world names parts of the app (${allOf.format(thingsOfTheApp.map((thing) => `"${thing}"`))}); name three real things you could touch where the product is used, each with its colour or material`,
     wrongWithItsName && `brand.name "${brand.name}" ${wrongWithItsName}, and keep project "${project}"`,
   ].filter(Boolean);
 }
@@ -220,8 +232,9 @@ function withFontChanges(saved, given, notes) {
   return fonts;
 }
 
+const isLogoColour = (value) => logoColours.includes(value) || (typeof value === "string" && hexColour.test(value));
+
 function paintOf(shape) {
-  const isLogoColour = (value) => logoColours.includes(value) || (typeof value === "string" && hexColour.test(value));
   return {
     ...(isLogoColour(shape.fill) && { fill: shape.fill }),
     ...(isLogoColour(shape.stroke) && { stroke: shape.stroke }),
@@ -230,9 +243,39 @@ function paintOf(shape) {
   };
 }
 
+function scaledAboutTheCentre(pathOfThePart, share) {
+  const scaled = (number) => Number((middleOfTheGrid + (number - middleOfTheGrid) * share).toFixed(2));
+  const shrunk = (number) => Number((number * share).toFixed(2));
+  return pathOfThePart
+    .match(/[A-Z][^A-Z]*/g)
+    .map((written) => {
+      const numbers = written.slice(1).trim().split(/\s+/).filter(Boolean).map(Number);
+      const placed = written[0] === "A" ? [shrunk(numbers[0]), shrunk(numbers[1]), numbers[2], numbers[3], numbers[4], scaled(numbers[5]), scaled(numbers[6])] : numbers.map(scaled);
+      return `${written[0]}${placed.join(" ")}`;
+    })
+    .join(" ");
+}
+
+const hasASizeOfAPart = (given) => isNumberBetween(given.size, smallestPart, largestPart);
+
+function asLogoPart(given, name) {
+  const part = logoParts[name];
+  const isLine = part.paint === "line";
+  const atFullSize = boundsOf({ shape: "path", d: part.d, ...(isLine && { stroke: "primary", strokeWidth: strokeOfALinePart }) });
+  const share = hasASizeOfAPart(given) ? given.size / Math.max(atFullSize.right - atFullSize.left, atFullSize.bottom - atFullSize.top) : 1;
+  const colour = [given.colour, given.color, ...(isLine ? [given.stroke, given.fill] : [given.fill])].find((value) => isLogoColour(value) && value !== "none");
+  return {
+    shape: "path",
+    d: share === 1 ? part.d : scaledAboutTheCentre(part.d, share),
+    ...(isLine ? { fill: "none", stroke: colour ?? "primary", strokeWidth: toOneDecimal(Math.max(thinnestLineOfAPart, strokeOfALinePart * share)) } : colour && { fill: colour }),
+    ...(isNumberBetween(given.opacity, 0, 1) && { opacity: given.opacity }),
+  };
+}
+
 function asLogoShape(given) {
   if (!isRecord(given)) return null;
   const kind = given.shape ?? given.type;
+  if (Object.hasOwn(logoParts, kind)) return asLogoPart(given, kind);
   const isOnGrid = (...values) => values.every((value) => isNumberBetween(value, -64, 96));
   if (kind === "circle" && isOnGrid(given.cx, given.cy, given.r)) return { shape: kind, cx: given.cx, cy: given.cy, r: given.r, ...paintOf(given) };
   if (kind === "rect" && isOnGrid(given.x, given.y, given.width, given.height)) {
@@ -259,7 +302,17 @@ function asLogo(given, notes) {
     const kind = shape?.shape ?? shape?.type;
     const everyShape = "circle (cx, cy, r), rect (x, y, width, height), path (d, as SVG path commands) or text (text)";
     const isMadeUp = typeof kind === "string" && !logoShapeNames.includes(kind);
-    if (!logoShape) notes.push(isMadeUp ? `logo shape ${index + 1} is a ${JSON.stringify(kind)}, which isn't a shape: use ${everyShape}` : `logo shape ${index + 1} isn't a ${everyShape} with numbers on the 32 by 32 grid`);
+    const lacks = isRecord(shape) && logoShapeNames.includes(kind) ? whatEachLogoShapeTakes[kind].filter((name) => shape[name] === undefined) : [];
+    const shapeItsNumbersMake = lacks.length > 0 && logoShapeNames.find((other) => whatEachLogoShapeTakes[other].every((name) => shape[name] !== undefined));
+    const whatItLacks =
+      lacks.length > 0 &&
+      `logo shape ${index + 1} is called ${kind} but has no ${eitherOf.format(lacks)}; ${
+        shapeItsNumbersMake
+          ? `it has ${allOf.format(whatEachLogoShapeTakes[shapeItsNumbersMake])}, which make a ${shapeItsNumbersMake}, so call it ${shapeItsNumbersMake}`
+          : `a ${kind} takes ${allOf.format(whatEachLogoShapeTakes[kind])}, as numbers on the 32 by 32 grid`
+      }`;
+    if (Object.hasOwn(logoParts, kind) && shape.size !== undefined && !hasASizeOfAPart(shape)) notes.push(`logo shape ${index + 1}: size ${JSON.stringify(shape.size)} isn't a number from ${smallestPart} to ${largestPart}, so the ${kind} is drawn at its full size`);
+    if (!logoShape) notes.push(isMadeUp ? `logo shape ${index + 1} is a ${JSON.stringify(kind)}, which isn't a shape or a part: use ${everyShape}, or name a part: ${eitherOf.format(logoPartNames)}` : whatItLacks || `logo shape ${index + 1} isn't a ${everyShape} with numbers on the 32 by 32 grid`);
     return logoShape ? [logoShape] : [];
   });
 }
@@ -273,7 +326,7 @@ function asPixels(value) {
 function withChanges(saved, input) {
   const notes = [];
   const theme = structuredClone(saved);
-  const given = { ...input, colours: input.colours ?? input.colors };
+  const given = { ...input, colours: input.colours === undefined ? input.colors : input.colours };
   const set = (field, value) => {
     const isEmpty = value === null || value === undefined || (typeof value === "object" && Object.keys(value).length === 0);
     if (isEmpty) delete theme[field];
@@ -481,7 +534,13 @@ function typefaceProblemsIn(theme) {
   return [`fonts.body ${bodyFamily} is a typeface for headings, tiring to read in paragraphs and tables; give fonts.body a list the design skill marks body, and use ${bodyFamily} for fonts.heading if it suits the brand`];
 }
 
-const theSkillsExample = { primary: "#a8481f", background: "#f6efe6", heading: "rockwell", body: "seravek" };
+const theSkillsExample = {
+  primary: "#a8481f",
+  background: "#f6efe6",
+  heading: "rockwell",
+  body: "seravek",
+  logo: JSON.stringify(asLogo([{ shape: "arch" }, { shape: "circle", cx: 16, cy: 19, r: 4.5, fill: "primary-foreground" }], [])),
+};
 const firstFamilyOf = (families) => families?.split(",")[0].trim().replace(/^['"]|['"]$/g, "").toLowerCase();
 
 function copiedFromTheSkillsExample(theme) {
@@ -490,7 +549,16 @@ function copiedFromTheSkillsExample(theme) {
   return [
     hasItsColours && `primary ${theme.colours.primary} and background ${theme.colours.background} are the colours of Kiln, a pottery studio; take the primary hue from a thing on your own World line`,
     hasItsColours && hasItsTypefaces && "the heading and body typefaces are Kiln's pair too; pick the heading from the row whose lettering is on your World line's things",
+    JSON.stringify(theme.logo) === theSkillsExample.logo && "the logo is Kiln's arch too; build the mark from this product's own three ideas",
   ].filter(Boolean);
+}
+
+function darkPageInTheLightPalette(theme) {
+  const background = theme.colours?.background;
+  if (!background || luminanceOf(background) >= lightestDarkPage) return [];
+  return [
+    `colours.background ${background} is a dark page, but colours is the palette of light mode, so badges and other status colours are worked out for a light page and can't be read on it; send "mode": "dark", "dark": ${JSON.stringify(theme.colours)} and "colours": null`,
+  ];
 }
 
 const degreesApart = (hue, other) => Math.min(Math.abs(hue - other), 360 - Math.abs(hue - other));
@@ -648,7 +716,7 @@ export async function saveTheme({ directory, input, defaultProject }) {
   const file = `{\n${Object.entries(theme).map(([field, value]) => ` ${JSON.stringify(field)}: ${JSON.stringify(value)}`).join(",\n")}\n}\n`;
   const refusal = await writeInsideProject(directory, project, themeFileName, file);
   if (refusal) return { isError: true, text: `The theme was not saved: ${refusal}` };
-  const warnings = [...contrastWarnings(theme), ...huesTheWorldLineDoesNotName(theme)];
+  const warnings = [...darkPageInTheLightPalette(theme), ...contrastWarnings(theme), ...huesTheWorldLineDoesNotName(theme)];
   const missing = missingFrom(theme);
   const defaultChoices = defaultChoicesIn(theme);
   const logoProblems = logoProblemsIn(theme.logo);
@@ -674,7 +742,7 @@ export async function saveTheme({ directory, input, defaultProject }) {
         : []),
       ...(typefaceProblems.length > 0 ? [`Typefaces to fix, by calling save_theme with fonts:\n${typefaceProblems.map((problem) => `- ${problem}`).join("\n")}`] : []),
       ...(logoProblems.length > 0 ? [`Logo to fix, by calling save_theme with a new logo:\n${logoProblems.map((problem) => `- ${problem}`).join("\n")}`] : []),
-      ...(logoProblems.some((problem) => problem.startsWith(aLogoOutOfPlace)) ? ["If a shape is hard to place, use one part from the design skill's logo table exactly as written: each is centred already."] : []),
+      ...(logoProblems.some((problem) => problem.startsWith(aLogoOutOfPlace)) ? [`If a shape is hard to place, name a part in its place, and the tool draws it centred: ${eitherOf.format(logoPartNames)}.`] : []),
       ...(copied.length > 0 ? [`Copied from the design skill's example, so change it:\n${copied.map((choice) => `- ${choice}`).join("\n")}`] : []),
       ...(sharedChoices.length > 0 ? [`Same as another product in the mockups folder, so change it unless the two are one brand:\n${sharedChoices.map((choice) => `- ${choice}`).join("\n")}`] : []),
       ...(missing.length > 0 ? [`Still missing: ${missing.join(", ")}. Send ${missing.length > 1 ? "them" : "it"} in another save_theme call, and nothing else.`] : []),

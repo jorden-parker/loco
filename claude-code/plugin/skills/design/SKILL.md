@@ -27,26 +27,13 @@ The logo is the brand's one idea, drawn small. `logo` is 1 to 4 shapes on a 32 b
 
 1. Write three ideas: the thing the product handles (a receipt, a pot), what it does for its people (a check, a rising line), and the name (its first letter, or what the word means).
 2. Keep the idea only this product could have. Drop the one every product in its field uses: a lightbulb, a globe, a rocket, a gear, a plain letter in a circle.
-3. Say in one line what the mark shows, then build it from the parts below, as written: each is centred already. You can't see what you draw, so don't invent a long path, and move a part only by the numbers the tool gives.
+3. Say in one line what the mark shows, then build it from the parts below. You can't see what you draw, so don't write a path of your own: name a part, and the tool draws it centred.
 
-- Shapes: `circle` (cx, cy, r), `rect` (x, y, width, height, radius), `path` (d) and `text` (1 to 3 letters, in the heading typeface).
-- A shape is filled with `primary` unless you set `fill`. A line takes `stroke`, a `strokeWidth` of 3 to 4 and `"fill": "none"`. A detail on top of a filled shape takes `primary-foreground`, or it can't be seen.
-- Centre the mark on 16, 16 and let it reach from 3 to 29.
-
-| Part | `d` of a path | Paint |
-| --- | --- | --- |
-| check | `M6 17 L13 24 L26 9` | line |
-| arrow | `M5 16 L27 16 M18 7 L27 16 L18 25` | line |
-| rising line | `M4 24 L12 15 L18 20 L28 8` | line |
-| arch | `M5 29 L5 15 A11 11 0 0 1 27 15 L27 29 Z` | fill |
-| half disc | `M5 21 A11 11 0 0 1 27 21 Z` | fill |
-| peak | `M4 27 L16 6 L28 27 Z` | fill |
-| leaf | `M5 27 Q5 5 27 5 Q27 27 5 27 Z` | fill |
-| drop | `M16 3 L24 17 A8.5 8.5 0 1 1 8 17 Z` | fill |
-
-Also `circle` for a disc or ring, `rect` for a tile or bar, and `text` for a letter on either.
-
-A check in a disc: `[{"shape":"circle","cx":16,"cy":16,"r":15},{"shape":"path","d":"M9 16.5 L14 21.5 L23 11","stroke":"primary-foreground","strokeWidth":3.5,"fill":"none"}]`
+- Line parts: `check`, `arrow`, `rise`, `wave`, `wheel`, `spanner`, `cup`, `book`, `clock`, `sun`, `bag`, `pin`, `box`, `tag`, `receipt`, `note`.
+- Filled parts: `arch`, `sunrise`, `peak`, `leaf`, `drop`, `house`, `heart`, `star`, `bolt`, `flame`, `bell`, `moon`, `chat`.
+- A part is one shape whose `shape` is the part's name. Alone it fills the grid in `primary`. It also takes `size`, its width from 8 to 28, and `colour`.
+- Under a part: `circle` (cx, cy, r) for a disc or ring, `rect` (x, y, width, height, radius) for a tile or bar. A disc that fills the grid has cx 16, cy 16, r 15. A tile has x 2, y 2, width 28, height 28, radius 7. `text` is 1 to 3 letters in the heading typeface.
+- A part on a disc or tile takes a `size` of 16 to 18 and `"colour": "primary-foreground"`, or it can't be seen.
 
 ## 3. Typefaces
 
@@ -116,7 +103,7 @@ Call save_theme once with the brand and all the choices. This example is Kiln: t
   "headingWeight": 800,
   "radius": 6,
   "logo": [
-    { "shape": "path", "d": "M5 29 L5 15 A11 11 0 0 1 27 15 L27 29 Z" },
+    { "shape": "arch" },
     { "shape": "circle", "cx": 16, "cy": 19, "r": 4.5, "fill": "primary-foreground" }
   ]
 }

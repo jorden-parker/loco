@@ -7,9 +7,9 @@ import { browserPath, checkInBrowser } from "./browser.mjs";
 import { pageOpenedBy, slugFor } from "./names.mjs";
 import { isRealFolder, projectFolderName, readInsideProject, writeInsideProject } from "./safe-write.mjs";
 import { componentNames, prepareSpec, savedFileFor, toolDescription } from "./spec.mjs";
-import { readTheme, saveTheme, stylesOf, themeFileName, themeInputSchema, themeToolDescription } from "./theme.mjs";
+import { logoPartNames, readTheme, saveTheme, stylesOf, themeFileName, themeInputSchema, themeToolDescription } from "./theme.mjs";
 
-export { browserPath, componentNames, lookNames, pageOpenedBy, prepareSpec, saveTheme, themeInputSchema, themeNames, themeToolDescription, toolDescription };
+export { browserPath, componentNames, logoPartNames, lookNames, pageOpenedBy, prepareSpec, saveTheme, themeInputSchema, themeNames, themeToolDescription, toolDescription };
 
 const viewerDirectory = fileURLToPath(new URL("./public/", import.meta.url));
 const mockupFileName = /^[a-z0-9-]+\.json$/;

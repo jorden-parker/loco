@@ -372,6 +372,7 @@ const mostDesignProblems = 6;
 const mostColumnsOfANarrowTable = 3;
 const mostStatsInARow = 4;
 const fewestTablesThatRepeat = 3;
+const fewestRowsThatShowAColumnRepeats = 3;
 const shortestValueThatIsNoCoincidence = 4;
 const timesInWords = ["three", "four", "five", "six"];
 const eitherOf = new Intl.ListFormat("en-GB", { type: "disjunction" });
@@ -405,6 +406,13 @@ function designProblems(spec) {
     }
     if (type === "Card" && props.title && inside.length > 0 && inside.every((element) => element.type === "Text") && numberAlone.test(inside[0].props.text)) numberCards.push(props.title);
     if (type === "Table" && [1, 2].includes(props.rows.length)) problems.push(`the Table has only ${props.rows.length} row${props.rows.length > 1 ? "s" : ""}; show 5 to 8 realistic rows`);
+    if (type === "Table" && props.rows.length >= fewestRowsThatShowAColumnRepeats) {
+      props.columns.forEach((column, place) => {
+        const said = props.rows[0][place];
+        const saysOneThing = ["string", "number"].includes(typeof said) && `${said}` !== "" && props.rows.every((row) => row[place] === said);
+        if (saysOneThing) problems.push(`the Table column "${column}" says "${said}" in all ${props.rows.length} rows, so it tells no row from another; give each row its own value, or leave the column out`);
+      });
+    }
     if (type === "Table") tablesByTheirColumns.set(props.columns.join("|"), [...(tablesByTheirColumns.get(props.columns.join("|")) ?? []), cardAround ?? props.columns[0]]);
     if (type === "Table" && isAPhonePage && props.columns.length > mostColumnsOfANarrowTable) {
       problems.push(`the Table starting with "${props.columns[0]}" has ${props.columns.length} columns on a phone page, so it scrolls sideways; keep its ${mostColumnsOfANarrowTable} most useful columns, or show each row as a Card or a Checkbox`);
@@ -439,6 +447,12 @@ function designProblems(spec) {
           problems.push(`"${element.props.label}" and "${next.props.label}" are stacked in a column; put them side by side in a horizontal Stack`);
         }
       });
+    }
+    if (inside.length > 0 && type in componentDefinitions && (componentDefinitions[type].slots ?? []).length === 0) {
+      const [are, them] = inside.length > 1 ? ["are", "them"] : ["is", "it"];
+      const name = labelOf({ type, props }) === type ? type : `${type} "${labelOf({ type, props })}"`;
+      problems.push(`the ${name} can't hold other elements, so the ${allOf.format(inside.map((element) => element.type))} in it ${are} not shown; move ${them} out, to come right after the ${type} in the same children list`);
+      return;
     }
     const narrowsWhatItHolds = isRow || columns > 1 || (type === "Card" && narrowCardWidths.has(props.maxWidth));
     for (const child of children) visit(child, isNarrow || narrowsWhatItHolds, columns > 1 ? columns : columnsShared, type === "Card" ? labelOf({ type, props }) : cardAround);

@@ -2,7 +2,7 @@
 
 A logo identifies the product. It doesn't have to explain it: the product gives the mark its meaning over time. So don't draw everything the product does. Draw one idea that fits the brand, that no competitor would have, and that is simple enough to remember.
 
-`logo` is a list of 2 to 5 shapes on a 32 by 32 grid. It is shown 20 pixels wide in the sidebar, and larger by the Logo component, with the product's name beside it in the heading typeface. `marks.md` has the shapes and fourteen marks drawn out.
+`logo` is a list of 2 to 5 shapes on a 32 by 32 grid. It is shown 20 pixels wide in the sidebar, and larger by the Logo component, with the product's name beside it in the heading typeface. The tool draws 29 parts by name, listed below. `marks.md` has the shapes and fourteen marks drawn out by hand.
 
 ## Kinds of logo
 
@@ -54,3 +54,17 @@ A common picture is fine when it carries the product's own idea. A check is ever
 ## After saving
 
 Show a page and read the screenshot. If the mark is a blob at sidebar size, take a shape away or thicken a stroke. If it looks like the mark of another product in the field, go back to step 2.
+
+## Parts the tool draws
+
+Name a part as a shape's `shape` and the tool draws it centred, so nothing has to be placed. A part takes `size` (its width on the grid, 8 to 28) and `colour`.
+
+| Where the idea came from | Parts |
+| --- | --- |
+| The thing the product handles | `receipt`, `tag`, `box`, `bag`, `book`, `cup`, `note`, `wheel`, `spanner`, `bell`, `chat` |
+| What it does for its people | `check`, `arrow`, `rise`, `bolt`, `clock`, `pin`, `heart`, `star` |
+| Its place, or a thing on the World line | `arch`, `house`, `peak`, `leaf`, `drop`, `wave`, `flame`, `sun`, `sunrise`, `moon` |
+
+- One part alone is a pictorial mark. It fills the grid in `primary`.
+- A part on a disc or a tile is a badge: the disc or tile first, then the part with a `size` of 16 to 18 in `primary-foreground`.
+- Pick the part from the brand lines, the same way as any mark: the idea only this product could have. If no part is that idea, a monogram in the heading typeface says more about the product than a part chosen because it was listed.

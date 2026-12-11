@@ -10,6 +10,7 @@ Fourteen marks, grouped by where the idea came from. Read them to see how few sh
 | `rect` | `x`, `y`, `width`, `height`, and `radius` for round corners |
 | `path` | `d`, in SVG path commands: `M x y` move, `L x y` line, `Q cx cy x y` curve, `A rx ry 0 0 1 x y` arc, `Z` close |
 | `text` | `text` (1 to 3 letters), and `x`, `y`, `size`, `weight` if the default centre and size don't fit |
+| a part's name, such as `wheel` | nothing, or `size` (8 to 28) and `colour`. The tool draws it centred. `logos.md` lists the parts |
 
 Every shape takes `fill`, `stroke`, `strokeWidth` and `opacity`. A colour is `primary`, `primary-foreground`, `foreground`, `background`, `none` or a hex value. With nothing set, a shape is filled with `primary`, and text on top of another shape is `primary-foreground`.
 
