@@ -207,6 +207,8 @@ function withChanges(saved, input) {
   return { theme, notes };
 }
 
+const contrastShortOf = (contrast, least) => (Number(contrast.toFixed(1)) >= least ? (Math.floor(contrast * 100) / 100).toFixed(2) : contrast.toFixed(1));
+
 function contrastWarnings(theme) {
   const defaults = { colours: { background: "#ffffff", foreground: nearBlack }, dark: { background: nearBlack, foreground: nearWhite } };
   return Object.keys(palettes).flatMap((field) => {
@@ -222,25 +224,122 @@ function contrastWarnings(theme) {
     ];
     return checks
       .filter(([first, second, least, , applies]) => applies && contrastBetween(palette[first], palette[second]) < least)
-      .map(([first, second, , need]) => `${prefix}${first} ${palette[first]} on ${second} ${palette[second]} has a contrast of ${contrastBetween(palette[first], palette[second]).toFixed(1)}:1; ${need}`);
+      .map(([first, second, least, need]) => {
+        const direction = second === "background" ? `, so make ${first} ${luminanceOf(palette[first]) < luminanceOf(palette[second]) ? "darker" : "lighter"}` : "";
+        return `${prefix}${first} ${palette[first]} on ${second} ${palette[second]} has a contrast of ${contrastShortOf(contrastBetween(palette[first], palette[second]), least)}:1; ${need}${direction}`;
+      });
   });
 }
 
 const coloursOfThePage = ["primary-foreground", "background"];
 const inWords = new Intl.ListFormat("en-GB", { type: "conjunction" });
 
-function logoProblemsIn(logo = []) {
-  let hasAFilledShape = false;
-  const unseen = logo.flatMap((shape, index) => {
-    const fill = shape.fill ?? (shape.stroke ? "none" : shape.shape === "text" && index > 0 ? "primary-foreground" : "primary");
-    const paints = [fill, shape.stroke ?? "none"].filter((paint) => paint !== "none");
-    const cannotBeSeen = !hasAFilledShape && paints.length > 0 && paints.every((paint) => coloursOfThePage.includes(paint));
-    if (fill !== "none" && !coloursOfThePage.includes(fill)) hasAFilledShape = true;
-    return cannotBeSeen ? [String(index + 1)] : [];
+const numbersPerPathCommand = { M: 2, L: 2, T: 2, H: 1, V: 1, C: 6, S: 4, Q: 4, A: 7 };
+const numberInAPath = /-?(?:\d+\.?\d*|\.\d+)/g;
+const sharesAlongACurve = [0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875];
+const middleOfTheGrid = 16;
+const farthestOffCentre = 3;
+const leastReachOfALogo = 20;
+const edgeOfTheGrid = 32;
+const pairsOf = (numbers) => numbers.flatMap((number, index) => (index % 2 === 0 ? [[number, numbers[index + 1]]] : []));
+const partWayBetween = (from, to, share) => [from[0] + (to[0] - from[0]) * share, from[1] + (to[1] - from[1]) * share];
+const alongACurve = (controls, share) => (controls.length === 1 ? controls[0] : alongACurve(controls.slice(1).map((control, index) => partWayBetween(controls[index], control, share)), share));
+const toOneDecimal = (number) => Number(number.toFixed(1));
+
+function alongAnArc([fromX, fromY], [radiusX, radiusY, rotation, isLarge, isClockwise, toX, toY]) {
+  if (radiusX === 0 || radiusY === 0 || (fromX === toX && fromY === toY)) return [];
+  const turn = (rotation * Math.PI) / 180;
+  const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
+  const [halfX, halfY] = [(fromX - toX) / 2, (fromY - toY) / 2];
+  const [turnedX, turnedY] = [cos * halfX + sin * halfY, -sin * halfX + cos * halfY];
+  const stretch = Math.max(1, Math.sqrt(turnedX ** 2 / radiusX ** 2 + turnedY ** 2 / radiusY ** 2));
+  const [rx, ry] = [Math.abs(radiusX) * stretch, Math.abs(radiusY) * stretch];
+  const spare = Math.max(0, rx ** 2 * ry ** 2 - rx ** 2 * turnedY ** 2 - ry ** 2 * turnedX ** 2) / (rx ** 2 * turnedY ** 2 + ry ** 2 * turnedX ** 2);
+  const side = (isLarge === isClockwise ? -1 : 1) * Math.sqrt(spare);
+  const [turnedCentreX, turnedCentreY] = [(side * rx * turnedY) / ry, (-side * ry * turnedX) / rx];
+  const [centreX, centreY] = [cos * turnedCentreX - sin * turnedCentreY + (fromX + toX) / 2, sin * turnedCentreX + cos * turnedCentreY + (fromY + toY) / 2];
+  const startAngle = Math.atan2((turnedY - turnedCentreY) / ry, (turnedX - turnedCentreX) / rx);
+  const endAngle = Math.atan2((-turnedY - turnedCentreY) / ry, (-turnedX - turnedCentreX) / rx);
+  const fullTurn = 2 * Math.PI;
+  const sweep = isClockwise ? (endAngle - startAngle + fullTurn) % fullTurn : -((startAngle - endAngle + fullTurn) % fullTurn);
+  return sharesAlongACurve.map((share) => {
+    const angle = startAngle + sweep * share;
+    return [centreX + rx * Math.cos(angle) * cos - ry * Math.sin(angle) * sin, centreY + rx * Math.cos(angle) * sin + ry * Math.sin(angle) * cos];
   });
-  if (unseen.length === 0) return [];
-  const [shapes, are, them, they] = unseen.length > 1 ? ["shapes", "are", "them", "they"] : ["shape", "is", "it", "it"];
-  return [`${shapes} ${inWords.format(unseen)} ${are} drawn in primary-foreground or background, which only show on top of a filled shape, but no shape before ${them} is filled, so ${they} can't be seen; fill ${them} with primary, or draw a filled shape first`];
+}
+
+function pointsAlong(pathData) {
+  const points = [];
+  let at = [0, 0];
+  for (const [, command, written] of pathData.matchAll(/([a-zA-Z])([^a-zA-Z]*)/g)) {
+    if (command.toUpperCase() === "Z") continue;
+    const size = numbersPerPathCommand[command];
+    const numbers = (written.match(numberInAPath) ?? []).map(Number);
+    if (!size || numbers.length === 0 || numbers.length % size !== 0) return null;
+    for (let index = 0; index < numbers.length; index += size) {
+      const given = numbers.slice(index, index + size);
+      const end = command === "H" ? [given[0], at[1]] : command === "V" ? [at[0], given[0]] : given.slice(-2);
+      if (command === "A") points.push(...alongAnArc(at, given));
+      if (command === "Q" || command === "C") points.push(...sharesAlongACurve.map((share) => alongACurve([at, ...pairsOf(given)], share)));
+      if (command === "S") points.push(given.slice(0, 2));
+      points.push(end);
+      at = end;
+    }
+  }
+  return points.length > 0 ? points : null;
+}
+
+function boundsOf(shape) {
+  const corners =
+    shape.shape === "circle"
+      ? [[shape.cx - shape.r, shape.cy - shape.r], [shape.cx + shape.r, shape.cy + shape.r]]
+      : shape.shape === "rect"
+        ? [[shape.x, shape.y], [shape.x + shape.width, shape.y + shape.height]]
+        : shape.shape === "path"
+          ? pointsAlong(shape.d)
+          : null;
+  if (!corners) return null;
+  const reachOfStroke = shape.stroke && shape.stroke !== "none" ? (shape.strokeWidth ?? 1) / 2 : 0;
+  const [across, down] = [corners.map(([x]) => x), corners.map(([, y]) => y)];
+  return { left: Math.min(...across) - reachOfStroke, right: Math.max(...across) + reachOfStroke, top: Math.min(...down) - reachOfStroke, bottom: Math.max(...down) + reachOfStroke };
+}
+
+const holds = (outer, inner) => outer.left <= inner.left && outer.top <= inner.top && outer.right >= inner.right && outer.bottom >= inner.bottom;
+
+function logoProblemsIn(logo = []) {
+  const problems = [];
+  const drawn = logo.map((shape, index) => {
+    const fill = shape.fill ?? (shape.stroke ? "none" : shape.shape === "text" && index > 0 ? "primary-foreground" : "primary");
+    return { number: index + 1, fill, paints: [fill, shape.stroke ?? "none"].filter((paint) => paint !== "none"), bounds: boundsOf(shape), isSolid: (shape.opacity ?? 1) === 1, isText: shape.shape === "text" };
+  });
+  const isFilledWithItsOwnColour = ({ fill }) => fill !== "none" && !coloursOfThePage.includes(fill);
+  const unseen = drawn
+    .filter((shape, index) => shape.paints.length > 0 && shape.paints.every((paint) => coloursOfThePage.includes(paint)) && !drawn.slice(0, index).some(isFilledWithItsOwnColour))
+    .map(({ number }) => String(number));
+  if (unseen.length > 0) {
+    const [shapes, are, them, they] = unseen.length > 1 ? ["shapes", "are", "them", "they"] : ["shape", "is", "it", "it"];
+    problems.push(`${shapes} ${inWords.format(unseen)} ${are} drawn in primary-foreground or background, which only show on top of a filled shape, but no shape before ${them} is filled, so ${they} can't be seen; fill ${them} with primary, or draw a filled shape first`);
+  }
+  drawn.forEach((shape, index) => {
+    const under = shape.bounds && drawn.slice(0, index).findLast((earlier) => earlier.fill !== "none" && earlier.isSolid && earlier.bounds && holds(earlier.bounds, shape.bounds));
+    if (!under || shape.paints.length === 0 || !shape.paints.every((paint) => paint === under.fill)) return;
+    problems.push(`shape ${shape.number} is drawn in ${under.fill} on top of shape ${under.number}, which is ${under.fill} too, so it can't be seen; draw it in ${under.fill === "primary" ? "primary-foreground" : "another colour"}`);
+  });
+  const measured = drawn.filter(({ isText }) => !isText);
+  if (measured.length === 0 || measured.some(({ bounds }) => !bounds)) return problems;
+  const [left, top] = [Math.min(...measured.map(({ bounds }) => bounds.left)), Math.min(...measured.map(({ bounds }) => bounds.top))];
+  const [right, bottom] = [Math.max(...measured.map(({ bounds }) => bounds.right)), Math.max(...measured.map(({ bounds }) => bounds.bottom))];
+  const covers = `${toOneDecimal(left)} to ${toOneDecimal(right)} across and ${toOneDecimal(top)} to ${toOneDecimal(bottom)} down on the ${edgeOfTheGrid} by ${edgeOfTheGrid} grid`;
+  const offCentre = [
+    (top + bottom) / 2 < middleOfTheGrid - farthestOffCentre ? "up" : (top + bottom) / 2 > middleOfTheGrid + farthestOffCentre ? "down" : null,
+    (left + right) / 2 < middleOfTheGrid - farthestOffCentre ? "to the left" : (left + right) / 2 > middleOfTheGrid + farthestOffCentre ? "to the right" : null,
+  ].filter(Boolean);
+  if (left < 0 || top < 0 || right > edgeOfTheGrid || bottom > edgeOfTheGrid) problems.push(`the logo covers ${covers}, so part of it is outside the grid and is cut off; keep every shape between 1 and 31`);
+  else if (offCentre.length > 0) problems.push(`the logo covers ${covers}, so it sits ${offCentre.join(" and ")}; centre it on ${middleOfTheGrid}, ${middleOfTheGrid} and let it reach from about 3 to 29`);
+  else if (right - left < leastReachOfALogo && bottom - top < leastReachOfALogo) {
+    problems.push(`the logo covers only ${toOneDecimal(right - left)} by ${toOneDecimal(bottom - top)} of the ${edgeOfTheGrid} by ${edgeOfTheGrid} grid, so it looks small beside the name; let it reach from about 3 to 29`);
+  }
+  return problems;
 }
 
 function defaultChoicesIn(theme) {

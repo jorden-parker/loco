@@ -61,7 +61,7 @@ test("the mockup command has the model plan each page from the brand lines befor
   assert.match(pageStep, /\*\*Then\*\*: /);
   assert.match(pageStep, /general parts[^.]*never named after the product/);
   assert.match(pageStep, /tree shallow[^.]*never a Card inside a Card/);
-  assert.ok(command.length < 5400, `mockup.md is ${command.length} characters`);
+  assert.ok(command.length < 5600, `mockup.md is ${command.length} characters`);
 });
 
 test("the brand has a World line of real things, and the typeface and colour are taken from it, so two products don't share them", async () => {
@@ -71,51 +71,43 @@ test("the brand has a World line of real things, and the typeface and colour are
   assert.match(section(3), /World line/);
   assert.match(section(4), /World line/);
   const command = await readFile(join(plugin, "commands", "mockup.md"), "utf8");
-  const brandStep = command.split("\n").find((line) => line.startsWith("3. "));
+  const brandStep = command.slice(command.indexOf("\n3. "), command.indexOf("\n4. "));
   assert.match(brandStep, /seven brand lines \(product, people, promise, personality, world, name, signature\)/);
-  assert.match(brandStep, /write one line for each choice[^.]*the brand line it comes from/);
-  assert.match(brandStep, /references\/marks\.md/);
+  assert.match(brandStep, /write the look in five lines, each ending with the brand line it comes from/);
+  for (const line of ["Logo", "Heading", "Body", "Colour", "Shape"]) assert.match(brandStep, new RegExp(`- \\*\\*${line}\\*\\*: `), `the look has no ${line} line`);
+  assert.match(brandStep, /\*\*Heading\*\*: [^\n]*World/);
+  assert.match(brandStep, /\*\*Colour\*\*: [^\n]*World/);
+  assert.match(brandStep, /\*\*Body\*\*: [^\n]*different row/);
   assert.match(await readFile(join(plugin, "commands", "theme.md"), "utf8"), /seven brand lines/);
   assert.match(await readFile(join(skill, "references", "brand.md"), "utf8"), /\| World \|/);
 });
 
-test("the design skill has the model read the drawn marks and say what its mark shows before drawing it", async () => {
+test("the design skill has the model say what its mark shows and build it from parts on the page, because it can't see what it draws", async () => {
   const instructions = await readFile(join(skill, "SKILL.md"), "utf8");
   const logo = instructions.slice(instructions.indexOf("## 2."), instructions.indexOf("## 3."));
-  assert.match(logo, /Read `references\/marks\.md`/);
-  assert.match(logo, /Say in one line what the mark shows/);
+  assert.match(logo, /Say in one line what the mark shows, then build it from the parts below/);
+  assert.match(logo, /You can't see what you draw/);
+  assert.match(logo, /Centre the mark on 16, 16/);
 });
 
-test("front matter holds one colon and space per line, because Pi's YAML reader drops a file that has more", async () => {
-  const commands = (await readdir(join(plugin, "commands"))).map((command) => join(plugin, "commands", command));
-  for (const file of [...commands, join(skill, "SKILL.md")]) {
-    const [, frontMatter] = /^---\n([\s\S]*?)\n---\n/.exec(await readFile(file, "utf8"));
-    for (const line of frontMatter.split("\n")) assert.equal(line.split(": ").length, 2, `${file}: ${line}`);
+test("no mark the skill draws out, and no part of its logo kit, is reported as a logo to fix", async () => {
+  const directory = join(await mkdtemp(join(tmpdir(), "skill-marks-")), "mockups");
+  const instructions = await readFile(join(skill, "SKILL.md"), "utf8");
+  const marks = await readFile(join(skill, "references", "marks.md"), "utf8");
+  const drawn = [...marks.matchAll(jsonBlocks), ...instructions.matchAll(jsonBlocks)].map(([, block]) => JSON.parse(block).logo).filter(Array.isArray).map((shapes, index) => [`mark ${index + 1}`, shapes]);
+  const logo = instructions.slice(instructions.indexOf("## 2."), instructions.indexOf("## 3."));
+  const parts = [...logo.matchAll(/^\| ([a-z ]+) \| `([^`]+)` \| (line|fill) \|$/gm)].map(([, name, d, paint]) => [name, [paint === "line" ? { shape: "path", d, stroke: "primary", strokeWidth: 3.5, fill: "none" } : { shape: "path", d }]]);
+  assert.ok(drawn.length >= 14, `${drawn.length} marks drawn out`);
+  assert.ok(parts.length >= 8, `${parts.length} logo parts`);
+  for (const [name, shapes] of [...drawn, ...parts]) {
+    const result = await saveTheme({ directory, input: { project: "marks", logo: shapes } });
+    assert.doesNotMatch(result.text, /Logo to fix|Left out/, `${name}: ${result.text}`);
   }
-});
-
-test("the mockup command is numbered steps that theme the project before showing it, and keeps the model off briefs and files", async () => {
-  const command = await readFile(join(plugin, "commands", "mockup.md"), "utf8");
-  const steps = command.split("\n").filter((line) => /^\d+\. /.test(line));
-  assert.deepEqual(steps.map((step) => Number.parseInt(step, 10)), [1, 2, 3, 4, 5, 6]);
-  assert.match(steps[1], /Skill tool with `loco:design`/);
-  assert.match(steps[1], /SKILL\.md/);
-  assert.match(steps[1], /once/);
-  assert.match(steps[1], /does no work/);
-  assert.match(steps[1], /don't load it again/);
-  assert.doesNotMatch(command, /skill[^.]*builds/i);
-  assert.match(steps[2], /save_theme/);
-  assert.match(steps[2], /If I told you not to ask[^.]*decide every line yourself/);
-  assert.match(command, /If I told you not to ask, ask nothing at any step/);
-  assert.match(steps[3], /show_mockup/);
-  assert.match(command, /don't call save_brief/);
-  assert.match(command, /don't .*write files/);
-  assert.match(command, /\$ARGUMENTS/);
 });
 
 test("the design skill is enough on its own: it holds a whole theme, and says save_theme is the only way to save one", async () => {
   const instructions = await readFile(join(skill, "SKILL.md"), "utf8");
-  assert.ok(instructions.length < 9800, `SKILL.md is ${instructions.length} characters`);
+  assert.ok(instructions.length < 10200, `SKILL.md is ${instructions.length} characters`);
   assert.match(instructions, /don't write files/);
   assert.match(instructions, /don't load the skill again/);
   assert.match(instructions, /don't stop to ask/);

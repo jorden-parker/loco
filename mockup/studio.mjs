@@ -114,7 +114,7 @@ export async function startStudio({ directory, defaultProject, port = 4747 }) {
       lines.push(`Typefaces to change with save_theme: ${check.missingTypefaces.map((typeface) => `"${typeface}"`).join(", ")} isn't installed on this computer, so the next one in its list is shown. Put an installed one first.`);
     }
     if (check.screenshot && !(await writeInsideProject(directory, project, `${slug}.png`, check.screenshot))) {
-      lines.push(`Screenshot: ${join(directory, project, `${slug}.png`)}. Read it to check the design, and show an improved spec once if it looks wrong.`);
+      lines.push(`Screenshot: ${join(directory, project, `${slug}.png`)}. Read it to check the design. If it looks wrong, show an improved spec once. If it looks right, this mockup is done: give the user its links, and make no other page unless they asked for one.`);
     }
     return lines;
   }

@@ -235,6 +235,13 @@ test("a surface colour that its text can't be read on is pointed out, with what 
   assert.match(ownText.text, /muted-foreground #e7d9b5 on background #fffbeb has a contrast of 1\.\d:1/);
 });
 
+test("a contrast just under what is needed isn't rounded up to look as if it passes", async () => {
+  const directory = await newMockupsFolder();
+  const nearly = await saveTheme({ directory, input: { ...sunrise, project: "nearly", colours: { primary: "#4a7c5c", background: "#f7f5f2", foreground: "#2f3036" } } });
+  assert.match(nearly.text, /primary #4a7c5c on background #f7f5f2 has a contrast of 4\.45:1; primary is also the colour of links, which need at least 4\.5:1/);
+  assert.doesNotMatch(nearly.text, /contrast of 4\.5:1/);
+});
+
 test("a logo detail in the page's own colour with nothing filled under it is pointed out, because it can't be seen", async () => {
   const directory = await newMockupsFolder();
   const outlineWithLostDots = [
@@ -247,6 +254,33 @@ test("a logo detail in the page's own colour with nothing filled under it is poi
   const kiln = [{ shape: "path", d: "M5 29 L5 15 A11 11 0 0 1 27 15 L27 29 Z" }, { shape: "circle", cx: 16, cy: 19, r: 4.5, fill: "primary-foreground" }];
   assert.doesNotMatch((await saveTheme({ directory, input: { ...sunrise, project: "kiln", logo: kiln } })).text, /Logo to fix/);
   assert.doesNotMatch((await saveTheme({ directory, input: { ...sunrise, project: "tally" } })).text, /Logo to fix/);
+});
+
+test("a colour to fix comes with the direction to move it", async () => {
+  const directory = await newMockupsFolder();
+  const light = await saveTheme({ directory, input: { ...sunrise, project: "light", colours: { primary: "#4a7c5c", background: "#f7f5f2", foreground: "#8a8a8a" } } });
+  assert.match(light.text, /primary #4a7c5c on background #f7f5f2 [^\n]*need at least 4\.5:1, so make primary darker/);
+  assert.match(light.text, /foreground #8a8a8a on background #f7f5f2 [^\n]*needs at least 4\.5:1, so make foreground darker/);
+  const dark = await saveTheme({ directory, input: { ...sunrise, project: "dark", mode: "dark", dark: { primary: "#1f5f3a", background: "#0b0f0c", foreground: "#d7e4da" } } });
+  assert.match(dark.text, /dark: primary #1f5f3a on background #0b0f0c [^\n]*need at least 4\.5:1, so make primary lighter/);
+});
+
+test("a logo that sits off-centre or small on its grid, or hides a shape under one of the same colour, is pointed out", async () => {
+  const directory = await newMockupsFolder();
+  const cornered = [
+    { shape: "circle", cx: 12, cy: 12, r: 11 },
+    { shape: "path", d: "M6 12 L18 12", stroke: "primary", strokeWidth: 3, fill: "none" },
+  ];
+  const offCentre = await saveTheme({ directory, input: { ...sunrise, project: "cornered", logo: cornered } });
+  assert.match(offCentre.text, /Logo to fix, by calling save_theme with a new logo:/);
+  assert.match(offCentre.text, /- the logo covers 1 to 23 across and 1 to 23 down on the 32 by 32 grid, so it sits up and to the left; centre it on 16, 16 and let it reach from about 3 to 29/);
+  assert.match(offCentre.text, /- shape 2 is drawn in primary on top of shape 1, which is primary too, so it can't be seen; draw it in primary-foreground/);
+  const small = await saveTheme({ directory, input: { ...sunrise, project: "small", logo: [{ shape: "rect", x: 10, y: 11, width: 12, height: 10 }] } });
+  assert.match(small.text, /- the logo covers only 12 by 10 of the 32 by 32 grid, so it looks small beside the name; let it reach from about 3 to 29/);
+  const arched = await saveTheme({ directory, input: { ...sunrise, project: "arched", logo: [{ shape: "path", d: "M5 29 L5 15 A11 11 0 0 1 27 15 L27 29 Z" }] } });
+  assert.doesNotMatch(arched.text, /Logo to fix/);
+  const relative = await saveTheme({ directory, input: { ...sunrise, project: "relative", logo: [{ shape: "path", d: "M10 10 l4 4 l-4 4 z" }] } });
+  assert.doesNotMatch(relative.text, /Logo to fix/);
 });
 
 test("saving a theme says what it still lacks and which project to show mockups in", async () => {

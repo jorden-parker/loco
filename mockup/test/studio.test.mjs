@@ -405,6 +405,7 @@ test("showing a mockup saves a screenshot and reports layout problems in words",
     assert.match(fine.text, /Layout check: no problems/);
     const screenshotPath = join(directory, "mockups", "shop", "fine.png");
     assert.ok(fine.text.includes(screenshotPath), fine.text);
+    assert.match(fine.text, /Screenshot: [^\n]*If it looks wrong, show an improved spec once\. If it looks right, this mockup is done: give the user its links, and make no other page unless they asked for one\./);
     assert.equal((await readFile(screenshotPath)).subarray(1, 4).toString(), "PNG");
     const list = await (await fetch(`${studio.url}/mockups`)).json();
     assert.deepEqual(list.map(({ name }) => name), ["fine"]);

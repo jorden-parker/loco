@@ -23,15 +23,28 @@ Write these seven lines and show them to the user, before any visual choice. Tak
 
 ## 2. Logo
 
-The logo is the brand's one idea, drawn small. `logo` is 2 to 5 shapes on a 32 by 32 grid, drawn in order.
+The logo is the brand's one idea, drawn small. `logo` is 1 to 4 shapes on a 32 by 32 grid, drawn in order.
 
 1. Write three ideas: the thing the product handles (a receipt, a pot), what it does for its people (a check, a rising line), and the name (its first letter, or what the word means).
 2. Keep the idea only this product could have. Drop the one every product in its field uses: a lightbulb, a globe, a rocket, a gear, a plain letter in a circle.
-3. Read `references/marks.md`, in the folder beside this file, to see how 14 marks are drawn. Don't copy one.
-4. Say in one line what the mark shows ("a kiln's arch with its opening"), then draw that from simple geometry. It has to read as a silhouette in one colour and at 16 pixels wide: no stroke thinner than 2.5, no gap smaller than 3, nothing outside 1 to 31.
+3. Say in one line what the mark shows, then build it from the parts below, moved or resized. You can't see what you draw, so don't invent a long path.
 
-- Shapes: `circle` (cx, cy, r), `rect` (x, y, width, height, radius), `path` (d, in SVG commands M, L, Q, A, Z) and `text` (1 to 3 letters).
-- A shape is filled with `primary` unless you set `fill`. For an outline, set `stroke`, a `strokeWidth` of at least 2.5 and `"fill": "none"`. A shape on top of another takes `"fill": "primary-foreground"` to show.
+- Shapes: `circle` (cx, cy, r), `rect` (x, y, width, height, radius), `path` (d) and `text` (1 to 3 letters, in the heading typeface).
+- A shape is filled with `primary` unless you set `fill`. A line takes `stroke`, a `strokeWidth` of 3 to 4 and `"fill": "none"`. A detail on top of a filled shape takes `primary-foreground`, or it can't be seen.
+- Centre the mark on 16, 16 and let it reach from 3 to 29.
+
+| Part | `d` of a path | Paint |
+| --- | --- | --- |
+| check | `M6 17 L13 24 L26 9` | line |
+| arrow | `M5 16 L27 16 M18 7 L27 16 L18 25` | line |
+| rising line | `M4 24 L12 15 L18 20 L28 8` | line |
+| arch | `M5 29 L5 15 A11 11 0 0 1 27 15 L27 29 Z` | fill |
+| half disc | `M5 21 A11 11 0 0 1 27 21 Z` | fill |
+| peak | `M4 27 L16 6 L28 27 Z` | fill |
+| leaf | `M5 27 Q5 5 27 5 Q27 27 5 27 Z` | fill |
+| drop | `M16 3 L24 17 A8.5 8.5 0 1 1 8 17 Z` | fill |
+
+Also: a disc or ring (`circle`), a tile or bar (`rect`), a letter (`text`) on either.
 
 A check in a disc: `[{"shape":"circle","cx":16,"cy":16,"r":15},{"shape":"path","d":"M9 16.5 L14 21.5 L23 11","stroke":"primary-foreground","strokeWidth":3.5,"fill":"none"}]`
 
@@ -117,10 +130,11 @@ Read `theme.json` in the project's folder in the mockups folder, then send only 
 
 ## Going deeper
 
-Read only the one you need, from the same `references` folder:
+Read only the one you need, from the `references` folder beside this file:
 
 - `references/brand.md`: the brand lines, and what each personality means for the look
-- `references/logos.md`: the kinds of logo, from the brand's idea to a mark, and how to test it
+- `references/logos.md`: the kinds of logo, and how to test a mark
+- `references/marks.md`: 14 marks drawn out
 - `references/typography.md`: more typefaces, and pairing them
 - `references/colour.md`: a palette from one colour, contrast, dark mode
 - `references/themes.md`: every field of save_theme
