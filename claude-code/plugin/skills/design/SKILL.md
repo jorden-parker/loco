@@ -50,7 +50,7 @@ A check in a disc: `[{"shape":"circle","cx":16,"cy":16,"r":15},{"shape":"path","
 
 ## 3. Typefaces
 
-The typeface is the brand's voice. Pick `fonts.heading` from the row whose lettering is on the World line's things, in the tone of the Personality line. Never the system font. Pick `fonts.body` for easy reading, from a different row marked "body". Copy a list whole.
+Pick `fonts.heading` from the row whose lettering is on the World line's things, in the tone of the Personality line. Never the system font. Pick `fonts.body` for easy reading, from a different row marked "body". Copy a list whole.
 
 | Character, and where it is seen | font-family list | Use |
 | --- | --- | --- |
@@ -75,7 +75,7 @@ The typeface is the brand's voice. Pick `fonts.heading` from the row whose lette
 
 ## 4. Colours
 
-Colour is the brand's mood. Choose three colours as hex. The tool works out every other colour from them, so set no other token.
+Choose three colours as hex. The tool works out every other colour from them, so set no other token.
 
 - `primary`, the brand colour of buttons, links and the active item. Take the hue from a thing on the World line and name it ("stamp-pad red", "kiln clay"), not from habit. Hues that suit each field:
   - money, law, health: navy, plum, oxblood, deep green
@@ -125,10 +125,10 @@ Call save_theme once with the brand and all the choices. This example is Kiln: t
 Then read the result, and do what it says:
 
 - "Brand first" or "Brand to fix": call save_theme again with those brand lines, written for this product.
-- "Colours to fix", "Logo to fix" or "Left out": call save_theme again with only those values, corrected.
+- "Colours to fix", "Typefaces to fix", "Logo to fix" or "Left out": call save_theme again with only those values, corrected.
 - "Still missing": call save_theme again with only the missing part.
 - Then show a page: call show_mockup with the project the result names.
-- If show_mockup lists "Accessibility problems to fix" with two colours, those two are too close. Call save_theme with a darker `primary` or `foreground` (lighter in dark mode), and show the page again.
+- If show_mockup lists "Accessibility problems to fix" with two colours, those two are too close. If one is your `primary`, call save_theme with a darker `primary`. If not, it is text mixed from `foreground`: send a darker `foreground` (lighter in dark mode). Then show the page again.
 
 ## Change a theme
 
@@ -140,4 +140,4 @@ Read `theme.json` in the project's folder in the mockups folder, then send only 
 
 ## Going deeper
 
-Read only the one you need, in the `references` folder beside this file: `references/brand.md` (what each personality means for the look), `references/logos.md` (kinds of logo, testing a mark), `references/marks.md` (14 marks drawn out), `references/typography.md` (more typefaces, pairing them), `references/colour.md` (a palette from one colour, dark mode), `references/themes.md` (every field of save_theme), `references/directions.md` (four finished brands).
+Read only the one you need, in the `references` folder beside this file: `references/brand.md` (personality and the look), `references/logos.md` (kinds of logo, testing a mark), `references/marks.md` (14 marks drawn out), `references/typography.md` (more typefaces, pairing), `references/colour.md` (palettes, dark mode), `references/themes.md` (every field of save_theme), `references/directions.md` (four finished brands).

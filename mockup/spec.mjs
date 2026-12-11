@@ -83,6 +83,7 @@ export function toolDescription(directory) {
 function withBalancedBrackets(text) {
   const expectedClosers = [];
   let balanced = "";
+  let extraClosersAfterElements = 0;
   let isInString = false;
   const dropTrailingComma = () => {
     balanced = balanced.replace(/,\s*$/, "");
@@ -106,6 +107,7 @@ function withBalancedBrackets(text) {
       const closesAnElementEarly = character === "}" && expected === "}" && enclosing !== "}" && aKeyFollows;
       const isStrayBetweenItems = character === "}" && expected === "]" && /^\s*(,\s*\{|\])/.test(rest);
       const isStrayBetweenMembers = character === "]" && expected === "}" && aKeyFollows;
+      if (isStrayBetweenItems) extraClosersAfterElements++;
       if (!expectedClosers.includes(character) || closesAnElementEarly || isStrayBetweenItems || isStrayBetweenMembers) continue;
       dropTrailingComma();
       while (expectedClosers.at(-1) !== character) balanced += expectedClosers.pop();
@@ -116,7 +118,7 @@ function withBalancedBrackets(text) {
   }
   if (isInString) balanced += '"';
   dropTrailingComma();
-  return balanced + expectedClosers.reverse().join("");
+  return { balanced: balanced + expectedClosers.reverse().join(""), extraClosersAfterElements };
 }
 
 function withRepeatedChildrenMerged(value) {
@@ -136,8 +138,13 @@ function parsedKeepingRepeatedChildren(text) {
 }
 
 function parseLeniently(text) {
-  const balanced = withBalancedBrackets(text);
-  for (const [candidate, repair] of [[text, null], [balanced, "had mismatched brackets or commas, which were repaired; check the nesting came out as you meant"]]) {
+  const { balanced, extraClosersAfterElements } = withBalancedBrackets(text);
+  const [elements, were, lists, them] = extraClosersAfterElements > 1 ? ["elements", "were", "lists they were", "them"] : ["an element", "was", "list it was", "it"];
+  const whatWasRepaired =
+    extraClosersAfterElements > 0
+      ? `had ${extraClosersAfterElements} extra } after ${elements}, which ${were} ignored, so the children ${lists} in stayed open and what follows is still inside ${them}; a children list closes with ]}, and nothing comes after an element's props but children`
+      : "had mismatched brackets or commas, which were repaired; check the nesting came out as you meant";
+  for (const [candidate, repair] of [[text, null], [balanced, whatWasRepaired]]) {
     try {
       return { value: parsedKeepingRepeatedChildren(candidate), repair };
     } catch {}
@@ -148,7 +155,7 @@ function parseLeniently(text) {
     const breakAt = Number(/position (\d+)/.exec(error.message)?.[1]);
     const lastWholePart = Math.max(balanced.lastIndexOf("}", breakAt - 1), balanced.lastIndexOf("]", breakAt - 1));
     try {
-      const value = parsedKeepingRepeatedChildren(withBalancedBrackets(balanced.slice(0, lastWholePart + 1)));
+      const value = parsedKeepingRepeatedChildren(withBalancedBrackets(balanced.slice(0, lastWholePart + 1)).balanced);
       const leavesAnElementOpen = /^\s*,\s*\{/.test(balanced.slice(lastWholePart + 1));
       const cause = leavesAnElementOpen ? ": the next element starts there, but the one before it was never closed. An element with no children ends }}, and one with children ends ]}, before the comma. So" : ", so";
       return { value, repair: `broke after ${JSON.stringify(balanced.slice(Math.max(0, lastWholePart - 40), lastWholePart + 1))}${cause} everything after that was left out; send the whole spec again as strict JSON to show the rest` };
@@ -198,7 +205,9 @@ function asKnownComponent(element, unknownTypes) {
   const isAField = !hasChildren && typeof label === "string" && (inputTypes.includes(String(element.type).toLowerCase()) || "placeholder" in (element.props ?? element));
   const shownAs = hasChildren ? "is shown as a plain column" : isAField ? "is shown as an Input" : words ? "is shown as plain text" : "was left out";
   const whatHappened = `${JSON.stringify(element.type)} isn't a component, so it ${shownAs}`;
-  unknownTypes.set(whatHappened, { count: (unknownTypes.get(whatHappened)?.count ?? 0) + 1, nearest: nearestComponentTo(element.type) });
+  const nearest = nearestComponentTo(element.type);
+  const holdsOthers = (componentDefinitions[nearest]?.slots ?? []).length > 0;
+  unknownTypes.set(whatHappened, { count: (unknownTypes.get(whatHappened)?.count ?? 0) + 1, nearest: hasChildren && !holdsOthers ? "Grid to put what it holds side by side, or Stack for one under another" : nearest });
   if (hasChildren) return { type: "Stack", props: {}, children: element.children };
   if (isAField) return { type: "Input", props: { label, placeholder: element.props?.placeholder ?? element.placeholder, type: inputTypes.find((type) => type === String(element.type).toLowerCase()) } };
   return words ? { type: "Text", props: { text: words } } : null;
@@ -339,6 +348,8 @@ const fillerData = /\b(lorem ipsum|john doe|jane doe|john smith|(item|user|optio
 const mostDesignProblems = 6;
 const mostColumnsOfANarrowTable = 3;
 const mostStatsInARow = 4;
+const fewestTablesThatRepeat = 3;
+const timesInWords = ["three", "four", "five", "six"];
 const eitherOf = new Intl.ListFormat("en-GB", { type: "disjunction" });
 const allOf = new Intl.ListFormat("en-GB", { type: "conjunction" });
 const quoted = (labels) => labels.map((label) => `"${label}"`).join(", ");
@@ -350,6 +361,7 @@ function designProblems(spec) {
   const stretchedFields = [];
   const pageTitleHeadings = [];
   const numberCards = [];
+  const tablesByTheirColumns = new Map();
   const statsInCards = new Map();
   const visited = new Set();
   let hasPageHeader = false;
@@ -367,6 +379,7 @@ function designProblems(spec) {
     }
     if (type === "Card" && props.title && inside.length > 0 && inside.every((element) => element.type === "Text") && numberAlone.test(inside[0].props.text)) numberCards.push(props.title);
     if (type === "Table" && [1, 2].includes(props.rows.length)) problems.push(`the Table has only ${props.rows.length} row${props.rows.length > 1 ? "s" : ""}; show 5 to 8 realistic rows`);
+    if (type === "Table") tablesByTheirColumns.set(props.columns.join("|"), [...(tablesByTheirColumns.get(props.columns.join("|")) ?? []), cardAround ?? props.columns[0]]);
     if (type === "Table" && columnsShared > 1 && props.columns.length > mostColumnsOfANarrowTable) {
       problems.push(`the Table starting with "${props.columns[0]}" has ${props.columns.length} columns in a Grid of ${columnsShared} columns, which cuts its last columns off; give a Table of more than ${mostColumnsOfANarrowTable} columns the full width`);
     }
@@ -400,6 +413,11 @@ function designProblems(spec) {
   visit(spec.root, false, 1);
   for (const [cardTitle, count] of statsInCards) {
     problems.push(`the Card "${cardTitle}" holds ${count} Stat, and a Stat is a card already, which draws boxes inside a box; take the Card "${cardTitle}" away and leave its Stat in a Grid, straight on the page`);
+  }
+  for (const titles of tablesByTheirColumns.values()) {
+    if (titles.length < fewestTablesThatRepeat) continue;
+    const times = timesInWords[titles.length - fewestTablesThatRepeat] ?? `${titles.length}`;
+    problems.push(`${titles.length} Tables (${quoted(titles)}) have the same columns, so the page shows one kind of list ${times} times; make them one Table with Tabs or a Status column to tell them apart, or keep only the one the page is for`);
   }
   if (numberCards.length === 1) problems.push(`the Card ${quoted(numberCards)} shows a number as plain text; use a Stat (label, value, change, trend) in its place`);
   if (numberCards.length > 1) problems.push(`the Cards ${quoted(numberCards)} show a number as plain text; use a Stat (label, value, change, trend) in their place`);

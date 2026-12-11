@@ -26,6 +26,8 @@ const nearWhite = "#fafafa";
 const lightestDarkSurface = "#2c2c30";
 const darkestLightSurface = 0.4;
 const leastContrast = { text: 4.5 };
+const percentOfTextInSecondaryText = 72;
+const percentOfTextInAMutedSurface = 6;
 const surfacesWithText = ["card", "popover", "muted", "secondary", "accent", "sidebar"];
 const seedColours = ["primary", "background", "foreground"];
 const defaultSansFamilies = ["inter", "system-ui", "-apple-system", "blinkmacsystemfont", "segoe ui", "roboto", "arial", "helvetica", "helvetica neue", "open sans", "sf pro", "sf pro text", "sf pro display", "ui-sans-serif", "sans-serif"];
@@ -119,9 +121,27 @@ function isDefaultBlue(hex) {
 const halfwayToWhite = (hex) => `#${channelsOf(hex).map((channel) => Math.round((channel + 255) / 2).toString(16).padStart(2, "0")).join("")}`;
 const readableInTheDark = (hex) => (contrastBetween(hex, lightestDarkSurface) >= leastContrast.text ? hex : readableInTheDark(halfwayToWhite(hex)));
 
-function contrastBetween(first, second) {
-  const [lighter, darker] = [luminanceOf(first), luminanceOf(second)].sort((one, other) => other - one);
+function contrastOfLuminances(first, second) {
+  const [lighter, darker] = [first, second].sort((one, other) => other - one);
   return (lighter + 0.05) / (darker + 0.05);
+}
+
+const contrastBetween = (first, second) => contrastOfLuminances(luminanceOf(first), luminanceOf(second));
+
+function luminanceOfAMix(first, second, percentOfFirst) {
+  const [one, other] = [oklabOf(first), oklabOf(second)];
+  const [lightness, greenToRed, blueToYellow] = one.map((value, index) => (value * percentOfFirst + other[index] * (100 - percentOfFirst)) / 100);
+  const [long, medium, short] = [
+    lightness + 0.3963377774 * greenToRed + 0.2158037573 * blueToYellow,
+    lightness - 0.1055613458 * greenToRed - 0.0638541728 * blueToYellow,
+    lightness - 0.0894841775 * greenToRed - 1.291485548 * blueToYellow,
+  ].map((cubeRoot) => cubeRoot ** 3);
+  const [red, green, blue] = [
+    4.0767416621 * long - 3.3077115913 * medium + 0.2309699292 * short,
+    -1.2684380046 * long + 2.6097574011 * medium - 0.3413193965 * short,
+    -0.0041960863 * long - 0.7034186147 * medium + 1.707614701 * short,
+  ].map((channel) => Math.min(1, Math.max(0, channel)));
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
 }
 
 const readableOn = (colour) => (contrastBetween(colour, nearBlack) >= contrastBetween(colour, "#ffffff") ? nearBlack : "#ffffff");
@@ -165,7 +185,8 @@ function brandProblemsIn(brand, project) {
   const whatItIs = (brand.personality ?? "").toLowerCase().split(/\bnot\b/)[0];
   const claimedByEveryone = adjectivesEveryProductClaims.filter((adjective) => new RegExp(`\\b${adjective}\\b`).test(whatItIs));
   const thingsInItsWorld = (brand.world ?? "").split(/,|;|\band\b/).filter((thing) => thing.trim() !== "").length;
-  const wrongWithItsName = brand.name && whatIsWrongWithTheName(brand.name);
+  const isMoreThanOneWord = /[a-z][A-Z]|\S[\s-]+\S/.test(brand.name ?? "");
+  const wrongWithItsName = brand.name && (whatIsWrongWithTheName(brand.name) ?? (isMoreThanOneWord ? "is more than one word; unless the user chose it, give the product one short word that hints at what it promises" : null));
   return [
     copiedLines.length > 0 && `${allOf.format(copiedLines)} ${copiedLines.length > 1 ? "are the example's lines" : "is the example's line"}, about a pottery studio; write this product's own`,
     claimedByEveryone.length > 0 && `brand.personality has ${allOf.format(claimedByEveryone.map((adjective) => `"${adjective}"`))}, which every product claims; give three adjectives a competitor couldn't also claim`,
@@ -278,12 +299,24 @@ function contrastWarnings(theme) {
       ["muted-foreground", "background", leastContrast.text, `text needs at least ${leastContrast.text}:1`, "muted-foreground" in given],
       ...surfacesWithText.map((surface) => [`${surface}-foreground` in given ? `${surface}-foreground` : "foreground", surface, leastContrast.text, `text needs at least ${leastContrast.text}:1`, surface in given]),
     ];
-    return checks
+    const secondaryTextIsWorkedOut = !("muted-foreground" in given) && !("muted" in given) && ("foreground" in given || "background" in given);
+    const onAMutedSurface = contrastOfLuminances(
+      luminanceOfAMix(palette.foreground, palette.background, percentOfTextInSecondaryText),
+      luminanceOfAMix(palette.foreground, palette.background, percentOfTextInAMutedSurface),
+    );
+    const secondaryTextIsFaint = secondaryTextIsWorkedOut && contrastBetween(palette.foreground, palette.background) >= leastContrast.text && onAMutedSurface < leastContrast.text;
+    const tooFaint = secondaryTextIsFaint
+      ? [
+          `${prefix}secondary text is mixed from foreground ${palette.foreground} and background ${palette.background}, and on a muted surface it has a contrast of ${contrastShortOf(onAMutedSurface, leastContrast.text)}:1; text needs at least ${leastContrast.text}:1, so make foreground ${luminanceOf(palette.foreground) < luminanceOf(palette.background) ? "darker" : "lighter"}`,
+        ]
+      : [];
+    const tooClose = checks
       .filter(([first, second, least, , applies]) => applies && contrastBetween(palette[first], palette[second]) < least)
       .map(([first, second, least, need]) => {
         const direction = second === "background" ? `, so make ${first} ${luminanceOf(palette[first]) < luminanceOf(palette[second]) ? "darker" : "lighter"}` : "";
         return `${prefix}${first} ${palette[first]} on ${second} ${palette[second]} has a contrast of ${contrastShortOf(contrastBetween(palette[first], palette[second]), least)}:1; ${need}${direction}`;
       });
+    return [...tooClose, ...tooFaint];
   });
 }
 
@@ -360,6 +393,7 @@ function boundsOf(shape) {
   return { left: Math.min(...across) - reachOfStroke, right: Math.max(...across) + reachOfStroke, top: Math.min(...down) - reachOfStroke, bottom: Math.max(...down) + reachOfStroke };
 }
 
+const widestHalfStroke = 2;
 const holds = (outer, inner) => outer.left <= inner.left && outer.top <= inner.top && outer.right >= inner.right && outer.bottom >= inner.bottom;
 
 function logoProblemsIn(logo = []) {
@@ -380,6 +414,16 @@ function logoProblemsIn(logo = []) {
     const under = shape.bounds && drawn.slice(0, index).findLast((earlier) => earlier.fill !== "none" && earlier.isSolid && earlier.bounds && holds(earlier.bounds, shape.bounds));
     if (!under || shape.paints.length === 0 || !shape.paints.every((paint) => paint === under.fill)) return;
     problems.push(`shape ${shape.number} is drawn in ${under.fill} on top of shape ${under.number}, which is ${under.fill} too, so it can't be seen; draw it in ${under.fill === "primary" ? "primary-foreground" : "another colour"}`);
+  });
+  drawn.forEach((shape, index) => {
+    const filledBefore = drawn.slice(0, index).filter((earlier) => isFilledWithItsOwnColour(earlier) && earlier.bounds);
+    const showsOnlyOnAFill = shape.paints.length > 0 && shape.paints.every((paint) => coloursOfThePage.includes(paint));
+    const withRoomForAStroke = ({ left, top, right, bottom }) => ({ left: left - widestHalfStroke, top: top - widestHalfStroke, right: right + widestHalfStroke, bottom: bottom + widestHalfStroke });
+    if (!showsOnlyOnAFill || !shape.bounds || filledBefore.length === 0 || filledBefore.some((earlier) => holds(withRoomForAStroke(earlier.bounds), shape.bounds))) return;
+    const { number, bounds } = filledBefore.at(-1);
+    problems.push(
+      `shape ${shape.number} is drawn in ${shape.paints[0]}, which only shows on top of a filled shape, but it reaches outside shape ${number} (${toOneDecimal(bounds.left)} to ${toOneDecimal(bounds.right)} across, ${toOneDecimal(bounds.top)} to ${toOneDecimal(bounds.bottom)} down), so part of it can't be seen; keep it inside shape ${number}`,
+    );
   });
   const measured = drawn.filter(({ isText }) => !isText);
   if (measured.length === 0 || measured.some(({ bounds }) => !bounds)) return problems;
@@ -404,6 +448,14 @@ function defaultChoicesIn(theme) {
     firstHeadingFamily && defaultSansFamilies.includes(firstHeadingFamily.toLowerCase()) && `the heading typeface ${firstHeadingFamily} is the default sans of most apps`,
     ...Object.keys(palettes).map((field) => theme[field]?.primary && isDefaultBlue(theme[field].primary) && `primary ${theme[field].primary} is the default blue of most apps`),
   ].filter(Boolean);
+}
+
+const typefacesForHeadingsOnly = ["futura", "din alternate", "didot", "rockwell", "superclarendon", "american typewriter", "bradley hand"];
+
+function typefaceProblemsIn(theme) {
+  const [bodyFamily] = (theme.fonts?.body ?? "").split(",").map((family) => family.trim().replace(/^['"]|['"]$/g, ""));
+  if (!typefacesForHeadingsOnly.includes(bodyFamily.toLowerCase())) return [];
+  return [`fonts.body ${bodyFamily} is a typeface for headings, tiring to read in paragraphs and tables; give fonts.body a list the design skill marks body, and use ${bodyFamily} for fonts.heading if it suits the brand`];
 }
 
 const theSkillsExample = { primary: "#a8481f", background: "#f6efe6", heading: "rockwell", body: "seravek" };
@@ -463,10 +515,10 @@ function completePalette(seeds, isDarkMode) {
   workOut("card", isDarkSurface ? tintOfText(6) : "color-mix(in oklab,white 70%,var(--background))");
   workOut("popover", "var(--card)");
   for (const token of ["card-foreground", "popover-foreground", "secondary-foreground", "accent-foreground", "sidebar-foreground"]) workOut(token, "var(--foreground)");
-  workOut("muted", tintOfText(6));
-  workOut("secondary", tintOfText(6));
+  workOut("muted", tintOfText(percentOfTextInAMutedSurface));
+  workOut("secondary", tintOfText(percentOfTextInAMutedSurface));
   workOut("accent", tintOfText(9));
-  workOut("muted-foreground", tintOfText(72));
+  workOut("muted-foreground", tintOfText(percentOfTextInSecondaryText));
   for (const token of ["border", "input", "sidebar-border"]) workOut(token, tintOfText(14));
   workOut("sidebar", "color-mix(in oklab,var(--primary) 4%,var(--background))");
   return palette;
@@ -528,6 +580,7 @@ export async function saveTheme({ directory, input, defaultProject }) {
   const logoProblems = logoProblemsIn(theme.logo);
   const copied = copiedFromTheSkillsExample(theme);
   const brandProblems = brandProblemsIn(theme.brand, project);
+  const typefaceProblems = typefaceProblemsIn(theme);
   const warnsOfASurface = warnings.some((warning) => surfacesWithText.some((surface) => warning.includes(` on ${surface} `)));
   return {
     isError: false,
@@ -542,6 +595,7 @@ export async function saveTheme({ directory, input, defaultProject }) {
       ...(defaultChoices.length > 0
         ? [`Looks like every other app, so change this unless the user asked for exactly it:\n${defaultChoices.map((choice) => `- ${choice}`).join("\n")}\nFollowing the design skill's page (load it once if you haven't), pick a heading typeface with character and a hue that comes from the product, and call save_theme again with only those.`]
         : []),
+      ...(typefaceProblems.length > 0 ? [`Typefaces to fix, by calling save_theme with fonts:\n${typefaceProblems.map((problem) => `- ${problem}`).join("\n")}`] : []),
       ...(logoProblems.length > 0 ? [`Logo to fix, by calling save_theme with a new logo:\n${logoProblems.map((problem) => `- ${problem}`).join("\n")}`] : []),
       ...(copied.length > 0 ? [`Copied from the design skill's example, so change it:\n${copied.map((choice) => `- ${choice}`).join("\n")}`] : []),
       ...(missing.length > 0 ? [`Still missing: ${missing.join(", ")}. Send ${missing.length > 1 ? "them" : "it"} in another save_theme call, and nothing else.`] : []),

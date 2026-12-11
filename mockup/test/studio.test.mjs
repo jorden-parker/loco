@@ -127,6 +127,34 @@ test("a page in an app frame with no PageHeader is pointed out, and a page with 
   assert.equal(designProblemsOf(card("Sign in", text("Welcome back"))), "");
 });
 
+test("an invented component that holds others is answered with Grid or Stack, not with a part that holds nothing", () => {
+  const stat = (label) => ({ type: "Stat", props: { label, value: "4" } });
+  const report = prepareSpec({ type: "Card", props: { title: "Today" }, children: [{ type: "StatGroup", props: { count: 2 }, children: [stat("Paid"), stat("Overdue")] }, { type: "Row", children: [stat("Sent"), stat("Draft")] }] }).notes.join("\n");
+  assert.match(report, /"StatGroup" isn't a component, so it is shown as a plain column; use Grid to put what it holds side by side, or Stack for one under another$/m);
+  assert.match(report, /"Row" isn't a component, so it is shown as a plain column; use Grid to put what it holds side by side, or Stack for one under another$/m);
+});
+
+test("an extra } after an element is ignored, and the answer says so and how a children list closes", () => {
+  const spec =
+    '{"type":"AppShell","props":{"appName":"Due","nav":["Home"]},"children":[{"type":"PageHeader","props":{"title":"Home"}},{"type":"Card","props":{"title":"Overdue"},"children":[{"type":"Text","props":{"text":"None"}}},{"type":"Card","props":{"title":"Paid"},"children":[{"type":"Text","props":{"text":"All"}}]}]}';
+  const { notes, problems, design } = prepareSpec(spec);
+  assert.deepEqual(problems, []);
+  assert.ok(notes.includes("the spec's JSON had 1 extra } after an element, which was ignored, so the children list it was in stayed open and what follows is still inside it; a children list closes with ]}, and nothing comes after an element's props but children"), notes.join("\n"));
+  assert.match(design.join("\n"), /the Card "Paid" is inside the Card "Overdue"/);
+  const twice = spec.replace('"props":{"text":"All"}}]}', '"props":{"text":"All"}}},{"type":"Text","props":{"text":"More"}}]}');
+  assert.match(prepareSpec(twice).notes.join("\n"), /had 2 extra } after elements, which were ignored, so the children lists they were in stayed open and what follows is still inside them; a children list closes with \]\}/);
+});
+
+test("three or more Tables with the same columns are pointed out, because the page says one thing several times", () => {
+  const invoices = (title) => card(title, { type: "Table", props: { columns: ["Invoice", "Client", "Amount", "Status"], rows: ["Acme Ltd", "Globex", "Northwind Traders", "Initech", "Umbrella Co"].map((client) => ["INV-1042", client, "$1,200", "Paid"]) } });
+  const page = (...children) => ({ type: "AppShell", props: { appName: "Due", nav: ["Home", "Invoices"] }, children: [{ type: "PageHeader", props: { title: "Home" } }, ...children] });
+  assert.equal(
+    designProblemsOf(page(invoices("Overdue"), invoices("Due this week"), invoices("Pending"))),
+    '3 Tables ("Overdue", "Due this week", "Pending") have the same columns, so the page shows one kind of list three times; make them one Table with Tabs or a Status column to tell them apart, or keep only the one the page is for',
+  );
+  assert.equal(designProblemsOf(page(invoices("Overdue"), invoices("Recently paid"))), "");
+});
+
 test("an app name that is a description with Flow, Hub, Pro, App or -ify on the end is pointed out", () => {
   const page = (appName) => ({ type: "AppShell", props: { appName, nav: ["Invoices", "Clients"] }, children: [{ type: "PageHeader", props: { title: "Invoices" } }] });
   for (const name of ["InvoiceFlow", "invoice-flow", "Invoice Hub", "PlumbPro", "Habitify"]) {

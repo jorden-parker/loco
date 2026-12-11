@@ -61,7 +61,8 @@ test("the mockup command has the model plan each page from the brand lines befor
   assert.match(pageStep, /\*\*Then\*\*: /);
   assert.match(pageStep, /general parts[^.]*never named after the product/);
   assert.match(pageStep, /tree shallow[^.]*never a Card inside a Card/);
-  assert.ok(command.length < 5600, `mockup.md is ${command.length} characters`);
+  assert.match(pageStep, /Nothing else comes after props, and a children list closes with `\]\}`/);
+  assert.ok(command.length < 5800, `mockup.md is ${command.length} characters`);
 });
 
 test("the brand has a World line of real things, and the typeface and colour are taken from it, so two products don't share them", async () => {
@@ -181,4 +182,15 @@ test("the commands have the model send the brand lines to save_theme as its bran
   assert.match(brandStep, /call save_theme with the seven lines as its `brand`/);
   assert.match(await readFile(join(plugin, "commands", "theme.md"), "utf8"), /seven lines as its `brand`/);
   assert.match(await readFile(join(skill, "references", "themes.md"), "utf8"), /\| `brand` \|/);
+});
+
+test("the tool knows which of the skill's typefaces are for headings only, so one set as the body is reported", async () => {
+  const instructions = await readFile(join(skill, "SKILL.md"), "utf8");
+  const rows = [...instructions.matchAll(/^\| [^|]+ \| `([^`]+)` \| ([a-z, ]+) \|$/gm)].map(([, families, use]) => ({ families, use: use.trim() }));
+  assert.ok(rows.length >= 14, `only ${rows.length} typeface rows`);
+  const directory = join(await mkdtemp(join(tmpdir(), "skill-faces-")), "mockups");
+  for (const [index, { families, use }] of rows.entries()) {
+    const result = await saveTheme({ directory, input: { project: `face-${index}`, fonts: { heading: "Charter, serif", body: families } } });
+    assert.equal(/Typefaces to fix/.test(result.text), use === "heading", `${families} (${use}): ${result.text}`);
+  }
 });

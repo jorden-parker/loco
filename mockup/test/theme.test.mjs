@@ -398,3 +398,40 @@ test("brand lines copied from the tool's own examples are pointed out, and so is
   assert.match(text, /- brand\.people and brand\.world are the example's lines, about a pottery studio; write this product's own/);
   assert.match(text, new RegExp(`- brand\\.name "${exampleOf("name")}" is the name in an example of these instructions; unless the user chose it, give the product one short word of its own that hints at what it promises, and keep project "bakery"`));
 });
+
+test("a logo detail that reaches outside the filled shape under it is pointed out, because that part can't be seen", async () => {
+  const directory = await newMockupsFolder();
+  const tile = { shape: "rect", x: 8, y: 12, width: 16, height: 16, radius: 4 };
+  const detail = (d) => ({ shape: "path", d, stroke: "primary-foreground", strokeWidth: 3, fill: "none" });
+  const reachingOut = await saveTheme({ directory, input: { project: "invoices", ...sunrise, logo: [tile, detail("M14 13 L22 8 L22 22 Z")] } });
+  assert.match(reachingOut.text, /Logo to fix[^\n]*\n(- [^\n]*\n)*- shape 2 is drawn in primary-foreground, which only shows on top of a filled shape, but it reaches outside shape 1 \(8 to 24 across, 12 to 28 down\), so part of it can't be seen; keep it inside shape 1/);
+  const inside = await saveTheme({ directory, input: { project: "invoices", logo: [tile, detail("M12 20 L15 23 L20 16")] } });
+  assert.doesNotMatch(inside.text, /reaches outside/);
+});
+
+test("a typeface made for headings is pointed out when it is set as the body", async () => {
+  const directory = await newMockupsFolder();
+  const typewritten = await saveTheme({ directory, input: { project: "invoices", ...sunrise, fonts: { heading: "Seravek, 'Gill Sans', sans-serif", body: "'American Typewriter', 'Courier New', monospace" } } });
+  assert.match(typewritten.text, /Typefaces to fix, by calling save_theme with fonts:\n- fonts\.body American Typewriter is a typeface for headings, tiring to read in paragraphs and tables; give fonts\.body a list the design skill marks body, and use American Typewriter for fonts\.heading if it suits the brand/);
+  const swapped = await saveTheme({ directory, input: { project: "invoices", fonts: { heading: "'American Typewriter', 'Courier New', monospace", body: "Seravek, 'Gill Sans', sans-serif" } } });
+  assert.doesNotMatch(swapped.text, /Typefaces to fix/);
+});
+
+test("a brand name of more than one word is pointed out", async () => {
+  const directory = await newMockupsFolder();
+  for (const name of ["BakeBoard", "Bake Board", "bake-board"]) {
+    const { text } = await saveTheme({ directory, input: { project: "bakery", brand: { ...crumb, name }, ...sunrise } });
+    assert.ok(text.includes(`- brand.name "${name}" is more than one word; unless the user chose it, give the product one short word that hints at what it promises, and keep project "bakery"`), text);
+  }
+  assert.doesNotMatch((await saveTheme({ directory, input: { project: "bakery", brand: { name: "Crumb" } } })).text, /Brand to fix/);
+});
+
+test("a text colour too grey for the secondary text mixed from it is pointed out when the theme is saved, with the direction", async () => {
+  const directory = await newMockupsFolder();
+  const grey = await saveTheme({ directory, input: { project: "invoices", ...sunrise, colours: { primary: "#1e73be", background: "#fdfbf8", foreground: "#4a4a4a" } } });
+  assert.match(grey.text, /Colours to fix[^\n]*\n(- [^\n]*\n)*- secondary text is mixed from foreground #4a4a4a and background #fdfbf8, and on a muted surface it has a contrast of 3\.[89]\d?:1; text needs at least 4\.5:1, so make foreground darker/);
+  const nearBlack = await saveTheme({ directory, input: { project: "invoices", colours: { foreground: "#2b1d16" } } });
+  assert.doesNotMatch(nearBlack.text, /secondary text/);
+  const dim = await saveTheme({ directory, input: { project: "night", ...sunrise, mode: "dark", dark: { primary: "#4ade80", background: "#0b0f0c", foreground: "#8a8f8b" } } });
+  assert.match(dim.text, /- dark: secondary text is mixed from foreground #8a8f8b and background #0b0f0c, and on a muted surface it has a contrast of [0-9.]+:1; text needs at least 4\.5:1, so make foreground lighter/);
+});
