@@ -11,7 +11,7 @@ const unattended = "Don't ask me anything first; choose the look yourself.";
 const ownSettingNames = ["only", "out", "samples"];
 const sampleName = /^[a-z0-9-]+$/;
 const showMockupTool = /show_mockup$/;
-const shownMockup = /^Showing (?:only the first part of )?"[^"]*" at \S+\/#([a-z0-9-]+)\/([a-z0-9-]+)/;
+const shownMockup = /^Showing (?:only the first part of )?"[^"]*" at \S+\/#([a-z0-9-]+)\/([a-z0-9-]+)/m;
 const librarySpec = `# Bookshelf
 
 A lending desk app for a small public library, used by two or three staff on a desktop computer.

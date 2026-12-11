@@ -136,7 +136,9 @@ export async function startStudio({ directory, defaultProject, port = 4747 }) {
     const projectsOwn = await projectStyle(projectSlug);
     const chosenTheme = [theme, prepared.theme, projectsOwn.theme].find((candidate) => themeNames.includes(candidate)) ?? "neutral";
     const chosenLook = [look, prepared.look, projectsOwn.look].find((candidate) => lookNames.includes(candidate)) ?? "classic";
-    const refusal = await writeInsideProject(directory, projectSlug, `${slug}.json`, savedFileFor(prepared.spec, chosenTheme, chosenLook));
+    const file = savedFileFor(prepared.spec, chosenTheme, chosenLook);
+    const changedNothing = String(await readInsideProject(directory, projectSlug, `${slug}.json`)) === file;
+    const refusal = await writeInsideProject(directory, projectSlug, `${slug}.json`, file);
     if (refusal) return { isError: true, text: `The mockup was not saved: ${refusal}` };
     const names = (await listProject(directory, projectSlug)).sort((first, second) => second.updated - first.updated).map((mockup) => mockup.name);
     const repairs = prepared.notes.length > 0 ? [`Repaired while showing it:\n${prepared.notes.slice(0, 8).map((note) => `- ${note}`).join("\n")}`] : [];
@@ -144,6 +146,7 @@ export async function startStudio({ directory, defaultProject, port = 4747 }) {
     return {
       isError: false,
       text: [
+        ...(changedNothing ? [`Nothing changed: this is the spec "${slug}" already had, so what is listed below is the same as before.`] : []),
         ...(prepared.isCutShort
           ? [`Showing only the first part of "${slug}" at ${url}/#${projectSlug}/${slug} (saved to ${join(directory, projectSlug, `${slug}.json`)}): the rest of its spec could not be read and was left out, so this mockup is not done. Fix what "Repaired while showing it" lists, then send the whole spec again.`]
           : [

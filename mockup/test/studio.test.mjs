@@ -854,3 +854,32 @@ test("an active item that isn't one of the nav items is pointed out, because no 
   assert.equal(designProblemsOf(page("Jobs")), "");
   assert.equal(designProblemsOf(page(undefined)), "");
 });
+
+test("children written inside props are shown, and the answer says to close props first", () => {
+  const habits = { type: "Card", props: { title: "Today's habits", children: [{ type: "Text", props: { text: "Morning pages" } }, { type: "Text", props: { text: "Read for 15 min" } }] } };
+  const { spec, notes, problems } = prepareSpec({ type: "Stack", props: {}, children: [habits] });
+  assert.deepEqual(problems, []);
+  assert.deepEqual(Object.values(spec.elements).map((element) => element.type), ["Stack", "Card", "Text", "Text"]);
+  assert.deepEqual(notes, ['the Card "Today\'s habits" had "children" inside its props, so they were moved out; close props with } before "children", as in {"type":…,"props":{…},"children":[…]}']);
+  const sentAsText = prepareSpec(JSON.stringify({ type: "Stack", props: {}, children: [habits] }));
+  assert.deepEqual(Object.values(sentAsText.spec.elements).map((element) => element.type), ["Stack", "Card", "Text", "Text"]);
+  assert.deepEqual(sentAsText.notes, notes);
+  const textAsChildren = prepareSpec({ type: "Badge", props: { children: "Keep going!" } });
+  assert.match(textAsChildren.notes.join("\n"), /Badge has no "children", so it was ignored/);
+});
+
+test("a spec cut short after an extra } was ignored is told about both slips, in the order they come", () => {
+  const { notes } = prepareSpec('{"type":"Stack","props":{},"children":[{"type":"Card","props":{"title":"Today"},"children":[{"type":"Text","props":{"text":"None yet"}}}]},{"type":"Select","props":{"label":"Status","options":["All","Open"]},{"type":"Input","props":{"label":"Client"}}]}');
+  assert.match(notes[0], /^the spec's JSON had 1 extra } after an element, which was ignored[^\n]*nothing comes after an element's props but children\. It then broke after "[^\n]*Open\\"\]\}": the next element starts there, but the one before it was never closed\./);
+});
+
+test("showing the spec a mockup already has says that nothing changed", () =>
+  withStudio(async (studio) => {
+    const board = { type: "Stack", props: {}, children: [{ type: "Heading", props: { text: "Today" } }] };
+    const first = await studio.show("board", board, "shop");
+    assert.match(first.text, /^Showing "board" at /);
+    const again = await studio.show("board", board, "shop");
+    assert.match(again.text, /^Nothing changed: this is the spec "board" already had, so what is listed below is the same as before\.\nShowing "board" at /);
+    const changed = await studio.show("board", { ...board, children: [{ type: "Heading", props: { text: "Tomorrow" } }] }, "shop");
+    assert.match(changed.text, /^Showing "board" at /);
+  }));

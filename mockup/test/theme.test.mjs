@@ -495,3 +495,15 @@ test("a primary colour of a hue the World line doesn't name is pointed out, with
   const grey = await saveTheme({ directory, input: { project: "bike-shop", colours: { primary: "#3a3a3a" } } });
   assert.doesNotMatch(grey.text, /brand\.world names/);
 });
+
+test("saving the values a theme already holds says that nothing changed, and still lists what is left to fix", async () => {
+  const directory = await newMockupsFolder();
+  const input = { project: "habits", brand: crumb, ...sunrise };
+  const first = await saveTheme({ directory, input });
+  assert.match(first.text, /^Saved the theme of "habits" to /);
+  const again = await saveTheme({ directory, input });
+  assert.match(again.text, /^Nothing changed: the theme of "habits" already held exactly these values, so what is listed below is the same as before\.\n/);
+  assert.match(again.text, /- primary #FF6B4A on background #FFF8F3 has a contrast of [0-9.]+:1[^\n]*so make primary darker/i);
+  const darker = await saveTheme({ directory, input: { project: "habits", colours: { primary: "#a8481f" } } });
+  assert.match(darker.text, /^Saved the theme of "habits" to /);
+});

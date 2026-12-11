@@ -641,7 +641,9 @@ export async function saveTheme({ directory, input, defaultProject }) {
   const notSaved = (reasons) => ({ isError: true, text: `The theme was not saved. Fix this and call save_theme again:\n${reasons.map((reason) => `- ${reason}`).join("\n")}` });
   if (!isRecord(input)) return notSaved(['send the theme as an object, such as {"colours": {"primary": "#1d4ed8"}, "fonts": {"heading": "Didot, serif"}}']);
   const project = slugFor(typeof input.project === "string" ? input.project : (defaultProject ?? ""), "mockups");
-  const { theme, notes } = withChanges((await readTheme(directory, project)) ?? {}, input);
+  const saved = (await readTheme(directory, project)) ?? {};
+  const { theme, notes } = withChanges(saved, input);
+  const changedNothing = Object.keys(saved).length > 0 && notes.length === 0 && JSON.stringify(saved) === JSON.stringify(theme);
   if (Object.keys(theme).length === 0) return notSaved(notes.length > 0 ? notes : ["it sets nothing: send a brand, colours, fonts, radius, a logo, a look or a mode"]);
   const file = `{\n${Object.entries(theme).map(([field, value]) => ` ${JSON.stringify(field)}: ${JSON.stringify(value)}`).join(",\n")}\n}\n`;
   const refusal = await writeInsideProject(directory, project, themeFileName, file);
@@ -658,7 +660,9 @@ export async function saveTheme({ directory, input, defaultProject }) {
   return {
     isError: false,
     text: [
-      `Saved the theme of "${project}" to ${join(directory, project, themeFileName)}. Every mockup in the project is now shown in it, and open viewers update by themselves.`,
+      changedNothing
+        ? `Nothing changed: the theme of "${project}" already held exactly these values, so what is listed below is the same as before.`
+        : `Saved the theme of "${project}" to ${join(directory, project, themeFileName)}. Every mockup in the project is now shown in it, and open viewers update by themselves.`,
       `The theme now holds: ${summaryOf(theme)}.`,
       ...(notes.length > 0 ? [`Left out, so send these again if you want them:\n${notes.map((note) => `- ${note}`).join("\n")}`] : []),
       ...(theme.brand ? [] : [`Brand first: this theme has no brand lines, and its look is meant to come from them. Call save_theme again with brand (${allOf.format(brandLineNames)}), and with a heading typeface and a primary colour taken from the things on its world line.`]),

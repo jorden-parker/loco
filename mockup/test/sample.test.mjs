@@ -84,3 +84,10 @@ test("a mockup shown only in part is still listed, and isn't counted as not show
   assert.equal(summary.repaired, 1);
   assert.deepEqual(summary.mockups.map(({ project, name }) => `${project}/${name}`), ["shop/board"]);
 });
+
+test("a mockup shown again with nothing changed is still listed, and isn't counted as not shown", () => {
+  const sameAgain = `Nothing changed: this is the spec "plans" already had, so what is listed below is the same as before.\n${shown("shop", "plans", layoutProblems)}`;
+  const summary = summaryOf(transcriptOf([toolCall("again", "mcp__mockup__show_mockup"), toolResult("again", sameAgain)]));
+  assert.equal(summary.notShown, 0);
+  assert.deepEqual(summary.mockups.map(({ project, name, layout }) => `${project}/${name}: ${layout.length}`), ["shop/plans: 1"]);
+});

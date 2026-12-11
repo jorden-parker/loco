@@ -208,3 +208,13 @@ test("the look and corners come from the Personality line, and a field's usual h
   assert.match(themeInputSchema.properties.look.description, /brand\.personality: classic \(careful, official\), friendly \(warm, personal\), technical \(exact, efficient\), editorial \(calm, thoughtful\), bold \(loud, young\)/);
   assert.match(themeInputSchema.properties.radius.description, /brand\.personality/);
 });
+
+test("the mockup command checks whether it was told not to ask before it says what to ask, so questions don't stop an unattended run", async () => {
+  const command = await readFile(join(plugin, "commands", "mockup.md"), "utf8");
+  const firstStep = command.slice(command.indexOf("\n1. "), command.indexOf("\n2. "));
+  const toldNotToAsk = firstStep.indexOf("It does: ask nothing at any step");
+  const whatToAsk = firstStep.indexOf("ask me in one short message");
+  assert.ok(toldNotToAsk > 0 && whatToAsk > toldNotToAsk, firstStep);
+  assert.doesNotMatch(firstStep, /haven't told you not to ask/);
+  assert.ok(command.length < 5800, `mockup.md is ${command.length} characters`);
+});

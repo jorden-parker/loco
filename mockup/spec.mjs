@@ -174,7 +174,7 @@ function parseLeniently(text) {
           : leavesAnElementOpen
             ? ": the next element starts there, but the one before it was never closed. An element with no children ends }}, and one with children ends ]}, before the comma. So"
             : ", so";
-      return { value, isCutShort: true, repair: `broke after ${JSON.stringify(balanced.slice(Math.max(0, lastWholePart - 40), lastWholePart + 1))}${cause} everything after that was left out; send the whole spec again as strict JSON to show the rest` };
+      return { value, isCutShort: true, repair: `${extraClosersAfterElements > 0 ? `${whatWasRepaired}. It then ` : ""}broke after ${JSON.stringify(balanced.slice(Math.max(0, lastWholePart - 40), lastWholePart + 1))}${cause} everything after that was left out; send the whole spec again as strict JSON to show the rest` };
     } catch {}
   }
   return null;
@@ -190,7 +190,11 @@ function asFlatSpec(input, notes) {
     takenKeys.add(`${base}-${number}`);
     return `${base}-${number}`;
   };
-  const add = (key, element) => {
+  const add = (key, given) => {
+    const childrenInsideProps = isRecord(given) && isRecord(given.props) && Array.isArray(given.props.children) && given.props.children.some((child) => isRecord(child) && typeof child.type === "string") ? given.props.children : null;
+    if (childrenInsideProps) notes.push(`the ${given.type}${labelOf(given) === given.type ? "" : ` "${labelOf(given)}"`} had "children" inside its props, so they were moved out; close props with } before "children", as in {"type":…,"props":{…},"children":[…]}`);
+    const { children: movedOut, ...propsAlone } = childrenInsideProps ? given.props : {};
+    const element = childrenInsideProps ? { ...given, props: propsAlone, children: [...(Array.isArray(given.children) ? given.children : []), ...movedOut] } : given;
     elements[key] = element;
     const holdsOneElementNotAList = isRecord(element) && isRecord(element.children) && typeof element.children.type === "string";
     if (holdsOneElementNotAList) notes.push(`the children of ${key} were one element, not a list, so it was put in a list; write "children":[{…}] with square brackets, even for one child`);
