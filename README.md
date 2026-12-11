@@ -130,7 +130,7 @@ Ask in plain words, or use the commands, which tell the model what to do step by
 | Write a clean-room brief of an existing app, to redesign it from scratch | `/loco:brief ~/src/my-app` |
 | Change a brief | `/loco:brief add to invoicing-app's brief: invoices over $10k need approval` |
 
-From a spec, the model shows each page as `page-<name>` and each key component as `component-<name>` with its main states side by side. To change a mockup it didn't make in this session, it reads `~/.loco/mockups/<project>/<name>.json` first and resends the whole updated spec, so nothing you already have is lost.
+From a spec, the model shows each page as `page-<name>` and each key component as `component-<name>` with its main states side by side. To change a mockup it didn't make in this session, it reads `~/.loco/mockups/<project>/<name>.json` first and then changes it with `change_mockup`, so nothing you already have is lost.
 
 The tool runs its own viewer, and its description and `/loco:mockup` tell the model to pass on the link exactly as returned, start no dev server and never rewrite the link to match the project's own dev URLs.
 
@@ -171,7 +171,7 @@ The changes are made in order on the saved mockup, then the page is shown and ch
 
 Small models lay out screens badly from primitives, so the tool does part of the design for them:
 
-- `AppShell` is an app frame whose navigation is a sidebar, a top bar or phone tabs, `Logo` the product's mark and name, `PageHeader` a title with action buttons, and `Stat` a key number with its change. The tool's example is a whole screen built from them.
+- `AppShell` is an app frame whose navigation is a sidebar, a top bar or phone tabs, `Logo` the product's mark and name, `PageHeader` a title with action buttons, and `Stat` a key number with its change.
 - Status words in a table cell, such as Paid, Pending or Overdue, become coloured badges.
 - A Progress given a `max` is filled to its share of that max: `value` 3 with `max` 8 is a bar three eighths full. With no `max`, `value` is out of 100.
 - A column fills the page width, and cards and form fields in a row share it. Before, a grid inside a column was squashed to the width of its text.
@@ -255,7 +255,7 @@ Claude Code loads the skill with the plugin, and gets a `Read` permission rule f
 
 A local model knows the components but not how to compose them, so the tool teaches it in two places.
 
-The tool description gives the rules in terms of the components, with a page example and a form example that follow them. It holds no whole-page recipes, because a small model copies one part for part and every product's page then has the same structure. Instead it says which component each kind of section takes, by what the section holds: things to tick off are a Stack of Checkbox, things with the same facts are a Table, things chosen by looking are a Grid of Cards, numbers to watch are a Grid of Stat, one goal with an end is a Progress. The model is told to put what the product's people come to do first and to name sections after the product's own things, so the product decides the structure:
+The tool description gives the rules in terms of the components, with a form example that follows them. It holds no whole-page example and no whole-page recipes, because a small model copies one part for part: with an invoicing page as the example, every page in 16 runs was a sidebar, a row of Stat and a Card with a Table, whatever the product. Instead it says which component each kind of section takes, by what the section holds: things to tick off are a Stack of Checkbox, things with the same facts are a Table, things chosen by looking are a Grid of Cards, numbers to watch are a Grid of Stat, one goal with an end is a Progress. The model is told to put what the product's people come to do first and to name sections after the product's own things, so the product decides the structure:
 
 | Rule | What it tells the model |
 |---|---|
@@ -325,7 +325,7 @@ Older versions saved mockups in a `mockups/` folder inside each project. Those d
 
 Claude Code sessions get `--add-dir ~/.loco/mockups`, and Pi's path guard lets the `read` tool into that folder, so the model can read an earlier mockup or the project's theme without asking. Writing there with other tools still asks.
 
-Claude Code asks before the first call of each tool, like any MCP tool. The four tool descriptions (`show_mockup`, `change_mockup`, `save_theme` and `save_brief`) add about 4,400 tokens to every request, about 700 of them the design rules and examples. They leave out the props and advice a static mockup can't use, such as validation checks and state binding.
+Claude Code asks before the first call of each tool, like any MCP tool. The four tool descriptions (`show_mockup`, `change_mockup`, `save_theme` and `save_brief`) add about 4,200 tokens to every request, about 700 of them the design rules and examples. They leave out the props and advice a static mockup can't use, such as validation checks and state binding.
 
 The tool is built to stay on your machine:
 

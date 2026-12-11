@@ -72,7 +72,7 @@ test("the tool description lets the model name an Avatar, and still hides the na
 
 test("the examples in the tool description follow its own design rules", () => {
   const examples = toolDescription().split("\n").filter((line) => /example: \{/i.test(line)).map((line) => line.slice(line.indexOf("{")));
-  assert.equal(examples.length, 2);
+  assert.equal(examples.length, 1);
   for (const example of examples) {
     const { problems, notes, design } = prepareSpec(example);
     assert.deepEqual([...problems, ...notes, ...design].filter((report) => !/is the name in an example of these instructions/.test(report)), [], example);
@@ -186,8 +186,7 @@ test("an app name that is a description with Flow, Hub, Pro, App or -ify on the 
 
 test("an app name taken from an example in the instructions is pointed out, so a product doesn't end up with the example's name", () => {
   const page = (appName) => ({ type: "AppShell", props: { appName, nav: ["Invoices", "Clients"] }, children: [{ type: "PageHeader", props: { title: "Invoices" } }] });
-  const [, nameInThePageExample] = /Example: \{"type":"AppShell","props":\{"appName":"([^"]+)"/.exec(toolDescription("/home/me/.loco/mockups"));
-  for (const name of [nameInThePageExample, nameInThePageExample.toLowerCase(), "Kiln"]) {
+  for (const name of ["Ledger", "ledger", "Kiln"]) {
     assert.match(designProblemsOf(page(name)), new RegExp(`the name "${name}" is the name in an example of these instructions; unless the user chose it, give the product one short word of its own that hints at what it promises$`), name);
   }
 });
@@ -237,8 +236,18 @@ test("an invented component is answered with the nearest real one, and with the 
   assert.ok(notes.indexOf(listOfComponents[0]) < notes.findIndex((note) => note.includes("isn't a component")), "the list comes before the invented components");
 });
 
-test("the page example sets the AppShell's navigation, so the model sees where the choice goes", () => {
-  assert.match(toolDescription(), /Example: \{"type":"AppShell","props":\{[^}]*"navigation":"sidebar"/);
+test("the tool description holds no whole page to copy, so a page takes its structure from the product and not from an example", () => {
+  const description = toolDescription();
+  assert.doesNotMatch(description, /"type":"(AppShell|PageHeader|Stat|Table)"/);
+  assert.match(description, /\n- Structure: the root is an AppShell when the app has navigation, and its children are a PageHeader, then the sections/);
+  assert.match(description, /\n- Navigation: choose the AppShell navigation from who uses the product/);
+});
+
+test("the tool description sends every change to change_mockup, so a page that was shown is not sent whole again", () => {
+  const description = toolDescription();
+  assert.doesNotMatch(description, /improved spec|whole updated spec/);
+  assert.match(description, /or its screenshot looks wrong when you read it, fix them once with change_mockup\./);
+  assert.match(description, /To change one, use change_mockup, which changes one element by its id and keeps the rest\./);
 });
 
 test("the tool says what a Stat's trend means, so good and bad news get the right colour", () => {
