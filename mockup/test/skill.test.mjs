@@ -59,8 +59,8 @@ test("the mockup command has the model plan each page from the brand lines befor
   assert.match(pageStep, /\*\*First\*\*: [^\n]*Promise line/);
   assert.match(pageStep, /"navigation": "tabs"/);
   assert.match(pageStep, /\*\*Then\*\*: /);
-  assert.match(pageStep, /Choose each section's component by what it holds, as the description lists/);
-  assert.match(pageStep, /show a list as a Table, a Stack of Checkbox or a Grid of Cards/);
+  assert.match(pageStep, /Choose each section's component by what it holds and copy its form from that line of the description/);
+  assert.match(pageStep, /there is no JobBoard, TaskList or WeekBar, so show stages as a Board, a list as a List and a week as a Calendar/);
   assert.doesNotMatch(pageStep, /page recipes/);
   assert.match(pageStep, /general parts[^.]*never named after the product/);
   assert.match(pageStep, /tree shallow[^.]*never a Card inside a Card/);

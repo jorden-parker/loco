@@ -48,4 +48,33 @@ export const everyComponent = el(
     el("Stack", { direction: "horizontal" }, el("Toggle", { label: "Bold", pressed: true }), el("Toggle", { label: "Italic", variant: "outline" }), el("ToggleGroup", { items: [{ label: "Left", value: "left" }, { label: "Right", value: "right" }], value: "left" }), el("ButtonGroup", { buttons: [{ label: "Month", value: "month" }, { label: "Year", value: "year" }], selected: "month" }), el("DropdownMenu", { label: "More", items: [{ label: "Duplicate", value: "duplicate" }] })),
     el("Stack", { direction: "horizontal", justify: "end" }, el("Button", { label: "Delete defaults", variant: "danger" }), el("Button", { label: "Unavailable", variant: "secondary", disabled: true }), el("Button", { label: "Cancel", variant: "secondary" }), el("Button", { label: "Save changes" })),
   ),
+  el("Board", {
+    columns: [
+      { title: "Draft", items: [{ title: "INV-1046", detail: "Initech, $640.00", meta: "Due 2 June" }, { title: "INV-1047", detail: "Acme Ltd, $1,200.00" }] },
+      { title: "Sent", items: [{ title: "INV-1044", detail: "Northwind Traders, $2,340.50", meta: "Due 20 May" }] },
+      { title: "Paid", items: [{ title: "INV-1043", meta: "Globex" }] },
+    ],
+  }),
+  el(
+    "Card",
+    { title: "Rows, days and charts" },
+    el("List", {
+      marker: "check",
+      items: [
+        { title: "Send INV-1046 to Initech", detail: "Draft since Monday", meta: "$640.00", done: true },
+        { title: "Chase Acme Ltd", detail: "12 days overdue", status: "Overdue" },
+        { title: "Reconcile the bank feed", status: "Pending" },
+        { title: "File the VAT return", meta: "7 June", status: "Paid" },
+        { title: "Archive last year's invoices", status: "On paper" },
+      ],
+    }),
+    el("List", { marker: "avatar", items: [{ title: "Maya Okafor", detail: "Northwind Traders", meta: "3 invoices" }, { title: "Tom Bradley", detail: "Acme Ltd", status: "Draft" }] }),
+    el("List", { marker: "number", items: [{ title: "Globex", meta: "$28,150.00" }, { title: "Initech", meta: "$12,480.00" }] }),
+    el("Timeline", { items: [{ time: "09:15", title: "INV-1043 paid", detail: "Globex, by bank transfer", status: "Paid" }, { time: "11:40", title: "Reminder sent", detail: "Acme Ltd", status: "Overdue" }, { time: "Yesterday", title: "INV-1046 drafted" }] }),
+    el("Calendar", { days: [{ label: "Mon", note: "2 paid", state: "done" }, { label: "Tue", note: "None", state: "missed" }, { label: "Wed", note: "1 due", state: "today" }, { label: "Thu", note: "3 due" }, { label: "Fri" }, { label: "Sat" }, { label: "Sun" }] }),
+    el("Chart", { label: "Paid each month, in dollars", labels: ["Jan", "Feb", "Mar", "Apr", "May"], values: [18200, 21400, 19850, 24600, 28150] }),
+    el("Chart", { type: "line", label: "Days to get paid", labels: ["Jan", "Feb", "Mar", "Apr", "May"], values: [31, 28, 26, 22, 19] }),
+    el("Progress", { shape: "ring", value: 7, max: 12, label: "Invoices paid this month" }),
+    el("Progress", { shape: "ring", value: 64 }),
+  ),
 );

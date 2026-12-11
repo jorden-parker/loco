@@ -39,7 +39,7 @@ test("a spec that is not an object is reported", () => {
 test("the tool description names every component and stays short", () => {
   const description = toolDescription();
   for (const name of componentNames) assert.match(description, new RegExp(`\\b${name}\\b`));
-  assert.ok(description.length < 10800, `description is ${description.length} characters`);
+  assert.ok(description.length < 13200, `description is ${description.length} characters`);
 });
 
 test("the tool description leaves out what a static mockup can't use", () => {
@@ -72,7 +72,7 @@ test("the tool description lets the model name an Avatar, and still hides the na
 
 test("the examples in the tool description follow its own design rules", () => {
   const examples = toolDescription().split("\n").filter((line) => /example: \{/i.test(line)).map((line) => line.slice(line.indexOf("{")));
-  assert.equal(examples.length, 1);
+  assert.equal(examples.length, 2);
   for (const example of examples) {
     const { problems, notes, design } = prepareSpec(example);
     assert.deepEqual([...problems, ...notes, ...design].filter((report) => !/is the name in an example of these instructions/.test(report)), [], example);
@@ -160,7 +160,7 @@ test("a Table of more than 3 columns on a phone page is pointed out, because it 
   const page = (navigation, table) => ({ type: "AppShell", props: { appName: "Rhythm", nav: ["Home", "Habits", "Stats"], navigation }, children: [{ type: "PageHeader", props: { title: "Home" } }, card("Today", table)] });
   assert.equal(
     designProblemsOf(page("tabs", habits("Habit", "Status", "Last done", "Streak", "Priority"))),
-    'the Table starting with "Habit" has 5 columns on a phone page, so it scrolls sideways; keep its 3 most useful columns, or show each row as a Card or a Checkbox',
+    'the Table starting with "Habit" has 5 columns on a phone page, so it scrolls sideways; keep its 3 most useful columns, or show its rows as a List',
   );
   assert.equal(designProblemsOf(page("sidebar", habits("Habit", "Status", "Last done", "Streak", "Priority"))), "");
   assert.equal(designProblemsOf(page("tabs", habits("Habit", "Status", "Streak"))), "");
@@ -229,16 +229,22 @@ test("an invented component is answered with the nearest real one, and with the 
   assert.match(report, /"StatsGrid" isn't a component, so it is shown as a plain column; use Grid$/m);
   assert.match(report, /"ProgressBar" isn't a component, so it is shown as plain text; use Progress$/m);
   assert.match(report, /"DateInput" isn't a component, so it is shown as plain text; use Input$/m);
-  assert.match(report, /"WeekBar" isn't a component, so it is shown as plain text; use one of those$/m);
+  assert.match(report, /"WeekBar" isn't a component, so it is shown as plain text; use Calendar$/m);
   const listOfComponents = notes.filter((note) => note.startsWith("these are the only components, general parts with none named after a product's own things: "));
   assert.equal(listOfComponents.length, 1);
   for (const name of componentNames) assert.ok(listOfComponents[0].includes(name), `the list leaves out ${name}`);
   assert.ok(notes.indexOf(listOfComponents[0]) < notes.findIndex((note) => note.includes("isn't a component")), "the list comes before the invented components");
 });
 
-test("the tool description holds no whole page to copy, so a page takes its structure from the product and not from an example", () => {
+test("the page example is only the frame, an AppShell and a PageHeader, so the model sees how an app frame is written and finds no sections to copy", () => {
   const description = toolDescription();
-  assert.doesNotMatch(description, /"type":"(AppShell|PageHeader|Stat|Table)"/);
+  const pageExamples = description.split("\n").filter((line) => line.includes("Page example: {"));
+  assert.equal(pageExamples.length, 1);
+  assert.match(pageExamples[0], /^The frame of a page, whose sections follow the PageHeader in the same children list\. Page example: \{/);
+  const page = JSON.parse(pageExamples[0].slice(pageExamples[0].indexOf("{")));
+  assert.equal(page.type, "AppShell");
+  assert.deepEqual(Object.keys(page.props).sort(), ["active", "appName", "nav", "navigation"]);
+  assert.deepEqual(page.children.map((child) => child.type), ["PageHeader"]);
   assert.match(description, /\n- Structure: the root is an AppShell when the app has navigation, and its children are a PageHeader, then the sections/);
   assert.match(description, /\n- Navigation: choose the AppShell navigation from who uses the product/);
 });
@@ -267,7 +273,13 @@ test("a Logo given no name is not named after its own id, and one inside an AppS
 test("the tool's description has the model choose each section's component by what the section holds, so the product decides the page's structure and no whole page is there to copy", () => {
   const description = toolDescription();
   assert.match(description, /\nSections: put first what this product's people come to do, straight under the PageHeader\. Choose each section's component by what it holds/);
-  assert.match(description, /\n- Things to tick off \([^)]*\): [^\n]*a Stack of Checkbox/);
+  assert.match(description, /\nSections: [^\n]*copy its form from the line, with this product's own content/);
+  assert.match(description, /\n- Things to tick off \([^)]*\): \{"type":"List","props":\{"marker":"check"/);
+  assert.match(description, /\n- Things that move through stages \([^)]*\): \{"type":"Board"[^\n]*one column per stage/);
+  assert.match(description, /\n- What happens when \([^)]*\): \{"type":"Timeline"/);
+  assert.match(description, /\n- Days \([^)]*\): \{"type":"Calendar"/);
+  assert.match(description, /\n- People, messages or places to pick from: [^\n]*"marker":"avatar"/);
+  assert.match(description, /\n- One number over time \([^)]*\): \{"type":"Chart"/);
   assert.match(description, /\n- Things with the same facts, to scan \([^)]*\): [^\n]*Table/);
   assert.match(description, /\n- Things chosen by looking \([^)]*\): [^\n]*Grid of 3 Cards/);
   assert.match(description, /\n- Numbers to watch \([^)]*\): [^\n]*Grid of 3 or 4 Stat/);
@@ -435,7 +447,7 @@ test("elements that share a child or are never shown are pointed out", () => {
 });
 
 test("a missing required prop is still a problem, and a number where text belongs is not", () => {
-  assert.match(prepareSpec({ type: "Heading", props: {} }).problems.join("\n"), /heading-1\.props\.text/);
+  assert.deepEqual(prepareSpec({ type: "Heading", props: {} }).problems, ["the Heading has no text, so the page can't be shown; write it in its props: Heading(text: string; level?: h1|h2|h3|h4)"]);
   const { spec, problems } = prepareSpec({ type: "Table", props: { columns: ["Number", "Amount"], rows: [["INV-1042", 1200]] } });
   assert.deepEqual(problems, []);
   assert.deepEqual(spec.elements[spec.root].props.rows, [["INV-1042", "1200"]]);
@@ -461,9 +473,30 @@ test("an element that still lacks a required prop is left out, and the rest of t
   assert.match(notes.join("\n"), /Heading with no text was left out/);
 });
 
-test("an element with children that lacks a required prop is still a problem", () => {
+test("an element with children that lacks a required prop is still a problem, said in words with how its props are written", () => {
   const { problems } = prepareSpec({ type: "AppShell", props: { appName: "Ledger" }, children: [{ type: "Heading", props: { text: "Invoices" } }] });
-  assert.match(problems.join("\n"), /appshell-1\.props\.nav/);
+  assert.deepEqual(problems, ["the AppShell has no nav, so the page can't be shown; write it in its props: AppShell(appName: string; nav: string[]; active?: string; navigation?: sidebar|top|tabs). It draws the name and the nav itself, so no element is needed for them"]);
+  const navFromElements = prepareSpec({ type: "AppShell", props: { navigation: "sidebar" }, children: [{ type: "Card", props: { title: "Shift" }, children: [{ type: "NavItem", props: { label: "Jobs" } }] }, { type: "PageHeader", props: { title: "Today's jobs" } }] });
+  assert.deepEqual(navFromElements.problems, ["the AppShell has no appName and no nav, so the page can't be shown; write them in its props: AppShell(appName: string; nav: string[]; active?: string; navigation?: sidebar|top|tabs). It draws the name and the nav itself, so no element is needed for them"]);
+  const wrongKind = prepareSpec({ type: "AppShell", props: { appName: "Shift", nav: "Jobs, Customers" }, children: [{ type: "PageHeader", props: { title: "Jobs" } }] });
+  assert.match(wrongKind.problems.join("\n"), /appshell-1\.props\.nav/);
+});
+
+test("nav items written as objects are read by their label, and the answer says how nav is written", () => {
+  const { spec, problems, notes } = prepareSpec({ type: "AppShell", props: { appName: "Shift", nav: [{ label: "Jobs", active: true }, { label: "Customers" }, { label: "Inventory" }] }, children: [{ type: "PageHeader", props: { title: "Jobs" } }] });
+  assert.deepEqual(problems, []);
+  assert.deepEqual(spec.elements[spec.root].props.nav, ["Jobs", "Customers", "Inventory"]);
+  assert.equal(spec.elements[spec.root].props.active, "Jobs");
+  assert.deepEqual(notes, ['AppShell nav items are words, so the label of each was used; write nav as ["Jobs","Customers","Inventory"] and the current page as "active": "Jobs"']);
+});
+
+test("every snippet beside a kind of section is a spec the tool accepts as it is written, so what the model copies is right", () => {
+  const snippets = toolDescription().split("\n").filter((line) => line.startsWith("- ") && line.includes('{"type":')).map((line) => line.slice(line.indexOf('{"type":'), line.lastIndexOf("}") + 1));
+  assert.ok(snippets.length >= 8, `only ${snippets.length} snippets`);
+  for (const snippet of snippets) {
+    const { problems, notes, design } = prepareSpec(JSON.parse(snippet));
+    assert.deepEqual([...problems, ...notes, ...design], [], snippet);
+  }
 });
 
 async function withStudio(run) {
@@ -998,3 +1031,99 @@ test("a Table column that says the same thing in every row is pointed out, becau
   assert.equal(designProblemsOf(page(() => "2026-01-15")), 'the Table column "Job" says "2026-01-15" in all 5 rows, so it tells no row from another; give each row its own value, or leave the column out');
   assert.equal(designProblemsOf(page((place) => `#${1040 + place}`)), "");
 });
+
+const everyNewPart = () => ({
+  type: "AppShell",
+  props: { appName: "Racks", nav: ["Today", "Jobs", "Customers"], navigation: "top" },
+  children: [
+    { type: "PageHeader", props: { title: "Today", action: "New job" } },
+    {
+      type: "Board",
+      props: {
+        columns: [
+          { title: "Waiting", items: [{ title: "Trek Domane", detail: "Brake bleed", meta: "Tom Bradley" }, { title: "Brompton C Line", detail: "Hub service" }] },
+          { title: "On the stand", items: [{ title: "Cannondale Synapse", detail: "New chain and cassette", meta: "Emma Chen" }] },
+          { title: "Ready to collect", items: [{ title: "Specialized Roubaix", meta: "Sarah Miller" }] },
+        ],
+      },
+    },
+    card("Parts to order", { type: "List", props: { marker: "check", items: [{ title: "Shimano 105 chain", detail: "For the Synapse", meta: "£32", done: true }, { title: "Brake pads", status: "Pending" }] } }),
+    card("Collections", { type: "Timeline", props: { items: [{ time: "10:30", title: "Sarah Miller", detail: "Specialized Roubaix", status: "Paid" }, { time: "14:00", title: "Marco Rossi" }] } }),
+    card("This week", { type: "Calendar", props: { days: [{ label: "Mon", note: "6 jobs", state: "done" }, { label: "Tue", state: "missed" }, { label: "Wed", note: "4 jobs", state: "today" }, { label: "Thu" }, { label: "Fri" }, { label: "Sat" }, { label: "Sun" }] } }),
+    card("Takings", { type: "Chart", props: { label: "Takings in pounds", labels: ["Mon", "Tue", "Wed"], values: [420, 380, 510] } }),
+    card("Trend", { type: "Chart", props: { type: "line", labels: ["Sep", "Oct", "Nov"], values: [61, 74, 88] } }),
+    card("Today's goal", { type: "Progress", props: { shape: "ring", value: 3, max: 8, label: "Jobs finished" } }),
+  ],
+});
+
+test("the tool description offers the parts a small model keeps asking for: a List, a Timeline, a Calendar, a Board, a Chart and a ring", () => {
+  const description = toolDescription();
+  assert.match(description, /\n- List\(items: \{title: string, detail\?: string, meta\?: string, status\?: string, done\?: boolean\}\[\]; marker\?: none\|check\|avatar\|number\): /);
+  assert.match(description, /\n- Timeline\(items: \{time: string, title: string, detail\?: string, status\?: string\}\[\]\): /);
+  assert.match(description, /\n- Calendar\(days: \{label: string, note\?: string, state\?: done\|missed\|today\}\[\]\): /);
+  assert.match(description, /\n- Board\(columns: \{title: string, items: \{title: string, detail\?: string, meta\?: string\}\[\]\}\[\]\): /);
+  assert.match(description, /\n- Chart\(labels: string\[\]; values: number\[\]; type\?: bar\|line; label\?: string\): /);
+  assert.match(description, /\n- Progress\([^)]*shape\?: bar\|ring\): [^\n]*shape ring draws a ring with the number inside/);
+  assert.match(description, /\n- Tabs\(tabs: \{label: string, value: string\}\[\]/);
+});
+
+test("a page built from the new parts is accepted as it is written", () => {
+  const { problems, notes, design } = prepareSpec(everyNewPart());
+  assert.deepEqual([...problems, ...notes, ...design], []);
+});
+
+test("a part with a slip inside one of its items says where the slip is, and only what can't be shown is left out", () => {
+  const page = (part) => prepareSpec({ type: "AppShell", props: { appName: "Racks", nav: ["Today", "Jobs"] }, children: [{ type: "PageHeader", props: { title: "Today" } }, card("Section", part)] });
+  const noTitle = page({ type: "List", props: { items: [{ title: "Chain" }, { title: "Brake pads" }, { detail: "For the Synapse" }] } });
+  assert.deepEqual(noTitle.problems, []);
+  assert.ok(noTitle.notes.includes("the List was left out, because items[2].title is missing; give it one"), noTitle.notes.join("\n"));
+  const wordsForNumbers = page({ type: "Chart", props: { labels: ["Mon", "Tue"], values: ["420", "lots"] } });
+  assert.ok(wordsForNumbers.notes.includes('the Chart was left out, because values[1] is "lots", which is not a number'), wordsForNumbers.notes.join("\n"));
+  const numbersAsText = page({ type: "Chart", props: { labels: ["Mon", "Tue"], values: ["420", "380"] } });
+  assert.deepEqual(numbersAsText.notes, []);
+  assert.deepEqual(Object.values(numbersAsText.spec.elements).find((element) => element.type === "Chart").props.values, [420, 380]);
+  const madeUpState = page({ type: "Calendar", props: { days: [{ label: "Mon", state: "done" }, { label: "Tue", state: "skipped" }] } });
+  assert.deepEqual(madeUpState.problems, []);
+  assert.equal(madeUpState.notes.length, 1, madeUpState.notes.join("\n"));
+  assert.match(madeUpState.notes[0], /^calendar-1\.days\[1\]\.state: .*so it was left out$/);
+  const calendar = Object.values(madeUpState.spec.elements).find((element) => element.type === "Calendar");
+  assert.deepEqual(calendar.props.days.map((day) => day.label), ["Mon", "Tue"]);
+  assert.equal(calendar.props.days[1].state, undefined);
+});
+
+test("a Board inside a Card and a Chart whose labels and values don't line up are pointed out", () => {
+  const page = (...children) => ({ type: "AppShell", props: { appName: "Racks", nav: ["Today", "Jobs"] }, children: [{ type: "PageHeader", props: { title: "Today" } }, ...children] });
+  const board = { type: "Board", props: { columns: [{ title: "Waiting", items: [{ title: "Trek Domane" }] }, { title: "Ready", items: [{ title: "Specialized Roubaix" }] }] } };
+  assert.equal(designProblemsOf(page(card("Jobs", board))), 'the Board is inside the Card "Jobs", and its columns are boxes already, which draws boxes inside a box; take the Card "Jobs" away and leave the Board straight on the page');
+  assert.equal(designProblemsOf(page(board)), "");
+  const chart = (values) => card("Takings", { type: "Chart", props: { labels: ["Mon", "Tue", "Wed"], values } });
+  assert.equal(designProblemsOf(page(chart([420, 380]))), "the Chart in \"Takings\" has 3 labels and 2 values, so they don't line up; give it one value for each label");
+  assert.equal(designProblemsOf(page(chart([420, 380, 510]))), "");
+});
+
+test("an invented name for a part the tool now has is pointed to that part", () => {
+  const { notes } = prepareSpec({ type: "Stack", props: {}, children: [{ type: "TaskList", props: { title: "Today" } }, { type: "ListItem", props: { title: "Chain" } }, { type: "DayBox", props: { label: "Mon" } }, { type: "Kanban", props: { title: "Jobs" } }, { type: "ProgressRing", props: { label: "Goal" } }, { type: "BarChart", props: { title: "Takings" } }] });
+  const report = notes.join("\n");
+  for (const [invented, part] of [["TaskList", "List"], ["ListItem", "List"], ["DayBox", "Calendar"], ["Kanban", "Board"], ["ProgressRing", "Progress"], ["BarChart", "Chart"]]) {
+    assert.match(report, new RegExp(`"${invented}" isn't a component, so it is shown as plain text; use ${part}$`, "m"));
+  }
+});
+
+test("the new parts are drawn, named for a screen reader, and pass the layout and accessibility checks", { skip: !hasBrowser && "no Chrome-family browser installed" }, () =>
+  withStudio(async (studio) => {
+    const shown = await studio.show("today", everyNewPart(), "shop");
+    assert.equal(shown.isError, false, shown.text);
+    assert.match(shown.text, /Layout check: no problems at desktop or phone width\./);
+    assert.doesNotMatch(shown.text, /Accessibility problems|Design problems/);
+    const page = await renderedPage(`${studio.url}/?frame=1#shop/today`);
+    assert.equal(page.match(/<section aria-label="(Waiting|On the stand|Ready to collect)"/g)?.length, 3);
+    assert.match(page, /<input(?=[^>]*type="checkbox")(?=[^>]*aria-label="Shimano 105 chain")[^>]*checked=""/);
+    assert.match(page, /<input(?=[^>]*type="checkbox")(?=[^>]*aria-label="Brake pads")(?![^>]*checked)/);
+    assert.match(page, /data-slot="timeline"/);
+    assert.match(page, /<li aria-current="date"/);
+    assert.match(page, /role="img" aria-label="Takings in pounds: Mon 420, Tue 380, Wed 510"/);
+    assert.match(page, /<polyline /);
+    assert.match(page, /role="progressbar"[^>]*aria-label="Jobs finished"[^>]*>/);
+    assert.match(page, />3\/8</);
+  }));
+

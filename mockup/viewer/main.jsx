@@ -33,7 +33,28 @@ function FullWidthStack({ props, ...rest }) {
 
 const ShadcnProgress = shadcnComponents.Progress;
 
+const ringRadius = 42;
+const ringLength = 2 * Math.PI * ringRadius;
+
+function ProgressRing({ props }) {
+  const hasMax = props.max > 0;
+  const share = Math.max(0, Math.min(1, props.value / (hasMax ? props.max : 100)));
+  return (
+    <div data-slot="progress-ring" className="flex flex-col items-center gap-2">
+      <div role="progressbar" aria-label={props.label ?? "Progress"} aria-valuemin={0} aria-valuemax={hasMax ? props.max : 100} aria-valuenow={props.value} className="relative size-28">
+        <svg viewBox="0 0 100 100" aria-hidden="true" className="size-full -rotate-90">
+          <circle cx="50" cy="50" r={ringRadius} fill="none" stroke="var(--muted)" strokeWidth="10" />
+          <circle cx="50" cy="50" r={ringRadius} fill="none" stroke="var(--primary)" strokeWidth="10" strokeLinecap="round" strokeDasharray={ringLength} strokeDashoffset={ringLength * (1 - share)} />
+        </svg>
+        <span className="absolute inset-0 flex items-center justify-center text-xl font-semibold tabular-nums">{hasMax ? `${props.value}/${props.max}` : `${Math.round(share * 100)}%`}</span>
+      </div>
+      {props.label && <p className="text-sm text-muted-foreground">{props.label}</p>}
+    </div>
+  );
+}
+
 function ProgressAsAShareOfItsMax({ props, ...rest }) {
+  if (props.shape === "ring") return <ProgressRing props={props} />;
   return <ShadcnProgress {...rest} props={props.max > 0 ? { ...props, value: (props.value / props.max) * 100 } : props} />;
 }
 
@@ -165,9 +186,16 @@ const statusBadges = [
   [/^(draft|sent|open|new|inactive|archived|invited|closed|none)$/i, "border-border bg-muted text-muted-foreground"],
 ];
 
+const badgeOfNoKnownStatus = "border-border bg-muted text-muted-foreground";
+const badgeOfStatus = (text) => statusBadges.find(([words]) => words.test(text.trim()))?.[1];
+
+function StatusBadge({ text, colours = badgeOfStatus(text) ?? badgeOfNoKnownStatus }) {
+  return <span data-slot="badge" className={`shrink-0 rounded-full border px-2 py-0.5 text-xs font-medium whitespace-nowrap ${colours}`}>{text}</span>;
+}
+
 function TableCell({ text }) {
-  const badge = statusBadges.find(([words]) => words.test(text.trim()));
-  return <td className="px-3 py-2.5 whitespace-nowrap">{badge ? <span data-slot="badge" className={`rounded-full border px-2 py-0.5 text-xs font-medium ${badge[1]}`}>{text}</span> : text}</td>;
+  const colours = badgeOfStatus(text);
+  return <td className="px-3 py-2.5 whitespace-nowrap">{colours ? <StatusBadge text={text} colours={colours} /> : text}</td>;
 }
 
 function TableWithStatusBadges({ props }) {
@@ -194,8 +222,142 @@ function TableWithStatusBadges({ props }) {
   );
 }
 
+const initialsOf = (name) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((word) => word[0].toUpperCase()).join("");
+
+function MarkerOfARow({ marker, item, place }) {
+  if (marker === "check") return <input type="checkbox" defaultChecked={Boolean(item.done)} aria-label={item.title} className="size-4 shrink-0 accent-primary" />;
+  if (marker === "avatar") return <span aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium">{initialsOf(item.title)}</span>;
+  if (marker === "number") return <span className="w-5 shrink-0 text-sm text-muted-foreground tabular-nums">{place}</span>;
+  return null;
+}
+
+function List({ props }) {
+  return (
+    <ul data-slot="list" className="w-full divide-y">
+      {(props.items ?? []).map((item, index) => (
+        <li key={index} className="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
+          <MarkerOfARow marker={props.marker} item={item} place={index + 1} />
+          <div className="min-w-0 flex-1">
+            <p className={`text-sm font-medium ${item.done ? "text-muted-foreground line-through" : ""}`}>{item.title}</p>
+            {item.detail && <p className="text-sm text-muted-foreground">{item.detail}</p>}
+          </div>
+          {item.meta && <span className="shrink-0 text-sm text-muted-foreground tabular-nums">{item.meta}</span>}
+          {item.status && <StatusBadge text={item.status} />}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Timeline({ props }) {
+  return (
+    <ol data-slot="timeline" className="grid w-full grid-cols-[max-content_auto_1fr] gap-x-3">
+      {(props.items ?? []).map((item, index, items) => (
+        <li key={index} className="col-span-3 grid grid-cols-subgrid">
+          <span className="text-right text-sm text-muted-foreground tabular-nums">{item.time}</span>
+          <span aria-hidden="true" className="flex flex-col items-center">
+            <span className="mt-1.5 size-2.5 shrink-0 rounded-full bg-primary" />
+            {index < items.length - 1 && <span className="w-px flex-1 bg-border" />}
+          </span>
+          <div className={`min-w-0 ${index < items.length - 1 ? "pb-5" : ""}`}>
+            <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
+              {item.title}
+              {item.status && <StatusBadge text={item.status} />}
+            </p>
+            {item.detail && <p className="text-sm text-muted-foreground">{item.detail}</p>}
+          </div>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+const looksOfADay = { done: "border-primary bg-primary text-primary-foreground", missed: "border-dashed text-muted-foreground", today: "border-primary ring-2 ring-primary/40" };
+
+function Calendar({ props }) {
+  return (
+    <ol data-slot="calendar" className="grid w-full grid-cols-7 gap-1.5">
+      {(props.days ?? []).map((day, index) => (
+        <li key={index} aria-current={day.state === "today" ? "date" : undefined} className={`flex min-h-14 min-w-0 flex-col items-center justify-center rounded-md border px-1 py-2 text-center ${looksOfADay[day.state] ?? "bg-card"}`}>
+          <span className="text-sm font-medium">{day.label}</span>
+          {day.note && <span className="w-full truncate text-xs">{day.note}</span>}
+          {day.state && <span className="sr-only">, {day.state}</span>}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function Board({ props }) {
+  const columns = props.columns ?? [];
+  return (
+    <div data-slot="board" className={`grid w-full gap-4 ${responsiveColumns[Math.max(1, Math.min(6, columns.length))]}`}>
+      {columns.map((column, index) => (
+        <section key={index} aria-label={column.title} className="flex min-w-0 flex-col gap-2 rounded-lg bg-muted p-3">
+          <p className="flex items-baseline justify-between gap-2 px-1 text-sm font-medium">
+            {column.title}
+            <span className="text-xs font-normal text-muted-foreground tabular-nums">{column.items.length}</span>
+          </p>
+          {column.items.map((item, place) => (
+            <div key={place} data-slot="card" className="rounded-md border bg-card p-3 shadow-xs">
+              <p className="text-sm font-medium">{item.title}</p>
+              {item.detail && <p className="text-sm text-muted-foreground">{item.detail}</p>}
+              {item.meta && <p className="mt-2 text-xs text-muted-foreground">{item.meta}</p>}
+            </div>
+          ))}
+        </section>
+      ))}
+    </div>
+  );
+}
+
+function Chart({ props }) {
+  const labels = props.labels ?? [];
+  const values = labels.map((_, index) => Number(props.values?.[index]) || 0);
+  const highest = Math.max(...values, 1);
+  const inWords = `${props.label ? `${props.label}: ` : ""}${labels.map((label, index) => `${label} ${values[index]}`).join(", ")}`;
+  const caption = props.label && <figcaption className="mt-2 text-xs text-muted-foreground">{props.label}</figcaption>;
+  if (props.type === "line") {
+    const shareAcross = (index) => (values.length > 1 ? index / (values.length - 1) : 0.5);
+    const points = values.map((value, index) => `${shareAcross(index) * 100},${100 - (value / highest) * 92}`).join(" ");
+    return (
+      <figure data-slot="chart" className="w-full">
+        <div role="img" aria-label={inWords} className="relative h-40 w-full">
+          <svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-x-1 inset-y-0 h-full w-[calc(100%-0.5rem)] overflow-visible">
+            <polygon points={`0,100 ${points} 100,100`} fill="var(--primary)" opacity="0.1" />
+            <polyline points={points} fill="none" stroke="var(--primary)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+          </svg>
+          {values.map((value, index) => (
+            <span key={index} className="absolute size-2 translate-y-1/2 rounded-full bg-primary ring-2 ring-card" style={{ left: `calc((100% - 0.5rem) * ${shareAcross(index)})`, bottom: `${(value / highest) * 92}%` }} />
+          ))}
+        </div>
+        <div aria-hidden="true" className="mt-2 flex justify-between text-xs text-muted-foreground">
+          {labels.map((label, index) => <span key={index}>{label}</span>)}
+        </div>
+        {caption}
+      </figure>
+    );
+  }
+  return (
+    <figure data-slot="chart" className="w-full">
+      <div role="img" aria-label={inWords} className="flex h-44 gap-2">
+        {values.map((value, index) => (
+          <div key={index} className="flex min-w-0 flex-1 flex-col gap-1">
+            <div className="flex min-h-0 flex-1 flex-col items-center justify-end gap-1">
+              <span className="text-xs tabular-nums">{value.toLocaleString("en")}</span>
+              <span className="w-full max-w-14 rounded-t-sm bg-primary" style={{ height: `${(value / highest) * 80}%` }} />
+            </div>
+            <span className="truncate text-center text-xs text-muted-foreground">{labels[index]}</span>
+          </div>
+        ))}
+      </div>
+      {caption}
+    </figure>
+  );
+}
+
 const { registry } = defineRegistry(catalog, {
-  components: { ...shadcnComponents, Card: CardWithRoomyContent, Grid: ResponsiveGrid, Progress: ProgressAsAShareOfItsMax, Stack: FullWidthStack, Table: TableWithStatusBadges, AppShell, Logo, PageHeader, Stat },
+  components: { ...shadcnComponents, Card: CardWithRoomyContent, Grid: ResponsiveGrid, Progress: ProgressAsAShareOfItsMax, Stack: FullWidthStack, Table: TableWithStatusBadges, AppShell, Logo, PageHeader, Stat, List, Timeline, Calendar, Board, Chart },
 });
 const componentsThatShowOnlyABoundValue = new Set(["Input", "Textarea", "Select", "Radio", "Slider", "ToggleGroup", "Tabs", "ButtonGroup"]);
 const propsThatHoldAValue = ["value", "selected"];

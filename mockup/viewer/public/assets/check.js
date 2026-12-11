@@ -90,6 +90,7 @@ function settled(page) {
 async function accessibilityProblemsIn(frame) {
   const page = frame.contentDocument;
   if (!(await loadedInto(page, "/assets/axe.min.js"))) return null;
+  frame.style.height = `${page.documentElement.scrollHeight}px`;
   await settled(page);
   const { violations } = await frame.contentWindow.axe.run(page, { runOnly: accessibilityStandards, resultTypes: ["violations"], preload: false });
   const problems = violations.flatMap(({ id, help, nodes }) =>

@@ -37,6 +37,25 @@ test("text that can't be read in a shown mockup is listed as an accessibility pr
     assert.match(fine.text, /Accessibility check: no problems/);
   }));
 
+test("a tick box that the phone tab bar half covers in the check's short frame is not an accessibility problem, because the page scrolls", needsBrowser, () =>
+  withStudio(async (studio, directory) => {
+    const habit = (title, meta, detail) => ({ title, meta, ...(detail && { detail }), done: meta !== "2 days" && meta !== "8 days" });
+    const today = {
+      type: "AppShell",
+      props: { appName: "Streak", nav: ["Today", "Habits", "Stats"], active: "Today", navigation: "tabs" },
+      children: [
+        { type: "PageHeader", props: { title: "Today", description: "Thursday 12 March" } },
+        { type: "Card", props: { title: "Today's goal" }, children: [{ type: "Progress", props: { shape: "ring", value: 3, max: 5, label: "Habits done" } }] },
+        { type: "Card", props: { title: "This week" }, children: [{ type: "Calendar", props: { days: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((label) => ({ label })) } }] },
+        { type: "Card", props: { title: "Habits" }, children: [{ type: "List", props: { marker: "check", items: [habit("Morning stretch", "12 days", "10 minutes"), habit("Drink 2 litres of water", "5 days"), habit("Read 20 pages", "31 days", "The Overstory"), habit("Walk after lunch", "2 days"), habit("No phone after 10pm", "8 days")] } }] },
+      ],
+    };
+    await saveTheme({ directory, input: { project: "streak", look: "editorial", mode: "dark" } });
+    const result = await studio.show("today", today, "streak");
+    assert.equal(result.isError, false, result.text);
+    assert.deepEqual(accessibilityProblemsIn(result.text), []);
+  }));
+
 for (const look of lookNames) {
   for (const mode of ["light", "dark"]) {
     test(`every component passes the accessibility check in the ${look} look, ${mode} mode`, needsBrowser, () =>

@@ -16,6 +16,8 @@ const isRecord = (value) => typeof value === "object" && value !== null && !Arra
 const isTheme = (value) => themeNames.includes(value);
 const isLook = (value) => lookNames.includes(value);
 const isHiddenFromTheModel = (componentName, propName) => propsHiddenFromTheModel.has(propName) && !(componentName === "Avatar" && propName === "name");
+const pageExample =
+  'The frame of a page, whose sections follow the PageHeader in the same children list. Page example: {"type":"AppShell","props":{"appName":"Kiln","nav":["Classes","Firings","Members"],"active":"Classes","navigation":"top"},"children":[{"type":"PageHeader","props":{"title":"Classes","description":"3 wheels free today","action":"Book a wheel"}}]}';
 const formExample =
   'Form example: {"type":"Card","props":{"title":"Profile","description":"Shown on your invoices"},"children":[{"type":"Grid","props":{"columns":2},"children":[{"type":"Input","props":{"label":"Full name","value":"Maya Okafor"}},{"type":"Input","props":{"label":"Email","type":"email","value":"maya@northwind.co"}}]},{"type":"Stack","props":{"direction":"horizontal","justify":"end"},"children":[{"type":"Button","props":{"label":"Cancel","variant":"secondary"}},{"type":"Button","props":{"label":"Save changes"}}]}]}';
 const designRules = [
@@ -27,13 +29,18 @@ const designRules = [
   "- Width: a field stretched across the page looks broken. In a full-width Card, pair fields in a Grid of 2 columns. A short form, such as a sign-in, a confirmation or an empty state, is one Card with maxWidth sm and centered. A Table of more than 3 columns needs the full width, not a column of a Grid.",
   "- Emphasis: one primary Button per screen, counting the PageHeader action. Give every other Button variant secondary, and danger only for deleting. End a form with a horizontal Stack, justify end, holding Cancel (secondary) then the primary Button. Colour carries meaning: keep Badge and Alert for status.",
   "- Numbers: a key number is a Stat, never Text in a Card.",
-  '- Content: specific, realistic sample data: full names, formatted amounts such as $12,480, dates, 5 to 8 Table rows, a name on every Avatar. No lorem ipsum, "John Doe" or "Item 1". A Button label says what happens: "Save changes", "New invoice". A status word in a Table cell, such as Paid, Pending or Overdue, is shown as a coloured badge.',
-  "Sections: put first what this product's people come to do, straight under the PageHeader. Choose each section's component by what it holds, and name sections after the product's own things.",
-  "- Things to tick off (habits, tasks, a packing list): a Card holding a Stack of Checkbox, one per thing.",
-  "- Things with the same facts, to scan (jobs, invoices, orders): a Card with a Table.",
+  '- Content: specific, realistic sample data: full names, formatted amounts such as $12,480, dates, 5 to 8 rows in a Table or a List, a name on every Avatar. No lorem ipsum, "John Doe" or "Item 1". A Button label says what happens: "Save changes", "New invoice". A status word in a Table cell, such as Paid, Pending or Overdue, is shown as a coloured badge.',
+  "Sections: put first what this product's people come to do, straight under the PageHeader. Choose each section's component by what it holds and copy its form from the line, with this product's own content. Name sections after the product's own things.",
+  '- Things to tick off (habits, tasks, a packing list): {"type":"List","props":{"marker":"check","items":[{"title":"Wedge the clay","detail":"2 kg of stoneware","meta":"Today","done":true},{"title":"Trim Friday\'s bowls"}]}}',
+  '- Things that move through stages (repairs, orders, applicants): {"type":"Board","props":{"columns":[{"title":"Drying","items":[{"title":"6 mugs","detail":"Ana Reyes","meta":"Fires on Friday"}]},{"title":"Fired","items":[{"title":"Tall vase"}]}]}} with one column per stage, straight on the page.',
+  '- What happens when (a day\'s bookings, a history): {"type":"Timeline","props":{"items":[{"time":"10:30","title":"Glazing class","detail":"Bench 2","status":"Booked"},{"time":"14:00","title":"Kiln opens"}]}}',
+  '- Days (a streak, a rota, a month): {"type":"Calendar","props":{"days":[{"label":"Mon","note":"2 classes","state":"done"},{"label":"Tue","state":"today"},{"label":"Wed"}]}} with 7 days for a week.',
+  '- People, messages or places to pick from: a List with "marker":"avatar".',
+  '- Things with the same facts, to scan (invoices, stock, members): a Card with {"type":"Table","props":{"columns":["Member","Pass","Joined","Status"],"rows":[["Ana Reyes","Monthly","3 Mar","Active"],["Tom Bradley","Day pass","9 Mar","Expired"],["Priya Nair","Monthly","12 Mar","Trial"]]}}',
   "- Things chosen by looking (a shop, recipes, places): a Grid of 3 Cards, each an Image, a title and a line of Text.",
-  "- Numbers to watch (takings, stock, visits): a Grid of 3 or 4 Stat, on a page whose job is watching them.",
-  "- One goal with an end (a streak, a budget): a Progress with value and max.",
+  '- Numbers to watch (takings, stock, visits): a Grid of 3 or 4 Stat, on a page whose job is watching them, each {"type":"Stat","props":{"label":"Wheels booked","value":"14 of 18","change":"+3 on last week","trend":"up"}}',
+  '- One number over time (visits a day, sales a month): {"type":"Chart","props":{"type":"line","label":"Bookings a day","labels":["Mon","Tue","Wed"],"values":[12,18,15]}}',
+  '- One goal with an end (a budget, a day\'s target): {"type":"Progress","props":{"shape":"ring","value":4,"max":6,"label":"Pieces glazed"}}',
   "- Fields to fill in: one Card per group, with a title and a description, its buttons last.",
   "- One thing in detail: a Grid of 2 Cards, its facts and its activity.",
 ];
@@ -45,7 +52,8 @@ function describeType(jsonSchema) {
   if (jsonSchema.enum) return jsonSchema.enum.filter((value) => value !== null).join("|");
   if (jsonSchema.type === "array") return `${describeType(jsonSchema.items ?? {})}[]`;
   if (jsonSchema.type === "object" && jsonSchema.properties) {
-    return `{${Object.entries(jsonSchema.properties).map(([name, property]) => `${name}: ${describeType(property)}`).join(", ")}}`;
+    const required = jsonSchema.required ?? [];
+    return `{${Object.entries(jsonSchema.properties).map(([name, property]) => `${name}${required.includes(name) ? "" : "?"}: ${describeType(property)}`).join(", ")}}`;
   }
   return Array.isArray(jsonSchema.type) ? jsonSchema.type.filter((type) => type !== "null").join("|") : (jsonSchema.type ?? "any");
 }
@@ -54,18 +62,20 @@ function isNullable(jsonSchema) {
   return jsonSchema.anyOf?.some((variant) => variant.type === "null") || jsonSchema.type?.includes?.("null");
 }
 
+function signatureOf(name) {
+  const properties = z.toJSONSchema(componentDefinitions[name].props, { io: "input", unrepresentable: "any" }).properties ?? {};
+  const props = Object.entries(properties)
+    .filter(([propName]) => !isHiddenFromTheModel(name, propName))
+    .map(([propName, property]) => `${propName}${isNullable(property) ? "?" : ""}: ${describeType(property)}`);
+  return `${name}(${props.join("; ")})`;
+}
+
 export function toolDescription(directory) {
-  const components = componentNames.map((name) => {
-    const definition = componentDefinitions[name];
-    const properties = z.toJSONSchema(definition.props, { io: "input", unrepresentable: "any" }).properties ?? {};
-    const props = Object.entries(properties)
-      .filter(([propName]) => !isHiddenFromTheModel(name, propName))
-      .map(([propName, property]) => `${propName}${isNullable(property) ? "?" : ""}: ${describeType(property)}`);
-    return `- ${name}(${props.join("; ")}): ${definition.description.replace(adviceUnusedInStaticMockups, "")}`;
-  });
+  const components = componentNames.map((name) => `- ${signatureOf(name)}: ${componentDefinitions[name].description.replace(adviceUnusedInStaticMockups, "")}`);
   return [
     `Show a UI mockup to the user in their browser, built from shadcn/ui components. You write no code and start no server: describe the screen as a JSON spec and this tool renders it, saves it to ${directory}/<project>/<name>.json and serves it in its own viewer. Give the user the link exactly as returned, and never make one up.`,
     "Spec format: a tree of elements, each {type, props, children: [<elements>]}, sent as a JSON string. An element has one children list holding everything inside it. Leave out children when empty and any prop marked ?. Write strict JSON: double-quoted keys, no trailing commas, no comments.",
+    pageExample,
     formExample,
     ...designRules,
     `theme sets the accent colour: ${themeNames.join(", ")}. look sets the whole screen's style: classic (plain), friendly (round, soft, roomy), technical (square, dense, monospaced), editorial (serif headings, airy, flat), bold (heavy type, thick outlines). Keep both and the AppShell nav the same for every mockup in a project. Better, give the project a theme of its own with save_theme: its typefaces, colours, corners and logo replace these presets.`,
@@ -212,9 +222,11 @@ function asFlatSpec(input, notes) {
   return { root: add(newKey(tree), tree), elements };
 }
 
+const partsUnderAnotherName = { weekbar: "Calendar", daybox: "Calendar", kanban: "Board" };
+
 function nearestComponentTo(invented) {
   const name = String(invented).toLowerCase();
-  return componentNames.find((component) => name.endsWith(component.toLowerCase())) ?? componentNames.find((component) => name.startsWith(component.toLowerCase()));
+  return partsUnderAnotherName[name] ?? componentNames.find((component) => name.endsWith(component.toLowerCase())) ?? componentNames.find((component) => name.startsWith(component.toLowerCase()));
 }
 
 function asKnownComponent(element, unknownTypes) {
@@ -307,10 +319,45 @@ function withMissingPropsAsNull(spec) {
 }
 
 const otherNamesForText = ["text", "label", "title", "name", "content", "value"];
+const placeOf = (path) => path.reduce((place, step) => (typeof step === "number" ? `${place}[${step}]` : place ? `${place}.${step}` : step), "");
+const valueAt = (props, path) => path.reduce((value, step) => value?.[step], props);
+const isANumberAsText = (given) => typeof given === "string" && given.trim() !== "" && Number.isFinite(Number(given));
+
+const labelOfANavItem = (item) => (isRecord(item) ? [item.label, item.title, item.name, item.text].find((value) => typeof value === "string") : item);
+
+function withNavAsWords(props, noteOnce) {
+  if (!Array.isArray(props.nav) || !props.nav.some(isRecord)) return;
+  const current = props.nav.find((item) => isRecord(item) && item.active === true);
+  props.nav = props.nav.map(labelOfANavItem).filter((label) => typeof label === "string");
+  if (current && props.active == null) props.active = labelOfANavItem(current);
+  const howActiveIsWritten = props.active ? ` and the current page as "active": ${JSON.stringify(props.active)}` : "";
+  noteOnce(`AppShell nav items are words, so the label of each was used; write nav as ${JSON.stringify(props.nav)}${howActiveIsWritten}`);
+}
+
+function whatIsWrongInside(props, issue) {
+  const given = valueAt(props, issue.path);
+  if (given == null) return `${placeOf(issue.path)} is missing; give it one`;
+  const whatItTakes = issue.expected ? `${/^[aeiou]/.test(issue.expected) ? "an" : "a"} ${issue.expected}` : "what it takes";
+  return `${placeOf(issue.path)} is ${JSON.stringify(given)}, which is not ${whatItTakes}`;
+}
+
+function withoutOptionalValuesItCannotTake(key, element, propsSchema, notes) {
+  for (const issue of propsSchema.safeParse(element.props).error?.issues ?? []) {
+    const holder = valueAt(element.props, issue.path.slice(0, -1));
+    const name = issue.path.at(-1);
+    if (issue.path.length < 2 || !isRecord(holder) || holder[name] == null) continue;
+    const given = holder[name];
+    delete holder[name];
+    const isStillWrong = (propsSchema.safeParse(element.props).error?.issues ?? []).some((other) => placeOf(other.path) === placeOf(issue.path));
+    if (isStillWrong) holder[name] = given;
+    else notes.push(`${key}.${placeOf(issue.path)}: ${issue.message}, so it was left out`);
+  }
+}
 
 function propProblems(spec, notes) {
   const problems = [];
   const leftOut = new Map();
+  const propsAHolderLacks = new Map();
   const propsItDoesNotHave = new Map();
   const noteOnce = (note) => {
     if (!notes.includes(note)) notes.push(note);
@@ -318,12 +365,14 @@ function propProblems(spec, notes) {
   for (const [key, element] of Object.entries(spec.elements)) {
     const propsSchema = componentDefinitions[element?.type]?.props;
     if (!propsSchema) continue;
+    if (element.type === "AppShell") withNavAsWords(element.props, noteOnce);
     const usedUnderAnotherName = new Set();
     for (const issue of propsSchema.safeParse(element.props).error?.issues ?? []) {
       const holder = issue.path.slice(0, -1).reduce((value, step) => value?.[step], element.props);
       const given = holder?.[issue.path.at(-1)];
       const wantsText = issue.code === "invalid_type" && issue.expected === "string";
       if (wantsText && ["number", "boolean"].includes(typeof given)) holder[issue.path.at(-1)] = String(given);
+      if (issue.code === "invalid_type" && issue.expected === "number" && isANumberAsText(given)) holder[issue.path.at(-1)] = Number(given);
       const otherName = wantsText && issue.path.length === 1 && given == null && otherNamesForText.find((name) => !(name in propsSchema.shape) && typeof element.props[name] === "string");
       if (otherName) {
         element.props[issue.path[0]] = element.props[otherName];
@@ -331,6 +380,7 @@ function propProblems(spec, notes) {
         noteOnce(`${element.type} has no "${otherName}", so it was used as its "${issue.path[0]}"`);
       }
     }
+    withoutOptionalValuesItCannotTake(key, element, propsSchema, notes);
     const ignoredProps = Object.keys(propsSchema.shape).length > 0 ? Object.keys(element.props).filter((name) => !(name in propsSchema.shape) && !usedUnderAnotherName.has(name)) : [];
     if (ignoredProps.length > 0) propsItDoesNotHave.set(element.type, new Set([...(propsItDoesNotHave.get(element.type) ?? []), ...ignoredProps]));
     for (const issue of propsSchema.safeParse(element.props).error?.issues ?? []) {
@@ -340,12 +390,21 @@ function propProblems(spec, notes) {
       if (isOptional && element.props[propName] !== null) {
         notes.push(`${key}.${propName}: ${issue.message}, so it was left out`);
         element.props[propName] = null;
+      } else if (!isOptional && isLeaf && issue.path.length > 1) {
+        if (!leftOut.has(key)) leftOut.set(key, `the ${element.type} was left out, because ${whatIsWrongInside(element.props, issue)}`);
       } else if (!isOptional && isLeaf) {
         leftOut.set(key, `the ${element.type} with no ${propName} was left out; give it ${propName}`);
+      } else if (!isOptional && issue.path.length === 1 && element.props[propName] == null) {
+        propsAHolderLacks.set(key, [...(propsAHolderLacks.get(key) ?? []), propName]);
       } else if (!isOptional) {
         problems.push(`elements.${key}.props.${issue.path.join(".")}: ${issue.message}`);
       }
     }
+  }
+  for (const [key, names] of propsAHolderLacks) {
+    const { type } = spec.elements[key];
+    const whatAnAppShellDraws = type === "AppShell" ? ". It draws the name and the nav itself, so no element is needed for them" : "";
+    problems.push(`the ${type} has ${allOf.format(names.map((name) => `no ${name}`))}, so the page can't be shown; write ${names.length > 1 ? "them" : "it"} in its props: ${signatureOf(type)}${whatAnAppShellDraws}`);
   }
   for (const [type, names] of propsItDoesNotHave) {
     const propsItTakes = Object.keys(componentDefinitions[type].props.shape).filter((name) => !isHiddenFromTheModel(type, name));
@@ -415,13 +474,19 @@ function designProblems(spec) {
     }
     if (type === "Table") tablesByTheirColumns.set(props.columns.join("|"), [...(tablesByTheirColumns.get(props.columns.join("|")) ?? []), cardAround ?? props.columns[0]]);
     if (type === "Table" && isAPhonePage && props.columns.length > mostColumnsOfANarrowTable) {
-      problems.push(`the Table starting with "${props.columns[0]}" has ${props.columns.length} columns on a phone page, so it scrolls sideways; keep its ${mostColumnsOfANarrowTable} most useful columns, or show each row as a Card or a Checkbox`);
+      problems.push(`the Table starting with "${props.columns[0]}" has ${props.columns.length} columns on a phone page, so it scrolls sideways; keep its ${mostColumnsOfANarrowTable} most useful columns, or show its rows as a List`);
     }
     if (type === "Table" && columnsShared > 1 && props.columns.length > mostColumnsOfANarrowTable) {
       problems.push(`the Table starting with "${props.columns[0]}" has ${props.columns.length} columns in a Grid of ${columnsShared} columns, which cuts its last columns off; give a Table of more than ${mostColumnsOfANarrowTable} columns the full width`);
     }
     if (type === "Card" && cardAround) {
       problems.push(`the Card "${labelOf({ type, props })}" is inside the Card "${cardAround}", which draws a box inside a box; close "${cardAround}" first, so "${labelOf({ type, props })}" comes after it`);
+    }
+    if (type === "Board" && cardAround) {
+      problems.push(`the Board is inside the Card "${cardAround}", and its columns are boxes already, which draws boxes inside a box; take the Card "${cardAround}" away and leave the Board straight on the page`);
+    }
+    if (type === "Chart" && props.labels.length !== props.values.length) {
+      problems.push(`the Chart${cardAround ? ` in "${cardAround}"` : ""} has ${props.labels.length} labels and ${props.values.length} values, so they don't line up; give it one value for each label`);
     }
     if (type === "Stat" && cardAround) statsInCards.set(cardAround, (statsInCards.get(cardAround) ?? 0) + 1);
     if (type === "Stat" && `${props.value}`.length >= shortestValueThatIsNoCoincidence) statLabelsByTheirValue.set(`${props.value}`, [...(statLabelsByTheirValue.get(`${props.value}`) ?? []), props.label]);

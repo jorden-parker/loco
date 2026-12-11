@@ -46,7 +46,7 @@ Find the row nearest the Personality line. It gives a start for every later choi
 The People and Promise lines decide what a page holds, not only how it is coloured:
 
 - Put what people come to do most at the top of the first page.
-- A product for doing (habits, orders, bookings) leads with today's list and its one action. Numbers come after.
+- A product for doing (habits, orders, bookings) leads with today's List, Board or Timeline and its one action. Numbers come after.
 - A product for watching (money, servers, sales) leads with its key numbers, then what changed.
 - A product for browsing (recipes, a shop, a library) leads with a Grid of Cards.
 - The People line decides the AppShell `navigation`: `tabs` for people on a phone, `top` for a product people browse, `sidebar` for a tool used at a desk.
