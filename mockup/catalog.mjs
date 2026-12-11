@@ -22,7 +22,7 @@ const pageComponentDefinitions = {
   },
   Stat: {
     props: z.object({ label: z.string(), value: z.string(), change: z.string().nullable(), trend: z.enum(["up", "down", "flat"]).nullable() }),
-    description: "A key number, such as revenue, with how it changed. Put 2 to 4 in a Grid.",
+    description: "A key number and how it changed. trend is the colour of change: up is good news (green), down is bad news (red), flat is neither. Put 2 to 4 in a Grid, not in a Card.",
   },
 };
 

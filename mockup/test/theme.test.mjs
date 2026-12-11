@@ -235,6 +235,20 @@ test("a surface colour that its text can't be read on is pointed out, with what 
   assert.match(ownText.text, /muted-foreground #e7d9b5 on background #fffbeb has a contrast of 1\.\d:1/);
 });
 
+test("a logo detail in the page's own colour with nothing filled under it is pointed out, because it can't be seen", async () => {
+  const directory = await newMockupsFolder();
+  const outlineWithLostDots = [
+    { shape: "path", d: "M8 5 L8 27", stroke: "primary", strokeWidth: 3, fill: "none" },
+    { shape: "circle", cx: 8, cy: 9, r: 3.5, fill: "primary-foreground" },
+    { shape: "circle", cx: 16, cy: 9, r: 3.5, fill: "background" },
+  ];
+  const lost = await saveTheme({ directory, input: { ...sunrise, project: "chain", logo: outlineWithLostDots } });
+  assert.match(lost.text, /Logo to fix, by calling save_theme with a new logo:\n- shapes 2 and 3 are drawn in primary-foreground or background, which only show on top of a filled shape, but no shape before them is filled, so they can't be seen; fill them with primary, or draw a filled shape first/);
+  const kiln = [{ shape: "path", d: "M5 29 L5 15 A11 11 0 0 1 27 15 L27 29 Z" }, { shape: "circle", cx: 16, cy: 19, r: 4.5, fill: "primary-foreground" }];
+  assert.doesNotMatch((await saveTheme({ directory, input: { ...sunrise, project: "kiln", logo: kiln } })).text, /Logo to fix/);
+  assert.doesNotMatch((await saveTheme({ directory, input: { ...sunrise, project: "tally" } })).text, /Logo to fix/);
+});
+
 test("saving a theme says what it still lacks and which project to show mockups in", async () => {
   const directory = await newMockupsFolder();
   const { logo, ...withoutLogo } = sunrise;

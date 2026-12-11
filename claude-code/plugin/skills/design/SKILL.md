@@ -11,12 +11,13 @@ This page is your instructions, and you do every step yourself. Now that you hav
 
 ## 1. Brand
 
-Write these six lines and show them to the user, before any visual choice. Take them from what the user said and what the product does.
+Write these seven lines and show them to the user, before any visual choice. Take them from what the user said. Decide the rest yourself from what the product does: don't stop to ask.
 
 - **Product**: what it does, in one plain sentence.
 - **People**: who uses it, on what device, in what state of mind. "A café owner, on a phone, between customers."
 - **Promise**: the one thing it gives them that the alternatives don't. "The day's takings at a glance."
 - **Personality**: three adjectives a competitor couldn't also claim, and one it is not. "Brisk, warm, plain-spoken. Not corporate." Never "simple, modern, professional": those fit every product.
+- **World**: three real things found where the product is used, with their colour or material. "A rubber stamp, ruled ledger paper, a brass paperclip." The typeface and colour are taken from these.
 - **Name**: the user's name for it. If it has none, one short word that hints at the promise, such as Tally or Kiln. Not a description with App, Flow, Hub, Pro or -ify on the end.
 - **Signature**: the one thing people will remember seeing, which follows from the lines above. "A slab heading on clay-coloured paper."
 
@@ -26,38 +27,36 @@ The logo is the brand's one idea, drawn small. `logo` is 2 to 5 shapes on a 32 b
 
 1. Write three ideas: the thing the product handles (a receipt, a pot), what it does for its people (a check, a rising line), and the name (its first letter, or what the word means).
 2. Keep the idea only this product could have. Drop the one every product in its field uses: a lightbulb, a globe, a rocket, a gear, a plain letter in a circle.
-3. Draw it from simple geometry. It has to read as a silhouette in one colour and at 16 pixels wide: no stroke thinner than 2.5, no gap smaller than 3, nothing outside 1 to 31.
+3. Read `references/marks.md`, in the folder beside this file, to see how 14 marks are drawn. Don't copy one.
+4. Say in one line what the mark shows ("a kiln's arch with its opening"), then draw that from simple geometry. It has to read as a silhouette in one colour and at 16 pixels wide: no stroke thinner than 2.5, no gap smaller than 3, nothing outside 1 to 31.
 
 - Shapes: `circle` (cx, cy, r), `rect` (x, y, width, height, radius), `path` (d, in SVG commands M, L, Q, A, Z) and `text` (1 to 3 letters).
 - A shape is filled with `primary` unless you set `fill`. For an outline, set `stroke`, a `strokeWidth` of at least 2.5 and `"fill": "none"`. A shape on top of another takes `"fill": "primary-foreground"` to show.
 
-Two marks to learn from:
-
-- A check in a disc: `[{"shape":"circle","cx":16,"cy":16,"r":15},{"shape":"path","d":"M9 16.5 L14 21.5 L23 11","stroke":"primary-foreground","strokeWidth":3.5,"fill":"none"}]`
-- Two peaks: `[{"shape":"path","d":"M2 27 L12 9 L22 27 Z"},{"shape":"path","d":"M14 27 L22 14 L30 27 Z","opacity":0.6}]`
+A check in a disc: `[{"shape":"circle","cx":16,"cy":16,"r":15},{"shape":"path","d":"M9 16.5 L14 21.5 L23 11","stroke":"primary-foreground","strokeWidth":3.5,"fill":"none"}]`
 
 ## 3. Typefaces
 
-The typeface is the brand's voice. Pick `fonts.heading` from the row that matches the Personality line, never the system font. Pick `fonts.body` for easy reading, from a different row marked "body". Copy a list whole.
+The typeface is the brand's voice. Pick `fonts.heading` from the row whose lettering is on the World line's things, in the tone of the Personality line. Never the system font. Pick `fonts.body` for easy reading, from a different row marked "body". Copy a list whole.
 
-| Character | font-family list | Use |
+| Character, and where it is seen | font-family list | Use |
 | --- | --- | --- |
-| Geometric, clean | `'Avenir Next', Avenir, Montserrat, Corbel, sans-serif` | heading, body |
-| Geometric, retro | `Futura, 'Century Gothic', 'URW Gothic', sans-serif` | heading |
-| Humanist, warm | `Seravek, 'Gill Sans', Calibri, 'DejaVu Sans', sans-serif` | heading, body |
-| Classical, calm | `Optima, Candara, 'Noto Sans', sans-serif` | heading, body |
+| Geometric, clean: modern signs, tech | `'Avenir Next', Avenir, Montserrat, Corbel, sans-serif` | heading, body |
+| Geometric, retro: cinemas, 1930s posters | `Futura, 'Century Gothic', 'URW Gothic', sans-serif` | heading |
+| Humanist, warm: shop fronts, letters | `Seravek, 'Gill Sans', Calibri, 'DejaVu Sans', sans-serif` | heading, body |
+| Classical, calm: spas, museums | `Optima, Candara, 'Noto Sans', sans-serif` | heading, body |
 | Neutral, quiet | `'Helvetica Neue', Inter, Roboto, Arial, sans-serif` | body |
-| Rounded, playful | `ui-rounded, 'Arial Rounded MT Bold', Quicksand, sans-serif` | heading, body |
-| Industrial, urgent | `'DIN Alternate', Bahnschrift, 'Franklin Gothic Medium', sans-serif` | heading |
-| Book serif, trustworthy | `Charter, 'Bitstream Charter', 'Sitka Text', Cambria, serif` | heading, body |
-| Old-style serif, literary | `'Iowan Old Style', Palatino, 'Palatino Linotype', serif` | heading, body |
-| Classic serif, formal | `Baskerville, 'Baskerville Old Face', Georgia, serif` | heading, body |
-| Didone, fashion and luxury | `Didot, 'Bodoni 72', 'Bodoni MT', serif` | heading |
-| Slab, sturdy | `Rockwell, 'Rockwell Nova', 'Roboto Slab', serif` | heading |
-| Antique, vintage | `Superclarendon, 'Bookman Old Style', Georgia, serif` | heading |
-| Typewriter, analogue | `'American Typewriter', 'Courier New', monospace` | heading |
-| Code and data | `ui-monospace, Menlo, Consolas, monospace` | heading, body |
-| Handwritten, personal | `'Bradley Hand', 'Segoe Print', cursive` | heading |
+| Rounded, playful: toys, stickers | `ui-rounded, 'Arial Rounded MT Bold', Quicksand, sans-serif` | heading, body |
+| Industrial, urgent: tickets, road signs | `'DIN Alternate', Bahnschrift, 'Franklin Gothic Medium', sans-serif` | heading |
+| Book serif, trustworthy: books, newspapers | `Charter, 'Bitstream Charter', 'Sitka Text', Cambria, serif` | heading, body |
+| Old-style serif, literary: novels, menus | `'Iowan Old Style', Palatino, 'Palatino Linotype', serif` | heading, body |
+| Classic serif, formal: banks, law | `Baskerville, 'Baskerville Old Face', Georgia, serif` | heading, body |
+| Didone, fashion and luxury: magazines, perfume | `Didot, 'Bodoni 72', 'Bodoni MT', serif` | heading |
+| Slab, sturdy: stamps, crates | `Rockwell, 'Rockwell Nova', 'Roboto Slab', serif` | heading |
+| Antique, vintage: old shop signs | `Superclarendon, 'Bookman Old Style', Georgia, serif` | heading |
+| Typewriter, analogue: forms, receipts | `'American Typewriter', 'Courier New', monospace` | heading |
+| Code and data: terminals | `ui-monospace, Menlo, Consolas, monospace` | heading, body |
+| Handwritten, personal: notes, chalkboards | `'Bradley Hand', 'Segoe Print', cursive` | heading |
 
 `headingWeight`: 400 for a didone or old-style serif, 600 to 700 for most typefaces, 800 for a slab or a loud brand.
 
@@ -65,10 +64,10 @@ The typeface is the brand's voice. Pick `fonts.heading` from the row that matche
 
 Colour is the brand's mood. Choose three colours as hex. The tool works out every other colour from them, so set no other token.
 
-- `primary`, the brand colour of buttons, links and the active item. Take the hue from the product's world, not from habit:
-  - money, law, health: deep green, navy, plum, oxblood
+- `primary`, the brand colour of buttons, links and the active item. Take the hue from a thing on the World line and name it ("stamp-pad red", "kiln clay"), not from habit. Hues that suit each field:
+  - money, law, health: navy, plum, oxblood, deep green
   - food, family, craft: terracotta, mustard, tomato, olive
-  - nature, wellbeing: forest, teal, clay, moss
+  - nature, wellbeing: teal, clay, moss, forest
   - children, play, social: violet, magenta, coral, sky
   - developer and data tools: terminal green, amber or cyan
   - Plain blue is what every default app uses. Pure red and pure green already mean error and success.
@@ -81,11 +80,11 @@ For a product used in the dark or looked at all day (code, music, games, monitor
 ## 5. Corners and look
 
 - `radius`, in pixels: 0 is strict, 4 precise, 10 neutral, 20 soft.
-- `look`, the preset underneath: `classic` is plain. `friendly` has soft shadows, room and pill buttons. `technical` has hard borders, dense rows and small capital titles. `editorial` has flat sections under a rule and lots of air. `bold` has thick outlines, hard shadows and a sidebar in the primary colour.
+- `look`, the preset underneath: `classic` is plain, for office tools. `friendly` has soft shadows, room and pill buttons, for everyday apps. `technical` has hard borders, dense rows and small capital titles, for experts and data. `editorial` has flat sections under a rule and lots of air, for reading and browsing. `bold` has thick outlines, hard shadows and a sidebar in the primary colour, for loud, young brands.
 
 ## Save it
 
-Call save_theme once with all the choices. This example is Kiln, a booking app for a pottery studio: earthy, sturdy, unhurried, not slick. Signature: a slab heading on clay-coloured paper, and a kiln's arch as the mark. Yours has to differ from it in typeface, colour and logo:
+Call save_theme once with all the choices. This example is Kiln, a booking app for a pottery studio: earthy, sturdy, unhurried, not slick. World: wet clay, a brick kiln's arch, a maker's stamp. So the heading is a slab like the stamp, the colour is clay, and the mark is the arch. Yours has to differ from it in typeface, colour and logo:
 
 ```json
 {
@@ -103,7 +102,7 @@ Call save_theme once with all the choices. This example is Kiln, a booking app f
 
 Then read the result, and do what it says:
 
-- "Colours to fix" or "Left out": call save_theme again with only those values, corrected.
+- "Colours to fix", "Logo to fix" or "Left out": call save_theme again with only those values, corrected.
 - "Still missing": call save_theme again with only the missing part.
 - Then show a page: call show_mockup with the project the result names.
 - If show_mockup lists "Accessibility problems to fix" with two colours, those two are too close. Call save_theme with a darker `primary` or `foreground` (lighter in dark mode), and show the page again.
@@ -118,12 +117,11 @@ Read `theme.json` in the project's folder in the mockups folder, then send only 
 
 ## Going deeper
 
-Read only the one you need, from the `references` folder beside this file:
+Read only the one you need, from the same `references` folder:
 
-- `references/brand.md`: the six brand lines, and what each personality means for the look
+- `references/brand.md`: the brand lines, and what each personality means for the look
 - `references/logos.md`: the kinds of logo, from the brand's idea to a mark, and how to test it
-- `references/marks.md`: 14 marks drawn out
-- `references/typography.md`: more typefaces, and how to pair them
-- `references/colour.md`: a palette from one brand colour, contrast and dark mode
+- `references/typography.md`: more typefaces, and pairing them
+- `references/colour.md`: a palette from one colour, contrast, dark mode
 - `references/themes.md`: every field of save_theme
 - `references/directions.md`: four finished brands

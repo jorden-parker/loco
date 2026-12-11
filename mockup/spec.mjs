@@ -16,7 +16,7 @@ const isTheme = (value) => themeNames.includes(value);
 const isLook = (value) => lookNames.includes(value);
 const isHiddenFromTheModel = (componentName, propName) => propsHiddenFromTheModel.has(propName) && !(componentName === "Avatar" && propName === "name");
 const pageExample =
-  'Example: {"type":"AppShell","props":{"appName":"Ledger","nav":["Dashboard","Invoices","Clients"],"active":"Invoices"},"children":[{"type":"PageHeader","props":{"title":"Invoices","description":"12 open, 3 overdue","action":"New invoice"}},{"type":"Grid","props":{"columns":3},"children":[{"type":"Stat","props":{"label":"Outstanding","value":"$12,480","change":"+8% this month","trend":"up"}},{"type":"Stat","props":{"label":"Overdue","value":"$3,200","change":"3 invoices","trend":"down"}},{"type":"Stat","props":{"label":"Paid in May","value":"$28,150","change":"21 invoices","trend":"flat"}}]},{"type":"Card","props":{"title":"Recent invoices","description":"Newest first"},"children":[{"type":"Table","props":{"columns":["Number","Client","Amount","Due","Status"],"rows":[["INV-1042","Acme Ltd","$1,200","2 May","Overdue"],["INV-1043","Globex","$860","14 May","Paid"],["INV-1044","Northwind Traders","$2,340","20 May","Pending"]]}}]}]}';
+  'Example: {"type":"AppShell","props":{"appName":"Ledger","navigation":"sidebar","nav":["Dashboard","Invoices","Clients"],"active":"Invoices"},"children":[{"type":"PageHeader","props":{"title":"Invoices","description":"12 open, 3 overdue","action":"New invoice"}},{"type":"Grid","props":{"columns":3},"children":[{"type":"Stat","props":{"label":"Outstanding","value":"$12,480","change":"+8% this month","trend":"up"}},{"type":"Stat","props":{"label":"Overdue","value":"$3,200","change":"3 invoices","trend":"down"}},{"type":"Stat","props":{"label":"Paid in May","value":"$28,150","change":"21 invoices","trend":"flat"}}]},{"type":"Card","props":{"title":"Recent invoices","description":"Newest first"},"children":[{"type":"Table","props":{"columns":["Number","Client","Amount","Due","Status"],"rows":[["INV-1042","Acme Ltd","$1,200","2 May","Overdue"],["INV-1043","Globex","$860","14 May","Paid"],["INV-1044","Northwind Traders","$2,340","20 May","Pending"]]}}]}]}';
 const formExample =
   'Form example: {"type":"Card","props":{"title":"Profile","description":"Shown on your invoices"},"children":[{"type":"Grid","props":{"columns":2},"children":[{"type":"Input","props":{"label":"Full name","value":"Maya Okafor"}},{"type":"Input","props":{"label":"Email","type":"email","value":"maya@northwind.co"}}]},{"type":"Stack","props":{"direction":"horizontal","justify":"end"},"children":[{"type":"Button","props":{"label":"Cancel","variant":"secondary"}},{"type":"Button","props":{"label":"Save changes"}}]}]}';
 const designRules = [
@@ -148,7 +148,9 @@ function parseLeniently(text) {
     const lastWholePart = Math.max(balanced.lastIndexOf("}", breakAt - 1), balanced.lastIndexOf("]", breakAt - 1));
     try {
       const value = parsedKeepingRepeatedChildren(withBalancedBrackets(balanced.slice(0, lastWholePart + 1)));
-      return { value, repair: `broke after ${JSON.stringify(balanced.slice(Math.max(0, lastWholePart - 40), lastWholePart + 1))}, so everything after that was left out; send the whole spec again as strict JSON to show the rest` };
+      const leavesAnElementOpen = /^\s*,\s*\{/.test(balanced.slice(lastWholePart + 1));
+      const cause = leavesAnElementOpen ? ": the next element starts there, but the one before it was never closed. An element with no children ends }}, and one with children ends ]}, before the comma. So" : ", so";
+      return { value, repair: `broke after ${JSON.stringify(balanced.slice(Math.max(0, lastWholePart - 40), lastWholePart + 1))}${cause} everything after that was left out; send the whole spec again as strict JSON to show the rest` };
     } catch {}
   }
   return null;
@@ -181,6 +183,11 @@ function asFlatSpec(input) {
   return { root: add(newKey(tree), tree), elements };
 }
 
+function nearestComponentTo(invented) {
+  const name = String(invented).toLowerCase();
+  return componentNames.find((component) => name.endsWith(component.toLowerCase())) ?? componentNames.find((component) => name.startsWith(component.toLowerCase()));
+}
+
 function asKnownComponent(element, unknownTypes) {
   const type = everyComponentName.find((name) => name.toLowerCase() === String(element.type).toLowerCase());
   if (type) return { ...element, type };
@@ -190,7 +197,7 @@ function asKnownComponent(element, unknownTypes) {
   const isAField = !hasChildren && typeof label === "string" && (inputTypes.includes(String(element.type).toLowerCase()) || "placeholder" in (element.props ?? element));
   const shownAs = hasChildren ? "is shown as a plain column" : isAField ? "is shown as an Input" : words ? "is shown as plain text" : "was left out";
   const whatHappened = `${JSON.stringify(element.type)} isn't a component, so it ${shownAs}`;
-  unknownTypes.set(whatHappened, (unknownTypes.get(whatHappened) ?? 0) + 1);
+  unknownTypes.set(whatHappened, { count: (unknownTypes.get(whatHappened)?.count ?? 0) + 1, nearest: nearestComponentTo(element.type) });
   if (hasChildren) return { type: "Stack", props: {}, children: element.children };
   if (isAField) return { type: "Input", props: { label, placeholder: element.props?.placeholder ?? element.placeholder, type: inputTypes.find((type) => type === String(element.type).toLowerCase()) } };
   return words ? { type: "Text", props: { text: words } } : null;
@@ -202,7 +209,8 @@ function withTidyElements(flat, notes) {
     .filter(([, element]) => isRecord(element))
     .map(([key, element]) => [key, asKnownComponent(element, unknownTypes)])
     .filter(([, element]) => element);
-  for (const [what, count] of unknownTypes) notes.push(`${what}${count > 1 ? ` (${count} times)` : ""}; use a component from the list`);
+  if (unknownTypes.size > 0) notes.push(`these are the only components, general parts with none named after a product's own things: ${componentNames.join(", ")}`);
+  for (const [what, { count, nearest }] of unknownTypes) notes.push(`${what}${count > 1 ? ` (${count} times)` : ""}; use ${nearest ?? "one of those"}`);
   const kept = new Set(components.map(([key]) => key));
   const elements = Object.fromEntries(
     components.map(([key, element]) => {
@@ -329,9 +337,10 @@ function designProblems(spec) {
   const stretchedFields = [];
   const pageTitleHeadings = [];
   const numberCards = [];
+  const statsInCards = new Map();
   const visited = new Set();
   let hasPageHeader = false;
-  const visit = (key, isNarrow, columnsShared) => {
+  const visit = (key, isNarrow, columnsShared, cardAround) => {
     if (visited.has(key)) return;
     visited.add(key);
     const { type, props, children } = spec.elements[key];
@@ -348,6 +357,10 @@ function designProblems(spec) {
     if (type === "Table" && columnsShared > 1 && props.columns.length > mostColumnsOfANarrowTable) {
       problems.push(`the Table starting with "${props.columns[0]}" has ${props.columns.length} columns in a Grid of ${columnsShared} columns, which cuts its last columns off; give a Table of more than ${mostColumnsOfANarrowTable} columns the full width`);
     }
+    if (type === "Card" && cardAround) {
+      problems.push(`the Card "${labelOf({ type, props })}" is inside the Card "${cardAround}", which draws a box inside a box; close "${cardAround}" first, so "${labelOf({ type, props })}" comes after it`);
+    }
+    if (type === "Stat" && cardAround) statsInCards.set(cardAround, (statsInCards.get(cardAround) ?? 0) + 1);
     if (type === "PageHeader") hasPageHeader = true;
     if (type === "PageHeader" && props.action) primaryButtons.push(props.action);
     if (type === "Button" && !props.disabled && (props.variant ?? "primary") === "primary") primaryButtons.push(props.label);
@@ -362,9 +375,12 @@ function designProblems(spec) {
       });
     }
     const narrowsWhatItHolds = isRow || columns > 1 || (type === "Card" && narrowCardWidths.has(props.maxWidth));
-    for (const child of children) visit(child, isNarrow || narrowsWhatItHolds, columns > 1 ? columns : columnsShared);
+    for (const child of children) visit(child, isNarrow || narrowsWhatItHolds, columns > 1 ? columns : columnsShared, type === "Card" ? labelOf({ type, props }) : cardAround);
   };
   visit(spec.root, false, 1);
+  for (const [cardTitle, count] of statsInCards) {
+    problems.push(`the Card "${cardTitle}" holds ${count} Stat, and a Stat is a card already, which draws boxes inside a box; put the Grid of Stat straight on the page, outside any Card`);
+  }
   if (numberCards.length === 1) problems.push(`the Card ${quoted(numberCards)} shows a number as plain text; use a Stat (label, value, change, trend) in its place`);
   if (numberCards.length > 1) problems.push(`the Cards ${quoted(numberCards)} show a number as plain text; use a Stat (label, value, change, trend) in their place`);
   if (primaryButtons.length > 1) problems.push(`${primaryButtons.length} primary buttons (${quoted(primaryButtons)}) compete for attention; keep the main one and give the rest variant secondary`);

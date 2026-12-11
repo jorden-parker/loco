@@ -183,7 +183,7 @@ These six are presets. A project can have a theme of its own instead, which the 
 
 A look is saved with the mockup and works like the theme: a mockup sent without one takes the look of the newest mockup in its project, and the viewer's toolbar has a Look menu to try any mockup in another one. Each look works in light and dark mode and with every theme. Looks use fonts already on your machine, so `friendly` and `editorial` differ a little between macOS, Windows and Linux.
 
-`/loco:mockup` is six numbered steps, because a small model follows a list better than a paragraph: work out the kind of request, load the design skill, build the brand and save its theme, show each page, check each result, and finish with the links. For a new idea it first asks you who will use it and on what device, the one thing it must do better than what they use now, three words for how it should feel, and its name if it has one. It then works out the product's brand from your answer, shows it to you in six lines, and designs the project's own theme from it. To skip the questions, say how it should feel in the prompt, or add "don't ask". Given a brief, it reads the brief's Feel section instead.
+`/loco:mockup` is six numbered steps, because a small model follows a list better than a paragraph: work out the kind of request, load the design skill, build the brand and save its theme, plan and show each page, check each result, and finish with the links. Before each spec the model writes the page's plan in three lines taken from the brand: who it is for (which decides the sidebar, top bar or phone tabs), what they come for (which goes first), and the 2 to 4 sections after it. That is what keeps two products' pages from coming out with the same structure. For a new idea it first asks you who will use it and on what device, the one thing it must do better than what they use now, three words for how it should feel, and its name if it has one. It then works out the product's brand from your answer, shows it to you in seven lines, writes one line for each choice of the look with the brand line it comes from, and saves the project's own theme. To skip the questions, say how it should feel in the prompt, or add "don't ask". Given a brief, it reads the brief's Feel section instead.
 
 ### A project's own theme
 
@@ -203,6 +203,7 @@ The theme is saved to `~/.loco/mockups/<project>/theme.json`, and every mockup i
 - **Changing a theme:** the model sends only what changes, and `null` removes a value. Everything else keeps its saved value.
 - **Typefaces come from your computer.** The tool downloads nothing, so a font list names typefaces that ship with macOS, Windows or Linux. When a mockup is shown, the tool checks whether the first typeface in each list is installed, and tells the model if it isn't.
 - **Readable colours:** the tool tells the model when text has less than 4.5:1 contrast with its background, when `primary` has less than 4.5:1 with the page (links are written in it), and when it set a surface such as `muted`, `card` or `sidebar` to a colour its text can't be read on. The tool reports and the model fixes: it never changes a colour the model chose.
+- **A logo you can see:** a logo shape drawn in `primary-foreground` or `background` with no filled shape before it can't be seen on the page, so the reply says which shapes and how to fix them.
 - **Not the defaults:** a theme whose heading typeface is Inter or the system font, or whose primary is the default blue, is saved, and the reply asks the model for a typeface with character and a hue that comes from the product.
 - **Nothing forgotten:** the tool's reply names what the theme still lacks (colours, typefaces or a logo) and the project to show mockups in, so the model's next call is spelled out.
 - **Dark mode:** without `dark` colours, the tool makes a dark version from `primary`. The viewer's Mode control shows a mockup as designed, or in light or dark mode.
@@ -211,14 +212,14 @@ The theme is saved to `~/.loco/mockups/<project>/theme.json`, and every mockup i
 
 ### Design skill
 
-How well the model designs depends on what it knows, so the plugin has a `design` skill (`claude-code/plugin/skills/design/`). `/loco:mockup` and `/loco:theme` tell the model to use it, and the model can also load it by itself when you ask about a project's look. The skill file is enough on its own, because a small model follows one page better than eight. It starts from the product, not from the look: the model first writes the brand in six lines (product, people, promise, personality, name, signature) and shows them to you. Every later choice has to follow from one of those lines: the logo (three ideas from what the product handles, what it does for its people and its name, with the clichés crossed out), the typefaces (16 font lists by character whose first typeface ships with macOS), the colours (hues by kind of product, and a `primary` deep enough to read as a link), then corners and look. It ends with one whole theme to save and what to do with each thing the tool reports. Seven references go deeper:
+How well the model designs depends on what it knows, so the plugin has a `design` skill (`claude-code/plugin/skills/design/`). `/loco:mockup` and `/loco:theme` tell the model to use it, and the model can also load it by itself when you ask about a project's look. The skill file is enough on its own, because a small model follows one page better than eight. It starts from the product, not from the look: the model first writes the brand in seven lines (product, people, promise, personality, world, name, signature) and shows them to you. The World line is three real things found where the product is used, such as a rubber stamp, ruled ledger paper and a brass paperclip. The heading typeface is the lettering on those things and the brand colour is the colour of one of them, which is what stops two products from sharing a typeface and a hue. Every later choice has to follow from one of those lines: the logo (three ideas from what the product handles, what it does for its people and its name, with the clichés crossed out, then a read of the drawn marks in `marks.md` and one line saying what the mark shows before it is drawn), the typefaces (16 font lists by character and by where that lettering is seen, whose first typeface ships with macOS), the colours (a hue named after a thing on the World line, and a `primary` deep enough to read as a link), then corners and a look, each with the kind of product it suits. It ends with one whole theme to save and what to do with each thing the tool reports. Seven references go deeper:
 
 | Reference | What it teaches |
 | --- | --- |
 | `themes.md` | Every field of `save_theme`, and how to create, change and fix a theme |
 | `typography.md` | Font lists by character that work without downloads, the typefaces that ship with macOS and Windows, and pairings |
 | `colour.md` | A palette from one brand colour, for light and dark mode, with contrast rules |
-| `brand.md` | How to get the six brand lines from a product, how to name it, what each kind of personality means for typeface, colour, corners and logo, and what the brand means for the page itself |
+| `brand.md` | How to get the seven brand lines from a product, how to name it, what each kind of personality means for typeface, colour, corners and logo, and what the brand means for the page itself |
 | `logos.md` | The kinds of logo and when each suits, six steps from the brand's idea to a mark, seven tests, and the clichés to avoid |
 | `marks.md` | The shapes, rules for drawing on the grid, and fourteen marks drawn out, grouped by where the idea came from |
 | `directions.md` | Four finished brands for four products, each with its brand lines and the theme that follows from them |
@@ -241,7 +242,7 @@ The tool description gives the rules in terms of the components, with a page exa
 | Even | The items in a Grid are a multiple of its columns, and built the same way |
 | Width | Fields are paired in a 2-column Grid, never stretched across the page. A short form is one narrow, centred Card. A Table of more than 3 columns gets the full width |
 | Emphasis | One primary button per screen, the rest secondary, danger only for deleting |
-| Numbers | Key numbers are Stat, not text in a Card |
+| Numbers | Key numbers are Stat, not text in a Card. A Stat's `trend` is the colour of its change: up for good news, down for bad |
 | Content | Specific, realistic sample data, 5 to 8 table rows, button labels that say what happens |
 
 After each mockup the tool checks the spec against those rules and adds what it finds to its answer, such as `the Grid starting with "Users" has 4 items in 3 columns, which leaves a gap in its last row; set columns to 2 or 4`. It reports at most 6 problems, and asks the model to show an improved spec once. It checks for:
@@ -251,9 +252,12 @@ After each mockup the tool checks the spec against those rules and adds what it 
 - an Input or Select stretched across the page
 - a Table of more than 3 columns inside a Grid of 2 or more columns, which cuts its last columns off
 - a number shown as plain text in a Card
+- a box in a box: Stats inside a Card, or a Card inside a Card
 - a Table with only 1 or 2 rows
 - a level 1 Heading used as the page title
 - filler data, such as "John Doe", "Item 1" or lorem ipsum
+
+A slip in the spec is answered the same way, in words the model can act on. A component it made up, such as `StatsGrid`, is shown as a plain column, and the answer names the nearest real one (`Grid`) and lists the real ones once, as general parts with none named after a product's own things. JSON that breaks because an element was never closed is shown up to the break, and the answer names that slip and how an element ends.
 
 These checks read the spec, so they need no browser. The viewer does its part too: a field shows the `value` it was given, an Avatar shows the initials of its `name`, and a button in a full-width Card keeps its own width.
 

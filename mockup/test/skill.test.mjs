@@ -51,6 +51,41 @@ test("the plugin has a command to create or change a theme", async () => {
   assert.match(command, /\$ARGUMENTS/);
 });
 
+test("the mockup command has the model plan each page from the brand lines before the spec: who it is for, what goes first, and then", async () => {
+  const command = await readFile(join(plugin, "commands", "mockup.md"), "utf8");
+  const pageStep = command.slice(command.indexOf("\n4. "), command.indexOf("\n5. "));
+  assert.match(pageStep, /Plan each page in three lines/);
+  assert.match(pageStep, /\*\*For\*\*: [^\n]*People line[^\n]*`navigation`[^\n]*`sidebar`[^\n]*`top`[^\n]*`tabs`/);
+  assert.match(pageStep, /\*\*First\*\*: [^\n]*Promise line/);
+  assert.match(pageStep, /"navigation": "tabs"/);
+  assert.match(pageStep, /\*\*Then\*\*: /);
+  assert.match(pageStep, /general parts[^.]*never named after the product/);
+  assert.match(pageStep, /tree shallow[^.]*never a Card inside a Card/);
+  assert.ok(command.length < 5400, `mockup.md is ${command.length} characters`);
+});
+
+test("the brand has a World line of real things, and the typeface and colour are taken from it, so two products don't share them", async () => {
+  const instructions = await readFile(join(skill, "SKILL.md"), "utf8");
+  const section = (number) => instructions.slice(instructions.indexOf(`## ${number}.`), instructions.indexOf(`## ${number + 1}.`));
+  assert.match(section(1), /\*\*World\*\*: three real things/);
+  assert.match(section(3), /World line/);
+  assert.match(section(4), /World line/);
+  const command = await readFile(join(plugin, "commands", "mockup.md"), "utf8");
+  const brandStep = command.split("\n").find((line) => line.startsWith("3. "));
+  assert.match(brandStep, /seven brand lines \(product, people, promise, personality, world, name, signature\)/);
+  assert.match(brandStep, /write one line for each choice[^.]*the brand line it comes from/);
+  assert.match(brandStep, /references\/marks\.md/);
+  assert.match(await readFile(join(plugin, "commands", "theme.md"), "utf8"), /seven brand lines/);
+  assert.match(await readFile(join(skill, "references", "brand.md"), "utf8"), /\| World \|/);
+});
+
+test("the design skill has the model read the drawn marks and say what its mark shows before drawing it", async () => {
+  const instructions = await readFile(join(skill, "SKILL.md"), "utf8");
+  const logo = instructions.slice(instructions.indexOf("## 2."), instructions.indexOf("## 3."));
+  assert.match(logo, /Read `references\/marks\.md`/);
+  assert.match(logo, /Say in one line what the mark shows/);
+});
+
 test("front matter holds one colon and space per line, because Pi's YAML reader drops a file that has more", async () => {
   const commands = (await readdir(join(plugin, "commands"))).map((command) => join(plugin, "commands", command));
   for (const file of [...commands, join(skill, "SKILL.md")]) {
@@ -70,6 +105,8 @@ test("the mockup command is numbered steps that theme the project before showing
   assert.match(steps[1], /don't load it again/);
   assert.doesNotMatch(command, /skill[^.]*builds/i);
   assert.match(steps[2], /save_theme/);
+  assert.match(steps[2], /If I told you not to ask[^.]*decide every line yourself/);
+  assert.match(command, /If I told you not to ask, ask nothing at any step/);
   assert.match(steps[3], /show_mockup/);
   assert.match(command, /don't call save_brief/);
   assert.match(command, /don't .*write files/);
@@ -78,9 +115,10 @@ test("the mockup command is numbered steps that theme the project before showing
 
 test("the design skill is enough on its own: it holds a whole theme, and says save_theme is the only way to save one", async () => {
   const instructions = await readFile(join(skill, "SKILL.md"), "utf8");
-  assert.ok(instructions.length < 9000, `SKILL.md is ${instructions.length} characters`);
+  assert.ok(instructions.length < 9800, `SKILL.md is ${instructions.length} characters`);
   assert.match(instructions, /don't write files/);
   assert.match(instructions, /don't load the skill again/);
+  assert.match(instructions, /don't stop to ask/);
   const directory = join(await mkdtemp(join(tmpdir(), "skill-whole-")), "mockups");
   const results = await Promise.all([...instructions.matchAll(jsonBlocks)].map(([, block], index) => saveTheme({ directory, input: { project: `whole-${index}`, ...JSON.parse(block) } })));
   assert.ok(results.some((result) => !/Still missing/.test(result.text)), "no theme in SKILL.md sets colours, typefaces and a logo");

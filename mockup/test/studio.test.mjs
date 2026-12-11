@@ -111,6 +111,36 @@ test("a wide table squeezed into one column of a grid is pointed out, and a full
   assert.equal(designProblemsOf(card("Recent invoices", invoices)), "");
 });
 
+test("a box in a box is pointed out: Stats in a Card, and a Card inside a Card", () => {
+  const stat = (label) => ({ type: "Stat", props: { label, value: "4", change: "2 this week", trend: "flat" } });
+  const threeStats = { type: "Grid", props: { columns: 3 }, children: ["Outstanding", "Overdue", "Due today"].map(stat) };
+  const invoices = { type: "Table", props: { columns: ["Client", "Amount"], rows: ["Acme Ltd", "Globex", "Northwind Traders", "Initech", "Umbrella Co"].map((client) => [client, "$1,200"]) } };
+  assert.match(designProblemsOf(card("Key numbers", threeStats)), /the Card "Key numbers" holds 3 Stat, and a Stat is a card already, which draws boxes inside a box; put the Grid of Stat straight on the page, outside any Card/);
+  assert.match(designProblemsOf(card("Key numbers", text("This week"), card("Due this week", invoices))), /the Card "Due this week" is inside the Card "Key numbers", which draws a box inside a box; close "Key numbers" first, so "Due this week" comes after it/);
+  assert.equal(designProblemsOf({ type: "Stack", props: {}, children: [threeStats, card("Due this week", invoices)] }), "");
+});
+
+test("an invented component is answered with the nearest real one, and with the list of real ones once", () => {
+  const { notes } = prepareSpec({ type: "StatsGrid", props: { columns: 3 }, children: [{ type: "ProgressBar", props: { label: "Weekly goal" } }, { type: "WeekBar", props: { label: "This week" } }, { type: "DateInput", props: { label: "Due" } }] });
+  const report = notes.join("\n");
+  assert.match(report, /"StatsGrid" isn't a component, so it is shown as a plain column; use Grid$/m);
+  assert.match(report, /"ProgressBar" isn't a component, so it is shown as plain text; use Progress$/m);
+  assert.match(report, /"DateInput" isn't a component, so it is shown as plain text; use Input$/m);
+  assert.match(report, /"WeekBar" isn't a component, so it is shown as plain text; use one of those$/m);
+  const listOfComponents = notes.filter((note) => note.startsWith("these are the only components, general parts with none named after a product's own things: "));
+  assert.equal(listOfComponents.length, 1);
+  for (const name of componentNames) assert.ok(listOfComponents[0].includes(name), `the list leaves out ${name}`);
+  assert.ok(notes.indexOf(listOfComponents[0]) < notes.findIndex((note) => note.includes("isn't a component")), "the list comes before the invented components");
+});
+
+test("the page example sets the AppShell's navigation, so the model sees where the choice goes", () => {
+  assert.match(toolDescription(), /Example: \{"type":"AppShell","props":\{[^}]*"navigation":"sidebar"/);
+});
+
+test("the tool says what a Stat's trend means, so good and bad news get the right colour", () => {
+  assert.match(toolDescription(), /trend is the colour of change: up is good news \(green\), down is bad news \(red\), flat is neither/);
+});
+
 test("the tool's description offers page recipes as starting points that the product reorders, with one for doing and one for browsing", () => {
   const description = toolDescription();
   assert.match(description, /Page recipes[^\n]*starting points/);
@@ -185,6 +215,15 @@ test("when the JSON breaks beyond repair, what came before the break is still sh
   assert.deepEqual(problems, []);
   assert.deepEqual(spec.elements[spec.root].children.map((key) => spec.elements[key].type), ["Heading", "Card"]);
   assert.match(notes.join("\n"), /everything after that was left out/);
+});
+
+test("an element left open before the next one starts is answered with that slip and how an element ends", () => {
+  const { notes } = prepareSpec('{"type":"Stack","props":{},"children":[{"type":"Select","props":{"label":"Status","options":["All","Open"]},{"type":"Input","props":{"label":"Client"}}]}');
+  const report = notes.join("\n");
+  assert.match(report, /broke after "[^\n]*Open\\"\]\}": the next element starts there, but the one before it was never closed\. An element with no children ends \}\}, and one with children ends \]\}, before the comma\./);
+  assert.match(report, /everything after that was left out/);
+  const otherBreak = prepareSpec('{"type":"Stack","props":{},"children":[{"type":"Heading","props":{"text":"Danger zone"}},{"type":"Card","props":{"title":"Delete"},":"maxWidth":"none"},{"type":"Text","props":{"text":"lost"}}]}');
+  assert.doesNotMatch(otherBreak.notes.join("\n"), /never closed/);
 });
 
 test("an unknown component with something to show becomes a plain column or text, and junk elements are dropped", () => {
@@ -549,6 +588,12 @@ test("a mockup without a project goes in the session folder's project", () =>
   withStudio(async (studio, directory) => {
     await studio.show("home", settingsPage);
     await lstat(join(directory, "mockups", "my-app", "home.json"));
+  }));
+
+test("the result's prototype line doesn't invite pages the user never asked for", () =>
+  withStudio(async (studio) => {
+    const result = await studio.show("home", settingsPage, "shop");
+    assert.match(result.text, /Prototype: [^\n]*page-<its label>[^\n]*Don't make those pages unless the user asked for them\./);
   }));
 
 test("showing a mockup lists the other mockups in the same project, newest first", () =>

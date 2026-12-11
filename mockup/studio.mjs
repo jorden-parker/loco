@@ -140,7 +140,7 @@ export async function startStudio({ directory, defaultProject, port = 4747 }) {
       isError: false,
       text: [
         `Showing "${slug}" at ${url}/#${projectSlug}/${slug} (saved to ${join(directory, projectSlug, `${slug}.json`)}). Give the user this link exactly as written.`,
-        `Prototype: ${url}/?prototype=1#${projectSlug}/${slug} shows it full-window, where clicking a nav item or button opens the project's mockup named page-<its label>. Give the user this link too, exactly as written.`,
+        `Prototype: ${url}/?prototype=1#${projectSlug}/${slug} shows it full-window, where clicking a nav item or button opens the project's mockup named page-<its label>, if it has one. Don't make those pages unless the user asked for them. Give the user this link too, exactly as written.`,
         ...repairs,
         ...design,
         ...(await checked(projectSlug, slug)),

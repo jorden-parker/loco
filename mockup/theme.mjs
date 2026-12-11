@@ -226,6 +226,23 @@ function contrastWarnings(theme) {
   });
 }
 
+const coloursOfThePage = ["primary-foreground", "background"];
+const inWords = new Intl.ListFormat("en-GB", { type: "conjunction" });
+
+function logoProblemsIn(logo = []) {
+  let hasAFilledShape = false;
+  const unseen = logo.flatMap((shape, index) => {
+    const fill = shape.fill ?? (shape.stroke ? "none" : shape.shape === "text" && index > 0 ? "primary-foreground" : "primary");
+    const paints = [fill, shape.stroke ?? "none"].filter((paint) => paint !== "none");
+    const cannotBeSeen = !hasAFilledShape && paints.length > 0 && paints.every((paint) => coloursOfThePage.includes(paint));
+    if (fill !== "none" && !coloursOfThePage.includes(fill)) hasAFilledShape = true;
+    return cannotBeSeen ? [String(index + 1)] : [];
+  });
+  if (unseen.length === 0) return [];
+  const [shapes, are, them, they] = unseen.length > 1 ? ["shapes", "are", "them", "they"] : ["shape", "is", "it", "it"];
+  return [`${shapes} ${inWords.format(unseen)} ${are} drawn in primary-foreground or background, which only show on top of a filled shape, but no shape before ${them} is filled, so ${they} can't be seen; fill ${them} with primary, or draw a filled shape first`];
+}
+
 function defaultChoicesIn(theme) {
   const firstHeadingFamily = theme.fonts?.heading?.split(",")[0].trim().replace(/^['"]|['"]$/g, "");
   return [
@@ -339,6 +356,7 @@ export async function saveTheme({ directory, input, defaultProject }) {
   const warnings = contrastWarnings(theme);
   const missing = missingFrom(theme);
   const defaultChoices = defaultChoicesIn(theme);
+  const logoProblems = logoProblemsIn(theme.logo);
   const warnsOfASurface = warnings.some((warning) => surfacesWithText.some((surface) => warning.includes(` on ${surface} `)));
   return {
     isError: false,
@@ -351,6 +369,7 @@ export async function saveTheme({ directory, input, defaultProject }) {
       ...(defaultChoices.length > 0
         ? [`Looks like every other app, so change this unless the user asked for exactly it:\n${defaultChoices.map((choice) => `- ${choice}`).join("\n")}\nFollowing the design skill's page (load it once if you haven't), pick a heading typeface with character and a hue that comes from the product, and call save_theme again with only those.`]
         : []),
+      ...(logoProblems.length > 0 ? [`Logo to fix, by calling save_theme with a new logo:\n${logoProblems.map((problem) => `- ${problem}`).join("\n")}`] : []),
       ...(missing.length > 0 ? [`Still missing: ${missing.join(", ")}. Send ${missing.length > 1 ? "them" : "it"} in another save_theme call, and nothing else.`] : []),
       `To see the theme, call show_mockup with project "${project}".`,
     ].join("\n"),

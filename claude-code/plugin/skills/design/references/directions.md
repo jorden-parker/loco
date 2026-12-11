@@ -7,6 +7,7 @@ Four products, four brands, four looks, all from the same components. Read them 
 - People: someone trying again after giving up, on a phone, a little unsure.
 - Promise: one tap a day, and you see the days add up.
 - Personality: warm, encouraging, light. Not strict.
+- World: a wall calendar, a terracotta mug, a felt-tip tick.
 - Signature: a red-clay check in a soft round world.
 
 So: the mark is the check itself (what it does for them). A geometric sans in one family is light and friendly. A warm red, deep enough to read as a link, is encouraging where a pure red would warn. A cream page and very round corners keep it soft.
@@ -30,6 +31,7 @@ So: the mark is the check itself (what it does for them). A geometric sans in on
 - People: a studio's partner, at a desk, once a week, careful with money.
 - Promise: every invoice looks like it came from a firm twice the size.
 - Personality: established, exact, quiet. Not chatty.
+- World: engraved letterhead, a fountain pen, ruled ledger paper.
 - Signature: a didone heading over hairline rules.
 
 So: the mark is the name's letter in a ruled box (a monogram suits a formal brand). A didone at weight 400 is established, and a calm classical sans keeps figures exact. Forest green on paper is quiet money. Corners are almost square.
@@ -53,6 +55,7 @@ So: the mark is the name's letter in a ruled box (a monogram suits a formal bran
 - People: developers, all day, beside a terminal, impatient.
 - Promise: you see a deploy go out as it happens.
 - Personality: fast, exact, alive. Not decorated.
+- World: a terminal window, a server rack's green lights, a keyboard.
 - Signature: terminal green on near-black, everything monospaced.
 
 So: the mark is a prompt (the thing they work in). One code typeface for everything is exact. Dark by default suits people who look at it all day, and a green that reads as "running" is alive. Corners are square.
@@ -77,6 +80,7 @@ So: the mark is a prompt (the thing they work in). One code typeface for everyth
 - People: children of five to eight with a parent, on a tablet, on the sofa.
 - Promise: a story finished earns a petal.
 - Personality: loud, joyful, sturdy. Not babyish.
+- World: wooden letter blocks, a picture book, a crayon flower.
 - Signature: a violet flower and chunky slab headings.
 
 So: the mark is the flower the child grows (the name, and what it does for them), with one yellow centre. A heavy slab looks like a picture-book title, with a rounded body for early readers. Violet on lilac is joyful, and the bold look's thick outlines are sturdy.

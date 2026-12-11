@@ -2,7 +2,7 @@
 
 A brand is what people come to expect of a product: who it is for, what it promises, and how it behaves. The look is how that shows on the screen. Decide the brand in words first. Then every visual choice has a reason, and two products can't come out alike.
 
-## The six lines
+## The seven lines
 
 | Line | Ask | Weak | Strong |
 | --- | --- | --- | --- |
@@ -10,10 +10,12 @@ A brand is what people come to expect of a product: who it is for, what it promi
 | People | Who, on what device, in what state of mind? | "Small businesses" | "A plumber, on a phone, in the van between jobs" |
 | Promise | Finish "the only [kind of product] that…". What comes after "that"? | "Easy and powerful" | "Paid within a week, without chasing" |
 | Personality | Which three adjectives, and which one is it not? | "Simple, modern, clean" | "Blunt, quick, dependable. Not fussy" |
+| World | Which three real things are found where it is used, and what colour or material are they? | "Technology, clouds" | "A van's dashboard, a copper pipe, a carbon-copy pad" |
 | Name | What is it called? | "InvoiceFlow", "PlumbPro" | "Spanner", "Paid" |
 | Signature | What one thing will people remember seeing? | "A nice blue" | "Black on safety yellow, and stencil-heavy headings" |
 
 - **Adjectives must be able to be false.** "Simple, modern, clean" fits every product, so it decides nothing. "Blunt" rules out a script typeface and pastel colours, and that is what makes it useful.
+- **The world is things you could touch.** The heading's lettering and the brand colour come from them, so two products never share a look.
 - **The promise is one thing.** If it needs "and", choose the half people would miss most.
 - **The signature follows from the lines above it**, and is one thing: a typeface, a page colour, a shape or a line weight. Use it everywhere and add no second one.
 
@@ -60,6 +62,7 @@ The People and Promise lines decide what a page holds, not only how it is colour
 - People: members with clay on their hands, on a phone, in the studio.
 - Promise: you always know when your pot comes out of the kiln.
 - Personality: earthy, sturdy, unhurried. Not slick.
+- World: wet clay, a brick kiln's arch, a maker's stamp.
 - Name: Kiln.
 - Signature: a slab heading on clay-coloured paper.
 
