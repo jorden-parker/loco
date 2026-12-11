@@ -153,13 +153,14 @@ export async function startStudio({ directory, defaultProject, port = 4747 }) {
     if (refusal) return { isError: true, text: `The mockup was not saved: ${refusal}` };
     const names = (await listProject(directory, projectSlug)).sort((first, second) => second.updated - first.updated).map((mockup) => mockup.name);
     const repairs = prepared.notes.length > 0 ? [`Repaired while showing it:\n${prepared.notes.slice(0, 8).map((note) => `- ${note}`).join("\n")}`] : [];
+    const nextSection = whereTheNextSectionGoes(prepared.spec);
     const design = designProblems.length > 0 ? [`Design problems to fix, once, with change_mockup:\n${designProblems.map((problem) => `- ${problem}`).join("\n")}`] : [];
     return {
       isError: false,
       text: [
         ...(changedNothing ? [sameSpecAsBefore(slug)] : []),
         ...(prepared.isCutShort
-          ? [`Showing only the first part of "${slug}" at ${url}/#${projectSlug}/${slug} (saved to ${join(directory, projectSlug, `${slug}.json`)}): the rest of its spec could not be read and was left out, so this mockup is not done. Its first part is saved, so add what is missing to it, one section a call, with change_mockup: {"name": "${slug}", "changes": [{"do": "add", ${whereTheNextSectionGoes(prepared.spec)}, "element": {…}}]}`]
+          ? [`Showing only the first part of "${slug}" at ${url}/#${projectSlug}/${slug}: the rest of its spec could not be read and was left out, so this mockup is not done. Next, call change_mockup to add ${nextSection.what}, then once more for each section after that: {"name": "${slug}", "changes": [{"do": "add", ${nextSection.where}, "element": {…}}]}`]
           : [
               `Showing "${slug}" at ${url}/#${projectSlug}/${slug} (saved to ${join(directory, projectSlug, `${slug}.json`)}). Give the user this link exactly as written.`,
               `Prototype: ${url}/?prototype=1#${projectSlug}/${slug} shows it full-window, where clicking a nav item or button opens the project's mockup named page-<its label>, if it has one. Don't make those pages unless the user asked for them. Give the user this link too, exactly as written.`,

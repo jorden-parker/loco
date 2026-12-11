@@ -29,9 +29,9 @@ const designRules = [
   "- Numbers: a key number is a Stat, never Text in a Card.",
   '- Content: specific, realistic sample data: full names, formatted amounts such as $12,480, dates, 5 to 8 rows in a Table or a List, a name on every Avatar. No lorem ipsum, "John Doe" or "Item 1". A Button label says what happens: "Save changes", "New invoice". A status word in a Table cell, such as Paid, Pending or Overdue, is shown as a coloured badge.',
   "Sections: put first what this product's people come to do, straight under the PageHeader. Choose each section's component by what it holds and copy its form from the line, with this product's own content. Name sections after the product's own things.",
-  '- Things to tick off (habits, tasks, a packing list): {"type":"List","props":{"marker":"check","items":[{"title":"Wedge the clay","detail":"2 kg of stoneware","meta":"Today","done":true},{"title":"Trim Friday\'s bowls"}]}}',
+  '- Things to tick off (habits, tasks, a packing list): {"type":"List","props":{"marker":"check","items":[{"title":"Wedge the clay","detail":"2 kg of stoneware","meta":"Today","done":true},{"title":"Trim Friday\'s bowls"},{"title":"Glaze 6 mugs"}]}}',
   '- Things that move through stages (repairs, orders, applicants): {"type":"Board","props":{"columns":[{"title":"Drying","items":[{"title":"6 mugs","detail":"Ana Reyes","meta":"Fires on Friday"}]},{"title":"Fired","items":[{"title":"Tall vase"}]}]}} with one column per stage, straight on the page.',
-  '- What happens when (a day\'s bookings, a history): {"type":"Timeline","props":{"items":[{"time":"10:30","title":"Glazing class","detail":"Bench 2","status":"Booked"},{"time":"14:00","title":"Kiln opens"}]}}',
+  '- What happens when (a day\'s bookings, a history): {"type":"Timeline","props":{"items":[{"time":"10:30","title":"Glazing class","detail":"Bench 2","status":"Booked"},{"time":"14:00","title":"Kiln opens"},{"time":"17:00","title":"Wheels cleaned"}]}}',
   '- Days (a streak, a rota, a month): {"type":"Calendar","props":{"days":[{"label":"Mon","note":"2 classes","state":"done"},{"label":"Tue","state":"today"},{"label":"Wed"}]}} with 7 days for a week.',
   '- People, messages or places to pick from: a List with "marker":"avatar".',
   '- Things with the same facts, to scan (invoices, stock, members): a Card with {"type":"Table","props":{"columns":["Member","Pass","Joined","Status"],"rows":[["Ana Reyes","Monthly","3 Mar","Active"],["Tom Bradley","Day pass","9 Mar","Expired"],["Priya Nair","Monthly","12 Mar","Trial"]]}}',
@@ -172,7 +172,9 @@ function parseLeniently(text) {
       const value = parsedKeepingRepeatedChildren(withBalancedBrackets(balanced.slice(0, lastWholePart + 1)).balanced);
       const leftOut = balanced.slice(lastWholePart + 1);
       const leavesAnElementOpen = /^\s*,\s*\{/.test(leftOut);
-      const quotesWithExtraBackslashes = /^[\s,{[]*\\+"/.test(leftOut) ? leftOut.match(/\\+"/g).length : 0;
+      const backslashedQuotes = leftOut.match(/\\+"/g)?.length ?? 0;
+      const plainQuotes = (leftOut.match(/"/g)?.length ?? 0) - backslashedQuotes;
+      const quotesWithExtraBackslashes = /^[\s,{[]*\\+"/.test(leftOut) || backslashedQuotes > plainQuotes ? backslashedQuotes : 0;
       const cause =
         quotesWithExtraBackslashes > 0
           ? `: from there on, each quote has more backslashes in front of it than the quotes at the start of the spec (${quotesWithExtraBackslashes} quotes). Write every quote of the spec exactly as its first ones are written. So`
@@ -183,6 +185,12 @@ function parseLeniently(text) {
     } catch {}
   }
   return null;
+}
+
+function elementsWrittenAsText(children) {
+  if (children.length === 0 || !children.every((child) => typeof child === "string" && child.includes('"type"'))) return null;
+  const read = parseLeniently(`[${children.join(",")}]`)?.value;
+  return Array.isArray(read) && read.length > 0 && read.every((one) => isRecord(one) && typeof one.type === "string") ? read : null;
 }
 
 function asFlatSpec(input, notes) {
@@ -196,10 +204,15 @@ function asFlatSpec(input, notes) {
     return `${base}-${number}`;
   };
   const add = (key, given) => {
-    const childrenInsideProps = isRecord(given) && isRecord(given.props) && Array.isArray(given.props.children) && given.props.children.some((child) => isRecord(child) && typeof child.type === "string") ? given.props.children : null;
-    if (childrenInsideProps) notes.push(`the ${given.type}${labelOf(given) === given.type ? "" : ` "${labelOf(given)}"`} had "children" inside its props, so they were moved out; close props with } before "children", as in {"type":…,"props":{…},"children":[…]}`);
-    const { children: movedOut, ...propsAlone } = childrenInsideProps ? given.props : {};
-    const element = childrenInsideProps ? { ...given, props: propsAlone, children: [...(Array.isArray(given.children) ? given.children : []), ...movedOut] } : given;
+    const listInsideProps = isRecord(given) && isRecord(given.props) && Array.isArray(given.props.children) ? given.props.children : null;
+    const elementsInsideProps = listInsideProps?.some((child) => isRecord(child) && typeof child.type === "string") ? listInsideProps : null;
+    const quotedInsideProps = listInsideProps && !elementsInsideProps ? elementsWrittenAsText(listInsideProps) : null;
+    const childrenInsideProps = elementsInsideProps ?? quotedInsideProps;
+    const itsName = childrenInsideProps && `the ${given.type}${labelOf(given) === given.type ? "" : ` "${labelOf(given)}"`}`;
+    if (quotedInsideProps) notes.push(`${itsName} had "children" inside its props as quoted text, so they were read as elements and moved out; write them after props with no quotes around them, as in {"type":…,"props":{…},"children":[{…},{…}]}`);
+    if (elementsInsideProps) notes.push(`${itsName} had "children" inside its props, so they were moved out; close props with } before "children", as in {"type":…,"props":{…},"children":[…]}`);
+    const { children: asWritten, ...propsAlone } = childrenInsideProps ? given.props : {};
+    const element = childrenInsideProps ? { ...given, props: propsAlone, children: [...(Array.isArray(given.children) ? given.children : []), ...childrenInsideProps] } : given;
     elements[key] = element;
     const holdsOneElementNotAList = isRecord(element) && isRecord(element.children) && typeof element.children.type === "string";
     if (holdsOneElementNotAList) notes.push(`the children of ${key} were one element, not a list, so it was put in a list; write "children":[{…}] with square brackets, even for one child`);
@@ -369,6 +382,11 @@ function propProblems(spec, notes) {
       const given = holder?.[issue.path.at(-1)];
       const wantsText = issue.code === "invalid_type" && issue.expected === "string";
       if (wantsText && ["number", "boolean"].includes(typeof given)) holder[issue.path.at(-1)] = String(given);
+      const labelOfAnElement = wantsText && isRecord(given) && issue.path.length === 1 ? labelOfANavItem(isRecord(given.props) ? given.props : given) : null;
+      if (typeof labelOfAnElement === "string") {
+        holder[issue.path[0]] = labelOfAnElement;
+        noteOnce(`${element.type} "${issue.path[0]}" is words, not an element, so its label ${JSON.stringify(labelOfAnElement)} was used; write "${issue.path[0]}": ${JSON.stringify(labelOfAnElement)}`);
+      }
       if (issue.code === "invalid_type" && issue.expected === "number" && isANumberAsText(given)) holder[issue.path.at(-1)] = Number(given);
       const otherName = wantsText && issue.path.length === 1 && given == null && otherNamesForText.find((name) => !(name in propsSchema.shape) && typeof element.props[name] === "string");
       if (otherName) {
@@ -492,6 +510,8 @@ function designProblems(spec) {
       problems.push(`the Grid starting with "${labelOf(inside[0])}" has ${inside.length} items in ${columns} columns, which leaves a gap in its last row; ${fix}`);
     }
     if (type === "Card" && props.title && inside.length > 0 && inside.every((element) => element.type === "Text") && numberAlone.test(inside[0].props.text)) numberCards.push(props.title);
+    if (type === "List" && [1, 2].includes(props.items.length)) problems.push(`the List (${idOf.get(key)}) has only ${props.items.length} row${props.items.length > 1 ? "s" : ""}; show 5 to 8 realistic rows`);
+    if (type === "Timeline" && [1, 2].includes(props.items.length)) problems.push(`the Timeline (${idOf.get(key)}) has only ${props.items.length} moment${props.items.length > 1 ? "s" : ""}; show 4 or more`);
     if (type === "Table" && [1, 2].includes(props.rows.length)) problems.push(`the Table has only ${props.rows.length} row${props.rows.length > 1 ? "s" : ""}; show 5 to 8 realistic rows`);
     if (type === "Table" && props.rows.length >= fewestRowsThatShowAColumnRepeats) {
       props.columns.forEach((column, place) => {
@@ -506,6 +526,11 @@ function designProblems(spec) {
     }
     if (type === "Table" && columnsShared > 1 && props.columns.length > mostColumnsOfANarrowTable) {
       problems.push(`the Table starting with "${props.columns[0]}" has ${props.columns.length} columns in a Grid of ${columnsShared} columns, which cuts its last columns off; give a Table of more than ${mostColumnsOfANarrowTable} columns the full width`);
+    }
+    const titleBesideItsProps = typeof spec.elements[key].title === "string" && !("title" in (componentDefinitions[type]?.props.shape ?? { title: true })) ? spec.elements[key].title : null;
+    if (titleBesideItsProps && keyOfCardAround && !spec.elements[keyOfCardAround].props.title) {
+      const cardId = idOf.get(keyOfCardAround);
+      problems.push(`the ${type} in the Card (${cardId}) has "title" beside its props, and a ${type} takes no title, so the Card has none; give the Card that title with {"do": "set", "id": "${cardId}", "props": {"title": ${JSON.stringify(titleBesideItsProps)}}}`);
     }
     if (type === "Card" && keyOfCardAround) cardsInCards.push([key, keyOfCardAround]);
     if (type === "Board" && keyOfCardAround) boardsInCards.push(keyOfCardAround);
@@ -723,7 +748,9 @@ export function whereTheNextSectionGoes(spec) {
   const root = asTree(spec);
   const idOf = new Map([...elementsById(root)].map(([id, element]) => [element, id]));
   const lastSection = root.children?.at(-1);
-  return lastSection ? `"after": "${idOf.get(lastSection)}"` : `"into": "${idOf.get(root)}"`;
+  return lastSection
+    ? { what: `the section that comes after ${idOf.get(lastSection)}`, where: `"after": "${idOf.get(lastSection)}"` }
+    : { what: "its first section", where: `"into": "${idOf.get(root)}"` };
 }
 
 const bareIdsInAList = /(?<=[[,]\s*)[a-z]+-\d+(?=\s*[,\]])/g;

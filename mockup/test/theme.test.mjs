@@ -633,7 +633,7 @@ test("two parts in one logo are reported, because every part is drawn centred an
   const stacked = [tile, { shape: "wheel", cx: 16, cy: 16, r: 10, fill: "primary-foreground" }, { shape: "bolt", cx: 16, cy: 16, r: 7, fill: "primary-foreground" }, { shape: "check", cx: 16, cy: 16, r: 10, fill: "primary-foreground" }];
   const report = await saveTheme({ directory, input: { ...sunrise, project: "ready", logo: stacked } });
   assert.match(report.text, /Logo to fix[^\n]*\n(- [^\n]*\n)*- shapes 2, 3 and 4 are the parts wheel, bolt and check, and every part is drawn centred, so they lie on top of each other and none can be read; keep the one part that shows this product's idea/);
-  assert.match(report.text, /Left out[^\n]*\n(- [^\n]*\n)*- logo shape 2: the wheel is a part, which takes size and colour only, so its cx, cy and r were left out; set its width with size/);
+  assert.match(report.text, /Left out[^\n]*\n(- [^\n]*\n)*- logo shape 2: the wheel is a part, which takes size and colour only, so its cx, cy and r were left out and it is drawn centred; that needs no new save, and size changes its width/);
   assert.match(report.text, /- logo shape 3: the bolt is a part, which takes size and colour only, so its cx, cy and r were left out/);
   const later = await saveTheme({ directory, input: { project: "ready", radius: 4 } });
   assert.match(later.text, /- shapes 2, 3 and 4 are the parts wheel, bolt and check/);

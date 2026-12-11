@@ -338,7 +338,7 @@ function asLogo(given, notes) {
           : `a ${kind} takes ${allOf.format(whatEachLogoShapeTakes[kind])}, as numbers on the 32 by 32 grid`
       }`;
     const numbersOfAnotherShape = Object.hasOwn(logoParts, kind) ? numbersAPartDoesNotTake.filter((name) => shape[name] !== undefined) : [];
-    if (numbersOfAnotherShape.length > 0) notes.push(`logo shape ${index + 1}: the ${kind} is a part, which takes size and colour only, so its ${allOf.format(numbersOfAnotherShape)} were left out; set its width with size`);
+    if (numbersOfAnotherShape.length > 0) notes.push(`logo shape ${index + 1}: the ${kind} is a part, which takes size and colour only, so its ${allOf.format(numbersOfAnotherShape)} were left out and it is drawn centred; that needs no new save, and size changes its width`);
     if (Object.hasOwn(logoParts, kind) && shape.size !== undefined && !hasASizeOfAPart(shape)) notes.push(`logo shape ${index + 1}: size ${JSON.stringify(shape.size)} isn't a number from ${smallestPart} to ${largestPart}, so the ${kind} is drawn at its full size`);
     if (!logoShape) notes.push(isMadeUp ? `logo shape ${index + 1} is a ${JSON.stringify(kind)}, which isn't a shape or a part: use ${everyShape}, or name a part: ${eitherOf.format(logoPartNames)}` : whatItLacks || `logo shape ${index + 1} isn't a ${everyShape} with numbers on the 32 by 32 grid`);
     return logoShape ? [logoShape] : [];

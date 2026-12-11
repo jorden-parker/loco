@@ -381,6 +381,18 @@ test("quotes that start to carry extra backslashes are answered with that slip a
   assert.doesNotMatch(report, /never closed/);
 });
 
+test("extra backslashes that start a little after the break are still named as the cause, not an element left open", () => {
+  const { notes } = prepareSpec(
+    String.raw`{"type": "AppShell", "props": {"appName": "Patch", "nav": ["Today", "Jobs"]}, "children": [{"type": "PageHeader", "props": {"title": "Today's Board"}}, {"type": "Card", "props": {"title": "Status Overview", "children": ["{\"type\": \"Stat\", \"props\": {\"label\": \"Today\", \"value\": \"4\"}}]}}, {"type": "Card", "props": {"title": "Today's Repairs\"}, \"children\": [{\"type\": \"Card\", \"props\": {"title": \"Repairs\"}, \"children\": [{\"type\": \"Timeline\", \"props\": {"items": [{\"time\": \"8:00\", \"title\": \"Front Brake Adjustment\"}]}}]}]}]}`,
+  );
+  const report = notes.join("\n");
+  assert.match(report, /: from there on, each quote has more backslashes in front of it than the quotes at the start of the spec \(\d+ quotes\)\. Write every quote of the spec exactly as its first ones are written\. So everything after that was left out/);
+  assert.doesNotMatch(report, /never closed/);
+  const aQuotedWord = prepareSpec(String.raw`{"type":"Stack","props":{},"children":[{"type":"Card","props":{"title":"Status"}, {"type": "Text", "props": {"text": "Called \"urgent\" by the customer"}}]}`).notes.join("\n");
+  assert.match(aQuotedWord, /never closed/);
+  assert.doesNotMatch(aQuotedWord, /more backslashes/);
+});
+
 test("a spec that can't be read at all because its quotes carry extra backslashes is answered with that slip and where it starts", () => {
   const { problems } = prepareSpec(String.raw`{"type":"Stack","props":{},"children":[{"type":"Grid","props":{"columns":2},"children":[{"type":"Stat","props\":{\"label\":\"In progress\",\"value\":\"8\"}},{\"type\":\"Stat\",\"props\":{\"label\":\"Due today\",\"value\":\"5\"}}]},{"type":"Text","props":{"text":"Ready to collect"}}]}`);
   assert.deepEqual(problems, [
@@ -606,6 +618,39 @@ test("the change tool says that a replacement keeps what the element held", () =
   assert.match(changeToolDescription(), /\{"do": "replace", "id": …, "element": \{…\}\} swaps it for a new one, which keeps what the old one held when it has no children of its own, /);
 });
 
+test("an action written as a Button element is read as its label, and the answer says how it is written", () => {
+  const { spec, problems, notes } = prepareSpec({ type: "AppShell", props: { appName: "Patch", nav: ["Today", "Jobs"] }, children: [{ type: "PageHeader", props: { title: "Today's board", action: { type: "Button", props: { variant: "primary", label: "New job" } } } }] });
+  assert.deepEqual(problems, []);
+  assert.deepEqual(notes, ['PageHeader "action" is words, not an element, so its label "New job" was used; write "action": "New job"']);
+  assert.equal(Object.values(spec.elements).find((element) => element.type === "PageHeader").props.action, "New job");
+});
+
+test("children written inside props as quoted text are read as elements and moved out, and the answer says how to write them", () => {
+  const quotedStats = '{"type": "Stat", "props": {"label": "Today", "value": "4 repairs"}}, {"type": "Stat", "props": {"label": "Ready", "value": "2 bikes"}}, {"type": "Stat", "props": {"label": "Backorder", "value": "1 job"}}]}}';
+  const { spec, problems, notes } = prepareSpec({ type: "AppShell", props: { appName: "Patch", nav: ["Today", "Jobs"] }, children: [{ type: "PageHeader", props: { title: "Today's board" } }, { type: "Card", props: { title: "Status overview", children: [quotedStats] } }] });
+  assert.deepEqual(problems, []);
+  assert.deepEqual(notes, ['the Card "Status overview" had "children" inside its props as quoted text, so they were read as elements and moved out; write them after props with no quotes around them, as in {"type":…,"props":{…},"children":[{…},{…}]}']);
+  const overview = Object.values(spec.elements).find((element) => element.type === "Card");
+  assert.deepEqual(overview.children.map((child) => spec.elements[child].props.label), ["Today", "Ready", "Backorder"]);
+  assert.equal("children" in overview.props, false);
+});
+
+test("a List or a Timeline of one or two rows is pointed out by its id, like a Table, because it reads as a stub", () => {
+  const page = (...children) => ({ type: "AppShell", props: { appName: "Patch", nav: ["Today", "Jobs"] }, children: [{ type: "PageHeader", props: { title: "Today" } }, ...children] });
+  const list = (...titles) => ({ type: "List", props: { items: titles.map((title) => ({ title })) } });
+  const timeline = (...titles) => ({ type: "Timeline", props: { items: titles.map((title, place) => ({ time: `${8 + place}:00`, title })) } });
+  assert.equal(designProblemsOf(page(card("Ready", list("Trek Domane")))), "the List (list-1) has only 1 row; show 5 to 8 realistic rows");
+  assert.equal(designProblemsOf(page(card("Today", timeline("Front brake", "Chain")))), "the Timeline (timeline-1) has only 2 moments; show 4 or more");
+  assert.equal(designProblemsOf(page(card("Ready", list("Trek Domane", "Brompton C Line", "Canyon Aeroad")), card("Today", timeline("Front brake", "Chain", "Wheel true")))), "");
+});
+
+test("a title written beside the props of a List, in a Card with no title, is pointed out with the change that gives the Card that title", () => {
+  const habits = { type: "List", props: { marker: "check", items: ["Meditate", "Journal", "Read", "Stretch", "Walk"].map((title) => ({ title })) }, title: "Today's habits" };
+  const page = (...children) => ({ type: "AppShell", props: { appName: "Streak", nav: ["Home", "Habits"] }, children: [{ type: "PageHeader", props: { title: "Today" } }, ...children] });
+  assert.equal(designProblemsOf(page({ type: "Card", children: [habits] })), 'the List in the Card (card-1) has "title" beside its props, and a List takes no title, so the Card has none; give the Card that title with {"do": "set", "id": "card-1", "props": {"title": "Today\'s habits"}}');
+  assert.equal(designProblemsOf(page(card("Today", habits))), "");
+});
+
 test("a change that leaves the page as it was says so, instead of saying that a change was made", () =>
   withStudio(async (studio) => {
     await studio.show("jobs", jobsPage(), "shop");
@@ -671,9 +716,10 @@ test("a mockup whose spec was cut short says so in its first line, and isn't cal
   withStudio(async (studio) => {
     const cut = await studio.show("board", String.raw`{"type":"Stack","props":{},"children":[{"type":"Card","props":{"title":"Today's jobs"},\"children\":[{\"type\":\"Stat\",\"props\":{\"label\":\"Due today\",\"value\":\"5\"}}]}]}`, "shop");
     assert.equal(cut.isError, false, cut.text);
-    assert.match(cut.text, /^Showing only the first part of "board" at \S+ \(saved to [^)]+\): the rest of its spec could not be read and was left out, so this mockup is not done\. Its first part is saved, so add what is missing to it, one section a call, with change_mockup: \{"name": "board", "changes": \[\{"do": "add", "after": "card-1", "element": \{…\}\}\]\}\n/);
+    assert.match(cut.text, /^Showing only the first part of "board" at \S+\/#shop\/board: the rest of its spec could not be read and was left out, so this mockup is not done\. Next, call change_mockup to add the section that comes after card-1, then once more for each section after that: \{"name": "board", "changes": \[\{"do": "add", "after": "card-1", "element": \{…\}\}\]\}\n/);
+    assert.doesNotMatch(cut.text.split("\n")[0], /saved|\.json/);
     const cutAtOnce = await studio.show("empty", String.raw`{"type":"AppShell","props":{"appName":"Racks","nav":["Today","Jobs"]},\"children\":[{\"type\":\"PageHeader\",\"props\":{\"title\":\"Today\"}}]}`, "shop");
-    assert.match(cutAtOnce.text, /with change_mockup: \{"name": "empty", "changes": \[\{"do": "add", "into": "appshell-1", "element": \{…\}\}\]\}\n/);
+    assert.match(cutAtOnce.text, /Next, call change_mockup to add its first section, then once more for each section after that: \{"name": "empty", "changes": \[\{"do": "add", "into": "appshell-1", "element": \{…\}\}\]\}\n/);
     assert.doesNotMatch(cut.text, /this mockup is done|Give the user this link exactly as written/);
     const whole = await studio.show("board", { type: "Stack", props: {}, children: [{ type: "Heading", props: { text: "Today" } }] }, "shop");
     assert.match(whole.text, /^Showing "board" at \S+ \(saved to [^)]+\)\. Give the user this link exactly as written\.\n/);
@@ -1200,8 +1246,8 @@ const everyNewPart = () => ({
         ],
       },
     },
-    card("Parts to order", { type: "List", props: { marker: "check", items: [{ title: "Shimano 105 chain", detail: "For the Synapse", meta: "£32", done: true }, { title: "Brake pads", status: "Pending" }] } }),
-    card("Collections", { type: "Timeline", props: { items: [{ time: "10:30", title: "Sarah Miller", detail: "Specialized Roubaix", status: "Paid" }, { time: "14:00", title: "Marco Rossi" }] } }),
+    card("Parts to order", { type: "List", props: { marker: "check", items: [{ title: "Shimano 105 chain", detail: "For the Synapse", meta: "£32", done: true }, { title: "Brake pads", status: "Pending" }, { title: "Bar tape" }] } }),
+    card("Collections", { type: "Timeline", props: { items: [{ time: "10:30", title: "Sarah Miller", detail: "Specialized Roubaix", status: "Paid" }, { time: "14:00", title: "Marco Rossi" }, { time: "16:30", title: "Emma Chen" }] } }),
     card("This week", { type: "Calendar", props: { days: [{ label: "Mon", note: "6 jobs", state: "done" }, { label: "Tue", state: "missed" }, { label: "Wed", note: "4 jobs", state: "today" }, { label: "Thu" }, { label: "Fri" }, { label: "Sat" }, { label: "Sun" }] } }),
     card("Takings", { type: "Chart", props: { label: "Takings in pounds", labels: ["Mon", "Tue", "Wed"], values: [420, 380, 510] } }),
     card("Trend", { type: "Chart", props: { type: "line", labels: ["Sep", "Oct", "Nov"], values: [61, 74, 88] } }),
