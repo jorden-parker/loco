@@ -8,6 +8,13 @@
     "pr": ""
   },
   "permissions": {
+    "allow": [
+      "Read(~/src/sauce-code/**)",
+      "Edit(~/src/sauce-code/**)",
+      "Read(~/src/mockups/**)",
+      "Edit(~/src/mockups/**)",
+      "Read(~/.claude/skills/**)"
+    ],
     "deny": ["WebSearch", "Monitor", "SendMessage", "Workflow", "ScheduleWakeup", "CronCreate", "EnterWorktree", "ExitWorktree", "ReportFindings", "ListAgents", "NotebookEdit"]
   },
   "env": {

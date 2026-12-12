@@ -79,6 +79,16 @@ Your `CLAUDE.md`, skills, agents, commands and hooks folder in `~/.claude` are l
 
 `env` is never kept. Where a kept setting is also in loco's settings file, loco's wins; lists such as `permissions.allow` are combined.
 
+### What it does without asking
+
+Claude Code doesn't ask before it:
+
+- reads, edits or creates a file in `~/src/sauce-code` or `~/src/mockups`, at any depth and from any session.
+- runs a `pnpm` command in a session started inside one of those two folders. That covers every `pnpm` command, including `pnpm add` and `pnpm dlx`, which download and run packages. In any other folder it still asks.
+- reads a file in `~/.claude/skills`, also through the link in loco's home.
+
+The file rules are in `permissions.allow` in loco's settings, so you can remove them or add your own in `~/.loco/claude-code/settings.json`. The two folders for `pnpm` are set in `libexec/run-claude`, because Claude Code can't limit a command rule to a folder.
+
 ### Package registry tokens
 
 Some companies give Claude Code a `refresh-env.sh` PreToolUse hook that writes a fresh CodeArtifact token into the `env` of `~/.claude/settings.json`. `loco` keeps every PreToolUse hook there whose command contains `refresh-env.sh`, without the rest of your hooks, so the token is refreshed in `loco` sessions too. Before each Bash command, `loco` then reads `NODE_AUTH_TOKEN`, `UV_INDEX_CODEARTIFACT_USERNAME` and `UV_INDEX_CODEARTIFACT_PASSWORD` from that file as it is at that moment, so `npm` and `uv` get the token the hook has just written. No other variable is read from it.

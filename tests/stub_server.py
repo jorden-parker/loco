@@ -19,8 +19,8 @@ def status_line_tool_call(body):
 
 def requested_tool_call(body, tool_names):
     transcript = json.dumps(body["messages"]).replace('\\"', '"')
-    request = re.search(r'call (show_mockup|change_mockup|save_brief|save_theme|Read) with (\{.*?\}) now', transcript)
-    names = [name for name in tool_names if request and name.endswith(request.group(1))]
+    request = re.search(r'call (show_mockup|change_mockup|save_brief|save_theme|Read|Write|Bash) with (\{.*?\}) now', transcript)
+    names = [name for name in tool_names if request and re.fullmatch(r'(.*__)?' + request.group(1), name)]
     if not request or not names or '"type": "tool_result"' in transcript:
         return None
     return {"name": names[0], "input": json.loads(request.group(2))}

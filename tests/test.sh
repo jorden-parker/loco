@@ -414,7 +414,7 @@ echo 'loco agent' >"$workspace/own/xdg/loco/claude-code/agents/reviewer.md"
 echo '{"statusLine":{"type":"command","command":"echo loco status"},"env":{"API_TIMEOUT_MS":"5"},"permissions":{"allow":["Bash(ls)"]}}' >"$workspace/own/xdg/loco/claude-code/settings.json"
 (cd "$workspace/own/project" && PATH="$workspace/claude-stub:$PATH" CLAUDE_CONFIG_DIR="$workspace/own/claude" LOCO_HOME="$workspace/own/xdg/loco" "$repository/libexec/run-claude")
 own_settings="$workspace/own/xdg/loco/claude-code/settings.json"
-jq -e '.statusLine.command == "echo loco status" and .env.API_TIMEOUT_MS == "5" and .permissions.allow == ["Bash(ls)"] and (.permissions.deny | index("WebSearch")) and .env.ANTHROPIC_BASE_URL == "http://localhost:1234"' "$own_settings" >/dev/null || { echo "FAIL: loco keeps your settings over loco's defaults:" >&2; cat "$own_settings" >&2; exit 1; }
+jq -e '.statusLine.command == "echo loco status" and .env.API_TIMEOUT_MS == "5" and (.permissions.allow | index("Bash(ls)") and index("Read(~/.claude/skills/**)")) and (.permissions.deny | index("WebSearch")) and .env.ANTHROPIC_BASE_URL == "http://localhost:1234"' "$own_settings" >/dev/null || { echo "FAIL: loco keeps your settings over loco's defaults:" >&2; cat "$own_settings" >&2; exit 1; }
 jq -e '.statusLine == null and .env.API_TIMEOUT_MS == null' "$workspace/claude-settings.json" >/dev/null || { echo "FAIL: claude code reads your settings from loco's file, not the launch:" >&2; cat "$workspace/claude-settings.json" >&2; exit 1; }
 echo "ok: loco keeps your settings over loco's defaults"
 [[ $(cat "$workspace/own/xdg/loco/claude-code/CLAUDE.md") == "claude instructions" && -d "$workspace/own/xdg/loco/claude-code/skills/shared-skill" && $(cat "$workspace/own/xdg/loco/claude-code/hooks/refresh-env.sh") == refresh ]] || { echo "FAIL: loco shares claude code's instructions, skills and hooks" >&2; exit 1; }
@@ -439,6 +439,35 @@ echo '{"autoMemoryDirectory":"~/shared-memory"}' >"$workspace/memory/claude/sett
 [[ $(memory_launch "$workspace/memory/plain") == "~/shared-memory" ]] || { echo "FAIL: loco uses claude code's own memory folder: $(memory_launch "$workspace/memory/plain")" >&2; exit 1; }
 echo "ok: loco uses claude code's own memory folder"
 echo "ok: claude code applies loco's own user settings over loco's defaults"
+
+trusted_home=$(mkdir -p "$workspace/trusted-home" && cd "$workspace/trusted-home" && pwd -P)
+mkdir -p "$trusted_home/src/sauce-code/some-worktree" "$trusted_home/src/mockups/sauce-code" "$trusted_home/.claude/skills/demo" "$trusted_home/elsewhere"
+echo "worktree note" >"$trusted_home/src/sauce-code/some-worktree/note.txt"
+echo "skill reference" >"$trusted_home/.claude/skills/demo/reference.md"
+installed_pnpm_version=$(pnpm --version)
+trusted_session() {
+  : >"$requests"
+  (cd "$trusted_home/$1" && HOME="$trusted_home" LOCO_HOME="$trusted_home/.loco" "$repository/libexec/run-claude" -p "call $2 with $3 now" </dev/null >/dev/null)
+}
+trusted_session elsewhere Read "{\"file_path\": \"$trusted_home/src/sauce-code/some-worktree/note.txt\"}"
+expect 'tostring | contains("worktree note")' "claude code reads in a sauce-code worktree without asking"
+trusted_session src/sauce-code/some-worktree Write "{\"file_path\": \"$trusted_home/src/sauce-code/some-worktree/page.tsx\", \"content\": \"export default null\"}"
+[[ -f $trusted_home/src/sauce-code/some-worktree/page.tsx ]] || { echo "FAIL: claude code edits in a sauce-code worktree without asking" >&2; exit 1; }
+echo "ok: claude code edits in a sauce-code worktree without asking"
+trusted_session elsewhere Write "{\"file_path\": \"$trusted_home/src/mockups/sauce-code/page.tsx\", \"content\": \"export default null\"}"
+[[ -f $trusted_home/src/mockups/sauce-code/page.tsx ]] || { echo "FAIL: claude code edits in ~/src/mockups without asking" >&2; exit 1; }
+echo "ok: claude code edits in ~/src/mockups without asking"
+trusted_session elsewhere Read "{\"file_path\": \"$trusted_home/.claude/skills/demo/reference.md\"}"
+expect 'tostring | contains("skill reference")' "claude code reads ~/.claude/skills without asking"
+trusted_session elsewhere Read "{\"file_path\": \"$trusted_home/.loco/claude-code/skills/demo/reference.md\"}"
+expect 'tostring | contains("skill reference")' "claude code reads ~/.claude/skills through loco's link without asking"
+for trusted_project in src/sauce-code/some-worktree src/mockups/sauce-code; do
+  trusted_session "$trusted_project" Bash '{"command": "pnpm --version"}'
+  expect "tostring | contains(\"$installed_pnpm_version\")" "claude code runs pnpm in ~/$trusted_project without asking"
+done
+trusted_session elsewhere Bash '{"command": "pnpm --version"}'
+! jq -es "tostring | contains(\"$installed_pnpm_version\")" "$requests" >/dev/null || { echo "FAIL: claude code asks before pnpm outside the trusted folders" >&2; exit 1; }
+echo "ok: claude code asks before pnpm outside the trusted folders"
 
 export PI_CODING_AGENT_DIR="$workspace/pi"
 "$repository/libexec/install-pi-config"
