@@ -2,6 +2,10 @@
 set -euo pipefail
 repository=$(cd "$(dirname "$0")/.." && pwd)
 export LOCO_HOME=${LOCO_HOME:-$HOME/.loco}
+claude_config_directory=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
+"$repository/libexec/share-claude-home" "$claude_config_directory"
+export CLAUDE_PROJECT_DIR=$PWD
+export LOCO_CLAUDE_MEMORY_DIRECTORY=$("$repository/libexec/claude-memory-directory" "$claude_config_directory")
 mockup_arguments=()
 pi_arguments=()
 for argument in "$@"; do
@@ -11,4 +15,4 @@ for argument in "$@"; do
     pi_arguments+=("$argument")
   fi
 done
-exec pi --provider lmstudio --model qwen/qwen4-35b-a3b --extension "$repository/pi/safe-settings.ts" ${mockup_arguments[@]+"${mockup_arguments[@]}"} ${pi_arguments[@]+"${pi_arguments[@]}"}
+exec pi --provider lmstudio --model qwen/qwen4-35b-a3b --extension "$repository/pi/safe-settings.ts" --extension "$repository/pi/claude-code.ts" ${mockup_arguments[@]+"${mockup_arguments[@]}"} ${pi_arguments[@]+"${pi_arguments[@]}"}

@@ -3,16 +3,18 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { memoryDirectory, translatedPluginsFolder } from "./claude-code.ts";
 
 const locoHome = process.env.LOCO_HOME ?? join(homedir(), ".loco");
 const claudeHome = process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude");
 const mockupsFolder = join(locoHome, "mockups");
 const skillsFolder = fileURLToPath(new URL("../claude-code/plugin/skills", import.meta.url));
+const sharedClaudeCodeNames = ["plugins", "skills", "agents", "commands", "hooks", "rules", "CLAUDE.md"];
 const claudeCodePathsPiMayUse = [
-  ...["plugins", "skills", "agents", "commands", "hooks", "rules", "CLAUDE.md"].map((name) => join(claudeHome, name)),
-  join(locoHome, "claude-code", "plugins"),
+  ...[claudeHome, join(locoHome, "claude-code")].flatMap((home) => sharedClaudeCodeNames.map((name) => join(home, name))),
+  translatedPluginsFolder,
 ];
-const claudeCodeHandoffsFolder = join(claudeHome, "handoffs");
+const claudeCodeFoldersPiMayChange = [join(claudeHome, "handoffs"), ...(memoryDirectory ? [memoryDirectory] : [])];
 const claudeCodeProjectsFolder = join(claudeHome, "projects");
 const fileChangingTools = new Set(["write", "edit"]);
 const harmlessDevices = new Set(["/dev/null", "/dev/stdin", "/dev/stdout", "/dev/stderr", "/dev/tty"]);
@@ -45,7 +47,7 @@ function isClaudeCodeMemory(path: string): boolean {
 
 function isSharedWithClaudeCode(path: string, toolName: string): boolean {
   const isInside = (folder: string) => !isOutside(path, realPathOfNearestExisting(folder));
-  if (isInside(claudeCodeHandoffsFolder) || isClaudeCodeMemory(path)) return true;
+  if (claudeCodeFoldersPiMayChange.some(isInside) || isClaudeCodeMemory(path)) return true;
   return !fileChangingTools.has(toolName) && claudeCodePathsPiMayUse.some(isInside);
 }
 

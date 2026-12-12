@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+claude_config_directory=${1:?usage: share-claude-home <claude-config-directory>}
+loco_claude_home=${LOCO_HOME:-$HOME/.loco}/claude-code
+mkdir -p "$loco_claude_home"
+for shared_name in CLAUDE.md skills agents commands hooks; do
+  if [[ -e $claude_config_directory/$shared_name && ! -e $loco_claude_home/$shared_name && ! -L $loco_claude_home/$shared_name ]]; then
+    ln -s "$claude_config_directory/$shared_name" "$loco_claude_home/$shared_name"
+  fi
+done

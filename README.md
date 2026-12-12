@@ -104,6 +104,8 @@ loco plugin install <plugin>@<marketplace>
 
 `loco plugin` also takes `update`, `uninstall`, `enable` and `disable`, and `loco marketplace` takes `update` and `remove`. To get a plugin's latest version, run `loco marketplace update` (one name, or all of them without a name), then `loco plugin update <plugin>@<marketplace>`, and restart `loco`. These commands record the plugin in `~/.loco/claude-code/.claude/settings.local.json`, so plain `claude` doesn't load it. Marketplaces and plugins your organization sets in managed settings still appear in both.
 
+A `loco harness=pi` session loads these plugins too, as far as Pi can: see [What Pi loads from Claude Code](#what-pi-loads-from-claude-code).
+
 ## Pi
 
 ```sh
@@ -122,12 +124,24 @@ Thinking levels are `off`, `low`, `high` and `xhigh`, for example `libexec/run-p
 
 Some of Claude Code's files are the exception, so Pi can work with what you set up for Claude Code. In `~/.claude`, or `CLAUDE_CONFIG_DIR` if you set it, Pi doesn't ask before it:
 
-- reads or lists `plugins`, `skills`, `agents`, `commands`, `hooks`, `rules` or `CLAUDE.md`, or runs a bash command that names a path there, such as a plugin's script. The same goes for the plugins installed with `loco plugin`, in `~/.loco/claude-code/plugins`. It still asks before its write and edit tools change a file there; a bash command can change one without a question.
-- reads, writes or edits `handoffs`, or the `memory` folder of any project in `projects`.
+- reads or lists `plugins`, `skills`, `agents`, `commands`, `hooks`, `rules` or `CLAUDE.md`, or runs a bash command that names a path there, such as a plugin's script. The same goes for those names in loco's Claude Code home, `~/.loco/claude-code`, and for the plugin copies in `~/.loco/pi/claude-code-plugins`. It still asks before its write and edit tools change a file there; a bash command can change one without a question.
+- reads, writes or edits `handoffs`, the `memory` folder of any project in `projects`, or the memory folder that `autoMemoryDirectory` in `~/.claude/settings.json` names.
 
-It still asks for the rest of that folder, such as `settings.json`, which can hold tokens, and the session transcripts in `projects`. This only stops the questions: Pi doesn't load Claude Code's plugins or memory by itself.
+It still asks for the rest of that folder, such as `settings.json`, which can hold tokens, and the session transcripts in `projects`.
 
 In print mode (`-p`) there is no one to ask, so those tool calls are blocked. The bash check reads the command's words, so a command that builds a path at run time, such as `cat $HOME/x`, can get past it. The extension applies to `run-pi` and `loco harness=pi` sessions only, not to plain `pi`.
+
+### What Pi loads from Claude Code
+
+`run-pi` also loads `pi/claude-code.ts`, an extension that gives a Pi session what a `loco` Claude Code session has:
+
+- **Instructions:** the `CLAUDE.md` in loco's Claude Code home, which is your `~/.claude/CLAUDE.md` unless you gave loco its own. Pi reads a project's `CLAUDE.md` and `AGENTS.md` by itself.
+- **Skills and commands:** the ones in loco's Claude Code home (`skills` and `commands`, your `~/.claude` ones unless you gave loco its own), and the project's own in `.claude/skills` and `.claude/commands`. Run a skill with `/skill:<name>` and a command with `/<name>`. The project's are left out when you decline Pi's project trust or start with `--no-approve`.
+- **Plugins:** the plugins a `loco` Claude Code session loads: the ones installed with `loco plugin install`, and Claude Code's own if `enabledPlugins` is listed in `~/.loco/kept-user-settings.json`. Pi gets each plugin's skills and commands under the plugin's name: the skill `save` of a plugin `notes` is `/skill:notes-save`, where Claude Code has `/notes:save`. A name that already starts with the plugin's name stays as it is. `${CLAUDE_PLUGIN_ROOT}`, `${CLAUDE_PLUGIN_DATA}` and `${CLAUDE_SKILL_DIR}` are filled in, so a skill can run the plugin's scripts, and `CLAUDE_PROJECT_DIR` is set to the folder Pi started in for the commands it runs. The filled-in copies are written to `~/.loco/pi/claude-code-plugins` each time Pi starts.
+- **Session-start hooks:** each plugin's `SessionStart` command hooks run when a Pi session starts, is resumed or is cleared with `/new`. They get Claude Code's hook input on stdin, with `CLAUDE_PLUGIN_ROOT`, `CLAUDE_PLUGIN_DATA` and `CLAUDE_PROJECT_DIR` set. What they print, or return as `additionalContext`, is added to the system prompt, and Pi waits for them before the first reply. A hook that fails or runs past its timeout adds nothing. A plugin's own options (`CLAUDE_PLUGIN_OPTION_…`) and `CLAUDE_ENV_FILE` are not set.
+- **Memory:** the system prompt names the project's Claude Code memory folder, shows its `MEMORY.md`, and says how to save a memory in Claude Code's file format. It is the folder a `loco` Claude Code session uses, so both harnesses read and write the same memories.
+
+Pi has nothing to run the rest with, so these are not loaded: a plugin's agents, MCP servers, hook modules (`.tsx`) and hooks for other events (`PreToolUse`, `PostToolUse`, `Stop` and so on), the agents in `~/.claude/agents`, hooks from settings files, and the plugins your organization sets in managed settings. Skills and commands a plugin keeps outside its `skills` and `commands` folders are not found. `$ARGUMENTS` in a skill is left as written; Pi adds what you type after `/skill:<name>` below the skill. `@` imports in `CLAUDE.md` are not followed.
 
 Pi gives up on a server that stays silent for 5 minutes, and LM Studio sends nothing while it reads a long prompt. To wait longer, set `httpIdleTimeoutMs` in `~/.pi/agent/settings.json`, for example to `1800000`. That file applies to every Pi session, so the installer doesn't change it.
 

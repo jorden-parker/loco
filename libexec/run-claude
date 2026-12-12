@@ -47,12 +47,7 @@ fi
 claude_config_directory=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
 loco_config_directory=${LOCO_HOME:-$HOME/.loco}
 loco_claude_home=$loco_config_directory/claude-code
-mkdir -p "$loco_claude_home"
-for shared_name in CLAUDE.md skills agents commands hooks; do
-  if [[ -e $claude_config_directory/$shared_name && ! -e $loco_claude_home/$shared_name && ! -L $loco_claude_home/$shared_name ]]; then
-    ln -s "$claude_config_directory/$shared_name" "$loco_claude_home/$shared_name"
-  fi
-done
+"$repository/libexec/share-claude-home" "$claude_config_directory"
 "$repository/libexec/sync-claude-settings" "$repository/claude-code/settings.json"
 [[ -e $loco_claude_home/.claude.json ]] || echo '{"hasCompletedOnboarding": true}' >"$loco_claude_home/.claude.json"
 export CLAUDE_CONFIG_DIR=$loco_claude_home
@@ -68,16 +63,7 @@ refresh_env_hooks=$(jq '[.hooks.PreToolUse[]? | .hooks |= map(select(.command //
 loco_plugin_settings=$(jq '{enabledPlugins, extraKnownMarketplaces} | with_entries(select(.value != null))' \
   "$loco_claude_home/.claude/settings.local.json" 2>/dev/null || echo '{}')
 loco_settings=$(jq . "$loco_claude_home/settings.json")
-shared_memory_directory=$(jq -r '.autoMemoryDirectory // empty' "$claude_config_directory/settings.json" 2>/dev/null || true)
-if [[ -z $shared_memory_directory ]]; then
-  git_common_directory=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)
-  if [[ $git_common_directory == */.git ]]; then
-    project_root=${git_common_directory%/.git}
-  else
-    project_root=$(git rev-parse --show-toplevel 2>/dev/null || pwd -P)
-  fi
-  shared_memory_directory=$claude_config_directory/projects/${project_root//[^a-zA-Z0-9]/-}/memory
-fi
+shared_memory_directory=$("$repository/libexec/claude-memory-directory" "$claude_config_directory")
 trusted_project_permissions='[]'
 case $PWD/ in
   "$HOME"/src/sauce-code/* | "$HOME"/src/mockups/*) trusted_project_permissions='["Bash(pnpm *)"]' ;;

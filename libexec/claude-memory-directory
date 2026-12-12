@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+claude_config_directory=${1:?usage: claude-memory-directory <claude-config-directory>}
+configured_directory=$(jq -r '.autoMemoryDirectory // empty' "$claude_config_directory/settings.json" 2>/dev/null || true)
+if [[ -n $configured_directory ]]; then
+  echo "$configured_directory"
+  exit
+fi
+git_common_directory=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)
+if [[ $git_common_directory == */.git ]]; then
+  project_root=${git_common_directory%/.git}
+else
+  project_root=$(git rev-parse --show-toplevel 2>/dev/null || pwd -P)
+fi
+echo "$claude_config_directory/projects/${project_root//[^a-zA-Z0-9]/-}/memory"

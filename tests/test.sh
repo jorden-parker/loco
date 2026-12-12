@@ -470,6 +470,7 @@ trusted_session elsewhere Bash '{"command": "pnpm --version"}'
 echo "ok: claude code asks before pnpm outside the trusted folders"
 
 export PI_CODING_AGENT_DIR="$workspace/pi"
+export CLAUDE_CONFIG_DIR="$workspace/claude"
 "$repository/libexec/install-pi-config"
 ! "$repository/libexec/install-pi-config" 2>/dev/null
 echo "ok: installer refuses to overwrite"
@@ -530,6 +531,68 @@ for path in "$pi_claude_home/settings.json" "$pi_claude_home/projects/some-proje
   ! grep -q -e settings-secret -e transcript-text <<<"$result" && grep -qi "outside" <<<"$result" || { echo "FAIL: pi asks before reading $path: $result" >&2; exit 1; }
 done
 echo "ok: pi asks before reading claude code's settings and transcripts"
+pi_shared="$workspace/pi-shared"
+pi_shared_project=$(mkdir -p "$pi_shared/project" && cd "$pi_shared/project" && pwd -P)
+pi_shared_memory="$pi_shared/claude/projects/$(sed 's/[^a-zA-Z0-9]/-/g' <<<"$pi_shared_project")/memory"
+pi_market="$pi_shared/marketplace"
+mkdir -p "$pi_shared/claude/skills/user-skill" "$pi_shared/claude/commands" "$pi_shared_memory" "$pi_shared/claude-only-plugin/skills/claude-only-skill"
+mkdir -p "$pi_market/.claude-plugin" "$pi_market/pi-tool/.claude-plugin" "$pi_market/pi-tool/skills/pi-skill/references" "$pi_market/pi-tool/commands" "$pi_market/pi-tool/hooks"
+echo "claude-instructions-marker" >"$pi_shared/claude/CLAUDE.md"
+printf -- '---\nname: user-skill\ndescription: A user skill marker.\n---\nDo user things.\n' >"$pi_shared/claude/skills/user-skill/SKILL.md"
+printf -- '---\ndescription: A user command\n---\nUser command says $ARGUMENTS\n' >"$pi_shared/claude/commands/user-command.md"
+echo '- [Laptop note](laptop-note.md) — memory-index-marker' >"$pi_shared_memory/MEMORY.md"
+mkdir -p "$pi_shared_project/.claude/skills/project-skill" "$pi_shared_project/.claude/commands"
+printf -- '---\nname: project-skill\ndescription: A project skill marker.\n---\nDo project things.\n' >"$pi_shared_project/.claude/skills/project-skill/SKILL.md"
+printf -- '---\ndescription: A project command\n---\nProject command says $ARGUMENTS\n' >"$pi_shared_project/.claude/commands/project-command.md"
+echo '{"name":"pi-market","owner":{"name":"test"},"plugins":[{"name":"pi-tool","source":"./pi-tool","description":"test"}]}' >"$pi_market/.claude-plugin/marketplace.json"
+echo '{"name":"pi-tool","version":"1.0.0","description":"test","hooks":["./hooks/more-hooks.json"]}' >"$pi_market/pi-tool/.claude-plugin/plugin.json"
+printf -- '---\nname: pi-skill\ndescription: A plugin skill marker.\n---\nRun "${CLAUDE_PLUGIN_ROOT}/scripts/tool.sh", then read references/notes.md.\n' >"$pi_market/pi-tool/skills/pi-skill/SKILL.md"
+echo "plugin-reference-marker" >"$pi_market/pi-tool/skills/pi-skill/references/notes.md"
+printf -- '---\ndescription: Greet someone\n---\nGreet $ARGUMENTS as ${CLAUDE_PLUGIN_ROOT}/greeting.txt says\n' >"$pi_market/pi-tool/commands/greet.md"
+cat >"$pi_market/pi-tool/hooks/hooks.json" <<'HOOKS'
+{"hooks":{"SessionStart":[{"matcher":"startup","hooks":[{"type":"command","command":"echo plain-hook-context from \"${CLAUDE_PLUGIN_ROOT}\""}]},{"matcher":"resume","hooks":[{"type":"command","command":"echo resume-only-context"}]}]}}
+HOOKS
+cat >"$pi_market/pi-tool/hooks/more-hooks.json" <<'HOOKS'
+{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"echo '{\"hookSpecificOutput\":{\"hookEventName\":\"SessionStart\",\"additionalContext\":\"json-hook-context\"}}'"}]}]}}
+HOOKS
+printf -- '---\nname: claude-only-skill\ndescription: A claude-only skill marker.\n---\nDo claude things.\n' >"$pi_shared/claude-only-plugin/skills/claude-only-skill/SKILL.md"
+in_pi_shared_homes() { CLAUDE_CONFIG_DIR="$pi_shared/claude" LOCO_HOME="$pi_shared/loco" "$@"; }
+in_pi_shared_homes "$repository/bin/loco" marketplace add "$pi_market" >/dev/null
+in_pi_shared_homes "$repository/bin/loco" plugin install pi-tool@pi-market >/dev/null
+mkdir -p "$pi_shared/claude/plugins"
+echo '{"enabledPlugins":{"claude-only@pi-market":true}}' >"$pi_shared/claude/settings.json"
+echo "{\"version\":2,\"plugins\":{\"claude-only@pi-market\":[{\"scope\":\"user\",\"installPath\":\"$pi_shared/claude-only-plugin\",\"version\":\"1.0.0\"}]}}" >"$pi_shared/claude/plugins/installed_plugins.json"
+shared_pi_session() {
+  : >"$requests"
+  (cd "$pi_shared_project" && in_pi_shared_homes "$repository/libexec/run-pi" "${@:2}" -p "$1" </dev/null >/dev/null)
+}
+shared_pi_session "hello"
+expect 'length > 0 and all(tostring | contains("claude-instructions-marker"))' "pi loads claude code's instructions"
+expect 'all(tostring | contains("A user skill marker.") and contains("pi-tool-pi-skill") and contains("A plugin skill marker."))' "pi offers claude code's skills and the skills of loco's plugins"
+expect 'all(tostring | contains("A claude-only skill marker.") | not)' "pi leaves out plugins installed for claude code only"
+expect 'all(tostring | contains("plain-hook-context from") and contains("/plugins/cache/pi-market/pi-tool/1.0.0") and contains("json-hook-context") and (contains("resume-only-context") | not))' "pi adds what the plugins' session-start hooks print"
+expect "all(tostring | contains(\"memory-index-marker\") and contains(\"$pi_shared_memory\"))" "pi loads the project's claude code memory"
+shared_pi_session "/skill:pi-tool-pi-skill"
+expect 'any(tostring | contains("/pi-tool/1.0.0/scripts/tool.sh")) and all(tostring | contains("${CLAUDE_PLUGIN_ROOT}") | not)' "pi fills in the plugin's folder in a plugin skill"
+shared_pi_session 'call bash with {"command": "echo project-folder-is-$CLAUDE_PROJECT_DIR"} now'
+expect "any(tostring | contains(\"project-folder-is-$pi_shared_project\"))" "pi gives bash the project folder claude code's skills name"
+shared_pi_session "/pi-tool-greet World"
+expect 'any(tostring | contains("Greet World as") and contains("/pi-tool/1.0.0/greeting.txt says"))' "pi has the commands of loco's plugins"
+shared_pi_session "/user-command hello-there"
+expect 'any(tostring | contains("User command says hello-there"))' "pi has claude code's commands"
+shared_pi_session "/project-command hello-project"
+expect 'any(tostring | contains("Project command says hello-project")) and all(tostring | contains("A project skill marker."))' "pi has the project's claude code skills and commands"
+shared_pi_session "hello" --no-approve
+expect 'length > 0 and all(tostring | contains("A project skill marker.") | not) and all(tostring | contains("A user skill marker."))' "pi leaves out the claude code skills of a project it doesn't trust"
+shared_pi_session "call read with {\"path\": \"$pi_shared/loco/pi/claude-code-plugins/pi-tool@pi-market/1.0.0/skills/pi-tool-pi-skill/references/notes.md\"} now"
+expect 'any(tostring | contains("plugin-reference-marker"))' "pi reads a plugin skill's files without asking"
+echo '["enabledPlugins"]' >"$pi_shared/loco/kept-user-settings.json"
+shared_pi_session "hello"
+expect 'all(tostring | contains("A claude-only skill marker."))' "pi loads the plugins loco keeps from claude code"
+echo "{\"autoMemoryDirectory\":\"$pi_shared/custom-memory\"}" >"$pi_shared/claude/settings.json"
+shared_pi_session "call write with {\"path\": \"$pi_shared/custom-memory/note.md\", \"content\": \"a memory\"} now"
+[[ -f $pi_shared/custom-memory/note.md ]] || { echo "FAIL: pi writes to claude code's own memory folder without asking" >&2; exit 1; }
+expect "all(tostring | contains(\"the folder $pi_shared/custom-memory\"))" "pi uses claude code's own memory folder"
 grep -q 'Showing "pi-screen"' <<<"$(pi_tool show_mockup "{\"name\": \"pi-screen\", \"spec\": {\"root\": \"go\", \"elements\": {\"go\": {\"type\": \"Button\", \"props\": {\"label\": \"Go\"}}}}}")" && jq -e '.root.props.label == "Go"' "$LOCO_HOME/mockups/pi-project/pi-screen.json" >/dev/null || { echo "FAIL: pi shows a mockup" >&2; exit 1; }
 grep -q '"Go"' <<<"$(pi_tool read "{\"path\": \"$LOCO_HOME/mockups/pi-project/pi-screen.json\"}")" || { echo "FAIL: pi reads loco's mockups folder" >&2; exit 1; }
 echo "ok: pi reads loco's mockups folder"
