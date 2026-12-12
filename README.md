@@ -120,6 +120,13 @@ Thinking levels are `off`, `low`, `high` and `xhigh`, for example `libexec/run-p
 - reads, writes, edits or lists a path outside the folder you started Pi in. Symlinks and `..` are followed to where they really point. Reading loco's mockups folder and its design skill is allowed without asking.
 - runs a bash command that names a path outside that folder (an absolute path, `~` or `..`), or one that starts with `sudo`, `rm -r`/`rm -f`, `git push --force` or `chmod 777`.
 
+Some of Claude Code's files are the exception, so Pi can work with what you set up for Claude Code. In `~/.claude`, or `CLAUDE_CONFIG_DIR` if you set it, Pi doesn't ask before it:
+
+- reads or lists `plugins`, `skills`, `agents`, `commands`, `hooks`, `rules` or `CLAUDE.md`, or runs a bash command that names a path there, such as a plugin's script. The same goes for the plugins installed with `loco plugin`, in `~/.loco/claude-code/plugins`. It still asks before its write and edit tools change a file there; a bash command can change one without a question.
+- reads, writes or edits `handoffs`, or the `memory` folder of any project in `projects`.
+
+It still asks for the rest of that folder, such as `settings.json`, which can hold tokens, and the session transcripts in `projects`. This only stops the questions: Pi doesn't load Claude Code's plugins or memory by itself.
+
 In print mode (`-p`) there is no one to ask, so those tool calls are blocked. The bash check reads the command's words, so a command that builds a path at run time, such as `cat $HOME/x`, can get past it. The extension applies to `run-pi` and `loco harness=pi` sessions only, not to plain `pi`.
 
 Pi gives up on a server that stays silent for 5 minutes, and LM Studio sends nothing while it reads a long prompt. To wait longer, set `httpIdleTimeoutMs` in `~/.pi/agent/settings.json`, for example to `1800000`. That file applies to every Pi session, so the installer doesn't change it.

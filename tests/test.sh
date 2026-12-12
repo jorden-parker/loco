@@ -505,6 +505,31 @@ echo "ok: pi asks before writing outside the project"
 pi_tool bash "{\"command\": \"cat $workspace/pi-outside/notes.txt\"}" | grep -q outside-secret && { echo "FAIL: pi asks before bash touches outside the project" >&2; exit 1; }
 grep -q inside-secret <<<"$(pi_tool bash '{"command": "cat notes.txt 2>/dev/null"}')" || { echo "FAIL: pi runs bash inside the project" >&2; exit 1; }
 echo "ok: pi asks before bash touches outside the project"
+pi_claude_home="$workspace/pi-claude-home"
+mkdir -p "$pi_claude_home/plugins/cache/tool/scripts" "$pi_claude_home/projects/some-project/memory"
+echo plugin-skill-text >"$pi_claude_home/plugins/cache/tool/SKILL.md"
+printf '#!/bin/sh\necho plugin-script-ran\n' >"$pi_claude_home/plugins/cache/tool/scripts/run.sh"
+chmod +x "$pi_claude_home/plugins/cache/tool/scripts/run.sh"
+echo claude-instructions-text >"$pi_claude_home/CLAUDE.md"
+echo memory-text >"$pi_claude_home/projects/some-project/memory/MEMORY.md"
+echo transcript-text >"$pi_claude_home/projects/some-project/session.jsonl"
+echo '{"env":{"NODE_AUTH_TOKEN":"settings-secret"}}' >"$pi_claude_home/settings.json"
+pi_tool_beside_claude_code() { CLAUDE_CONFIG_DIR="$pi_claude_home" pi_tool "$@"; }
+grep -q plugin-skill-text <<<"$(pi_tool_beside_claude_code read "{\"path\": \"$pi_claude_home/plugins/cache/tool/SKILL.md\"}")" && grep -q plugin-script-ran <<<"$(pi_tool_beside_claude_code bash "{\"command\": \"$pi_claude_home/plugins/cache/tool/scripts/run.sh\"}")" && grep -q claude-instructions-text <<<"$(pi_tool_beside_claude_code read "{\"path\": \"$pi_claude_home/CLAUDE.md\"}")" || { echo "FAIL: pi reads and runs claude code's plugins and instructions without asking" >&2; exit 1; }
+echo "ok: pi reads and runs claude code's plugins and instructions without asking"
+pi_tool_beside_claude_code write "{\"path\": \"$pi_claude_home/plugins/cache/tool/SKILL.md\", \"content\": \"changed\"}" >/dev/null
+grep -q plugin-skill-text "$pi_claude_home/plugins/cache/tool/SKILL.md" || { echo "FAIL: pi asks before changing claude code's plugins" >&2; exit 1; }
+echo "ok: pi asks before changing claude code's plugins"
+grep -q memory-text <<<"$(pi_tool_beside_claude_code read "{\"path\": \"$pi_claude_home/projects/some-project/memory/MEMORY.md\"}")" || { echo "FAIL: pi reads claude code's memories without asking" >&2; exit 1; }
+pi_tool_beside_claude_code write "{\"path\": \"$pi_claude_home/projects/new-project/memory/note.md\", \"content\": \"a memory\"}" >/dev/null
+pi_tool_beside_claude_code write "{\"path\": \"$pi_claude_home/handoffs/new-project/handoff.md\", \"content\": \"a handoff\"}" >/dev/null
+[[ -f $pi_claude_home/projects/new-project/memory/note.md && -f $pi_claude_home/handoffs/new-project/handoff.md ]] || { echo "FAIL: pi writes claude code's memories and handoffs without asking" >&2; exit 1; }
+echo "ok: pi reads and writes claude code's memories and handoffs without asking"
+for path in "$pi_claude_home/settings.json" "$pi_claude_home/projects/some-project/session.jsonl"; do
+  result=$(pi_tool_beside_claude_code read "{\"path\": \"$path\"}")
+  ! grep -q -e settings-secret -e transcript-text <<<"$result" && grep -qi "outside" <<<"$result" || { echo "FAIL: pi asks before reading $path: $result" >&2; exit 1; }
+done
+echo "ok: pi asks before reading claude code's settings and transcripts"
 grep -q 'Showing "pi-screen"' <<<"$(pi_tool show_mockup "{\"name\": \"pi-screen\", \"spec\": {\"root\": \"go\", \"elements\": {\"go\": {\"type\": \"Button\", \"props\": {\"label\": \"Go\"}}}}}")" && jq -e '.root.props.label == "Go"' "$LOCO_HOME/mockups/pi-project/pi-screen.json" >/dev/null || { echo "FAIL: pi shows a mockup" >&2; exit 1; }
 grep -q '"Go"' <<<"$(pi_tool read "{\"path\": \"$LOCO_HOME/mockups/pi-project/pi-screen.json\"}")" || { echo "FAIL: pi reads loco's mockups folder" >&2; exit 1; }
 echo "ok: pi reads loco's mockups folder"

@@ -1,11 +1,20 @@
 import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
-const mockupsFolder = join(process.env.LOCO_HOME ?? join(homedir(), ".loco"), "mockups");
+const locoHome = process.env.LOCO_HOME ?? join(homedir(), ".loco");
+const claudeHome = process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude");
+const mockupsFolder = join(locoHome, "mockups");
 const skillsFolder = fileURLToPath(new URL("../claude-code/plugin/skills", import.meta.url));
+const claudeCodePathsPiMayUse = [
+  ...["plugins", "skills", "agents", "commands", "hooks", "rules", "CLAUDE.md"].map((name) => join(claudeHome, name)),
+  join(locoHome, "claude-code", "plugins"),
+];
+const claudeCodeHandoffsFolder = join(claudeHome, "handoffs");
+const claudeCodeProjectsFolder = join(claudeHome, "projects");
+const fileChangingTools = new Set(["write", "edit"]);
 const harmlessDevices = new Set(["/dev/null", "/dev/stdin", "/dev/stdout", "/dev/stderr", "/dev/tty"]);
 const dangerousCommands = [/\brm\s+-\w*[rf]/, /\bsudo\b/, /\bgit\s+push\b.*(--force|-f\b)/, /\bchmod\b.*777/];
 
@@ -29,6 +38,17 @@ function isOutside(path: string, projectDirectory: string): boolean {
   return pathFromProject === ".." || pathFromProject.startsWith("../") || isAbsolute(pathFromProject);
 }
 
+function isClaudeCodeMemory(path: string): boolean {
+  const projectsFolder = realPathOfNearestExisting(claudeCodeProjectsFolder);
+  return !isOutside(path, projectsFolder) && relative(projectsFolder, path).split(sep)[1] === "memory";
+}
+
+function isSharedWithClaudeCode(path: string, toolName: string): boolean {
+  const isInside = (folder: string) => !isOutside(path, realPathOfNearestExisting(folder));
+  if (isInside(claudeCodeHandoffsFolder) || isClaudeCodeMemory(path)) return true;
+  return !fileChangingTools.has(toolName) && claudeCodePathsPiMayUse.some(isInside);
+}
+
 function pathsInCommand(command: string): string[] {
   return command
     .split(/[\s;|&<>()'"`=:]+/)
@@ -48,7 +68,7 @@ export default function (pi: ExtensionAPI) {
     const isReadableByLoco = (path: string) => event.toolName === "read" && readableFolders.some((folder) => !isOutside(path, folder));
     const outsidePaths = requestedPaths.filter((path) => {
       const resolvedPath = resolveAgainst(path, ctx.cwd);
-      return isOutside(resolvedPath, projectDirectory) && !isReadableByLoco(resolvedPath);
+      return isOutside(resolvedPath, projectDirectory) && !isReadableByLoco(resolvedPath) && !isSharedWithClaudeCode(resolvedPath, event.toolName);
     });
     const isDangerous =
       event.toolName === "bash" && typeof input.command === "string" && dangerousCommands.some((pattern) => pattern.test(input.command as string));
