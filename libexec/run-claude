@@ -45,6 +45,7 @@ if [[ $loaded_context_length =~ ^[0-9]+$ ]]; then
   context_env="{\"CLAUDE_CODE_MAX_CONTEXT_TOKENS\": \"$loaded_context_length\"}"
 fi
 claude_config_directory=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
+claude_global_config=${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json
 loco_config_directory=${LOCO_HOME:-$HOME/.loco}
 loco_claude_home=$loco_config_directory/claude-code
 "$repository/libexec/share-claude-home" "$claude_config_directory"
@@ -68,19 +69,29 @@ trusted_project_permissions='[]'
 case $PWD/ in
   "$HOME"/src/sauce-code/* | "$HOME"/src/mockups/*) trusted_project_permissions='["Bash(pnpm *)"]' ;;
 esac
+session_mcp_servers='{}'
+if [[ -f $loco_config_directory/kept-mcp-servers.json && -f $claude_global_config ]]; then
+  session_mcp_servers=$(jq -c --slurpfile names "$loco_config_directory/kept-mcp-servers.json" --arg project "$PWD" \
+    '((.mcpServers // {}) + (.projects[$project].mcpServers // {})) | with_entries(select(.key as $name | $names[0] | index($name)))' \
+    "$claude_global_config")
+fi
 node_path=$(command -v node || true)
-mockup_arguments=()
+session_arguments=()
 mockup_permissions='[]'
 if [[ -n $mockup ]]; then
-  mockup_arguments=(--plugin-dir "$repository/claude-code/plugin")
+  session_arguments=(--plugin-dir "$repository/claude-code/plugin")
   mockup_permissions=$(jq -cn --arg skills_folder "$repository/claude-code/plugin/skills" '["Read(/\($skills_folder)/**)"]')
   if [[ -n $node_path ]]; then
     mockups_folder=$loco_config_directory/mockups
     mkdir -p "$mockups_folder"
-    mockup_arguments+=(--mcp-config "$(jq -cn --arg node "$node_path" --arg server "$repository/mockup/dist/mcp.mjs" --arg mockups "$mockups_folder" '{mcpServers: {mockup: {command: $node, args: [$server, $mockups]}}}')" --add-dir "$mockups_folder")
+    session_mcp_servers=$(jq -c --arg node "$node_path" --arg server "$repository/mockup/dist/mcp.mjs" --arg mockups "$mockups_folder" '. + {mockup: {command: $node, args: [$server, $mockups]}}' <<<"$session_mcp_servers")
+    session_arguments+=(--add-dir "$mockups_folder")
   else
     echo "loco: node not found, so this session has no show_mockup tool; install Node.js to get it" >&2
   fi
+fi
+if [[ $session_mcp_servers != '{}' ]]; then
+  session_arguments+=(--mcp-config "$(jq -c '{mcpServers: .}' <<<"$session_mcp_servers")")
 fi
 lm_studio_url=$(jq -r '.env.ANTHROPIC_BASE_URL // empty' <<<"$loco_settings")
 relay_env='{}'
@@ -119,4 +130,4 @@ settings=$(jq --arg default "$default_model" --arg model "$model" --argjson thin
   | .hooks.SessionStart += $registry_tokens_hooks
   | .hooks.CwdChanged += $registry_tokens_hooks' \
   "$repository/claude-code/settings.json")
-exec claude --setting-sources user,project,local --settings "$settings" ${mockup_arguments[@]+"${mockup_arguments[@]}"} ${claude_arguments[@]+"${claude_arguments[@]}"}
+exec claude --setting-sources user,project,local --settings "$settings" ${session_arguments[@]+"${session_arguments[@]}"} ${claude_arguments[@]+"${claude_arguments[@]}"}

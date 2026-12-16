@@ -79,6 +79,16 @@ Your `CLAUDE.md`, skills, agents, commands and hooks folder in `~/.claude` are l
 
 `env` is never kept. Where a kept setting is also in loco's settings file, loco's wins; lists such as `permissions.allow` are combined.
 
+### MCP servers
+
+The MCP servers you add with `claude mcp add` are kept in `~/.claude.json` (or `.claude.json` in `CLAUDE_CONFIG_DIR`), which `loco` doesn't read, so they don't appear in it. Every tool takes up context, so pick the ones to keep by name in `~/.loco/kept-mcp-servers.json`:
+
+```json
+["codegraph"]
+```
+
+`loco` passes each one with `--mcp-config`, with the settings it has for plain `claude`: user-scope servers, and local-scope servers added in the folder you start `loco` in. Names that aren't found are skipped. A project's `.mcp.json` is read as usual and needs no entry here. Pi sessions don't get MCP servers.
+
 ### What it does without asking
 
 Claude Code doesn't ask before it:

@@ -395,6 +395,17 @@ PATH="$workspace/claude-stub:$PATH" CLAUDE_CONFIG_DIR="$workspace/kept/claude" L
 [[ $(jq '[.hooks.PreToolUse[].hooks[] | select(.command | contains("refresh-env.sh"))] | length' "$workspace/claude-settings.json") == 1 ]] || { echo "FAIL: claude code runs each refresh-env.sh hook once when hooks are kept" >&2; exit 1; }
 echo "ok: claude code keeps only the refresh-env.sh hooks"
 
+jq -n --arg project "$PWD" '{mcpServers: {codegraph: {command: "codegraph", args: ["serve"]}, emma: {type: "http", url: "https://emma.invalid/mcp"}}, projects: {($project): {mcpServers: {"project-graph": {command: "graph"}}}, "/elsewhere": {mcpServers: {elsewhere: {command: "x"}}}}}' >"$workspace/kept/claude/.claude.json"
+PATH="$workspace/claude-stub:$PATH" CLAUDE_CONFIG_DIR="$workspace/kept/claude" LOCO_HOME="$workspace/kept/xdg/loco" "$repository/libexec/run-claude"
+! grep -qxF -- --mcp-config "$workspace/claude-args.log" || { echo "FAIL: claude code gets no user mcp servers unless kept" >&2; exit 1; }
+echo "ok: claude code gets no user mcp servers unless kept"
+echo '["codegraph","project-graph","elsewhere","missing"]' >"$workspace/kept/xdg/loco/kept-mcp-servers.json"
+PATH="$workspace/claude-stub:$PATH" CLAUDE_CONFIG_DIR="$workspace/kept/claude" LOCO_HOME="$workspace/kept/xdg/loco" "$repository/libexec/run-claude" --mockup
+kept_server_config=$(grep -A1 -xF -- --mcp-config "$workspace/claude-args.log" | tail -1)
+jq -e '.mcpServers | (keys == ["codegraph", "mockup", "project-graph"]) and .codegraph == {command: "codegraph", args: ["serve"]}' <<<"$kept_server_config" >/dev/null || { echo "FAIL: claude code gets the kept user and project mcp servers: $kept_server_config" >&2; exit 1; }
+echo "ok: claude code gets the kept user and project mcp servers"
+rm "$workspace/kept/xdg/loco/kept-mcp-servers.json"
+
 registry_env_file="$workspace/kept/claude-env-file.sh"
 : >"$registry_env_file"
 jq -r '.hooks.SessionStart[].hooks[].command, .hooks.CwdChanged[].hooks[].command' "$workspace/claude-settings.json" | while IFS= read -r hook_command; do CLAUDE_ENV_FILE="$registry_env_file" sh -c "$hook_command"; done
