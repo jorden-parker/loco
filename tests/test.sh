@@ -651,7 +651,7 @@ mkdir "$workspace/stubs"
 printf '#!/bin/sh\necho "$@" >>"%s"\n' "$workspace/lms.log" >"$workspace/stubs/lms"
 chmod +x "$workspace/stubs/lms"
 PATH="$workspace/stubs:$PATH" "$repository/libexec/load-model" "$other_model"
-grep -qx "load $other_model --context-length 131072 --parallel 1 --speculative-draft-mtp --identifier $other_model" "$workspace/lms.log" || { echo "FAIL: load-model loads the chosen model" >&2; exit 1; }
+grep -qx "load $other_model --context-length 131072 --parallel 1 --identifier $other_model" "$workspace/lms.log" || { echo "FAIL: load-model loads the chosen model" >&2; exit 1; }
 echo "ok: load-model loads the chosen model"
 
 cat >"$workspace/stubs/lms" <<STUB

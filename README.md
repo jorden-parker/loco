@@ -18,7 +18,7 @@ lms get qwen/qwen4-35b-a3b
 libexec/load-model
 ```
 
-`libexec/load-model` loads the model with `--parallel 1` (keeping full single-stream speed for one session) and `--speculative-draft-mtp` (enabling built-in multi-token prediction speculative decoding when the model supports it).
+`libexec/load-model` loads the model with `--parallel 1` to keep full single-stream speed for one session.
 
 To run `loco` from any directory, with tab completion for its arguments (zsh):
 
