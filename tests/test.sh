@@ -729,6 +729,12 @@ if [[ $(uname -s) == Darwin && $(uname -m) == arm64 ]] && command -v brew >/dev/
   jq -e --arg parent "$expected_parent" '.model_dir == $parent' "$workspace/omlx-reuse/settings.json" >/dev/null \
     && jq -e '.models["qwen4-35b-a3b"].external_engine == "splash" and .models["qwen4-35b-a3b"].qwen4_ple_ssd_offload == true' "$workspace/omlx-reuse/model_settings.json" >/dev/null || { echo "FAIL: loco setup omlx configures reused LM Studio MLX model" >&2; exit 1; }
   echo "ok: loco setup omlx reuses existing LM Studio MLX model without re-downloading"
+  : >"$workspace/omlx-setup.log"
+  bad_path_err=$(PATH="$workspace/omlx-bin:$PATH" OMLX_HOME="$workspace/omlx-reuse" LOCO_HOME="$workspace/omlx-loco" LOCO_LM_STUDIO_MODELS_DIR="$workspace/fake-lmstudio" "$repository/bin/loco" setup omlx --model "$workspace/fake-lmstudio/qwen/does-not-exist" 2>&1 || true)
+  grep -q 'local MLX model directory not found' <<<"$bad_path_err" \
+    && grep -q "$expected_parent/qwen4-35b-a3b" <<<"$bad_path_err" \
+    && [[ ! -s $workspace/omlx-setup.log ]] || { echo "FAIL: loco setup omlx rejects a missing local path and lists discovered MLX models: $bad_path_err" >&2; exit 1; }
+  echo "ok: loco setup omlx rejects a missing local path instead of passing it to hf download"
 fi
 
 cat >"$workspace/stubs/lms" <<STUB

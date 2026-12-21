@@ -11,7 +11,6 @@ model_explicit=false
 draft_model=${LOCO_OMLX_DRAFT_MODEL:-RadixArk/Qwen4-35B-A3B-Dflash2}
 context_length=${LOCO_CONTEXT_LENGTH:-65536}
 omlx_home=${OMLX_HOME:-$HOME/.omlx}
-lm_studio_models_dir=${LOCO_LM_STUDIO_MODELS_DIR:-$HOME/.lmstudio/models}
 custom_model_dir=
 
 while (($#)); do
@@ -21,7 +20,7 @@ while (($#)); do
     --no-splash) use_splash=false; shift ;;
     --default) set_default=true; shift ;;
     --no-start) start_server=false; shift ;;
-    --model) model=${2:?--model needs a Hugging Face repo or local MLX model path}; model_explicit=true; shift 2 ;;
+    --model) model=${2:?--model needs a local MLX directory, LM Studio model key, or Hugging Face repo}; model_explicit=true; shift 2 ;;
     --model=*) model=${1#--model=}; model_explicit=true; shift ;;
     --draft) draft_model=${2-}; shift 2 ;;
     --draft=*) draft_model=${1#--draft=}; shift ;;
@@ -30,7 +29,7 @@ while (($#)); do
     --context-length) context_length=${2:?--context-length needs a number}; shift 2 ;;
     --context-length=*) context_length=${1#--context-length=}; shift ;;
     *)
-      echo "usage: setup-omlx [--dry-run] [--skip-download] [--no-splash] [--default] [--no-start] [--model <local-mlx-dir | hf-repo>] [--draft <repo>] [--model-dir <dir>] [--context-length <tokens>]" >&2
+      echo "usage: setup-omlx [--dry-run] [--skip-download] [--no-splash] [--default] [--no-start] [--model <local-mlx-dir | lms-model-key | hf-repo>] [--draft <repo>] [--model-dir <dir>] [--context-length <tokens>]" >&2
       exit 2
       ;;
   esac
@@ -62,26 +61,108 @@ expand_tilde() {
   esac
 }
 
+is_hf_repo_id() {
+  [[ $1 =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]]
+}
+
+looks_like_local_path() {
+  case $1 in
+    /* | ~* | ./* | ../* | */*/*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 is_mlx_model_dir() {
   local dir=$1
   [[ -d $dir && -f $dir/config.json ]] || return 1
   compgen -G "$dir/*.safetensors" >/dev/null 2>&1
 }
 
-find_existing_mlx_qwen4() {
-  local base=$1
-  [[ -d $base ]] || return 1
-  local candidate
-  for candidate in \
-    "$base/qwen/qwen4-35b-a3b" \
-    "$base/mlx-community/Qwen4-35B-A3B-4bit" \
-    "$base"/*/*[Qq]wen4*35[Bb]*[Aa]3[Bb]* \
-    "$base"/*[Qq]wen4*35[Bb]*[Aa]3[Bb]*; do
-    if is_mlx_model_dir "$candidate"; then
-      printf '%s\n' "$candidate"
+lm_studio_roots() {
+  if [[ -n ${LOCO_LM_STUDIO_MODELS_DIR:-} ]]; then
+    printf '%s\n' "$LOCO_LM_STUDIO_MODELS_DIR"
+  else
+    printf '%s\n' "$HOME/.lmstudio/models" "$HOME/.cache/lm-studio/models"
+  fi
+}
+
+resolve_lms_entry_path() {
+  local raw_path=$1
+  [[ -n $raw_path ]] || return 1
+  if is_mlx_model_dir "$raw_path"; then
+    (cd "$raw_path" && pwd -P)
+    return 0
+  fi
+  if [[ -f $raw_path ]] && is_mlx_model_dir "$(dirname "$raw_path")"; then
+    (cd "$(dirname "$raw_path")" && pwd -P)
+    return 0
+  fi
+  local root
+  while IFS= read -r root; do
+    [[ -d $root ]] || continue
+    if is_mlx_model_dir "$root/$raw_path"; then
+      (cd "$root/$raw_path" && pwd -P)
       return 0
     fi
-  done
+    if [[ -f $root/$raw_path ]] && is_mlx_model_dir "$(dirname "$root/$raw_path")"; then
+      (cd "$(dirname "$root/$raw_path")" && pwd -P)
+      return 0
+    fi
+  done < <(lm_studio_roots)
+  return 1
+}
+
+find_all_local_mlx_dirs() {
+  local existing_model_dir=$1
+  local -a search_roots=()
+  [[ -d $existing_model_dir ]] && search_roots+=("$existing_model_dir")
+  local root
+  while IFS= read -r root; do
+    [[ -d $root ]] && search_roots+=("$root")
+  done < <(lm_studio_roots)
+
+  {
+    if command -v lms >/dev/null 2>&1; then
+      local lms_path resolved
+      while IFS= read -r lms_path; do
+        [[ -n $lms_path ]] || continue
+        if resolved=$(resolve_lms_entry_path "$lms_path"); then
+          printf '%s\n' "$resolved"
+        fi
+      done < <(lms ls --llm --json 2>/dev/null | jq -r '.[] | select((.format // "" | ascii_downcase) == "mlx" or (.path // "" | test("safetensors|mlx"; "i")) or (.path // "" | endswith(".gguf") | not)) | .path // empty' 2>/dev/null || true)
+    fi
+
+    local dir cfg
+    for root in ${search_roots[@]+"${search_roots[@]}"}; do
+      while IFS= read -r cfg; do
+        dir=$(dirname "$cfg")
+        if is_mlx_model_dir "$dir"; then
+          (cd "$dir" && pwd -P)
+        fi
+      done < <(find "$root" -maxdepth 4 -name config.json 2>/dev/null || true)
+    done
+  } | awk '!seen[$0]++'
+}
+
+resolve_lms_model_key() {
+  local key=$1
+  command -v lms >/dev/null 2>&1 || return 1
+  local lms_path
+  lms_path=$(lms ls --llm --json 2>/dev/null | jq -r --arg key "$key" 'first(.[] | select(.modelKey == $key or .identifier == $key) | .path) // empty' 2>/dev/null || true)
+  [[ -n $lms_path ]] || return 1
+  resolve_lms_entry_path "$lms_path"
+}
+
+find_existing_mlx_qwen4() {
+  local existing_model_dir=$1
+  local dir base
+  while IFS= read -r dir; do
+    base=$(basename "$dir" | tr '[:upper:]' '[:lower:]')
+    if [[ $base == *qwen4*35b*a3b* || $dir == *[Qq]wen4*35[Bb]*[Aa]3[Bb]* ]]; then
+      printf '%s\n' "$dir"
+      return 0
+    fi
+  done < <(find_all_local_mlx_dirs "$existing_model_dir")
   return 1
 }
 
@@ -90,7 +171,68 @@ if ! command -v brew >/dev/null 2>&1; then
   exit 1
 fi
 
-# 1. Install oMLX and Splash
+# 1. Resolve oMLX directories from existing settings.json (if any)
+settings_file="$omlx_home/settings.json"
+model_settings_file="$omlx_home/model_settings.json"
+existing_settings='{}'
+if [[ -f $settings_file ]]; then
+  existing_settings=$(jq . "$settings_file" 2>/dev/null || echo '{}')
+fi
+existing_model_dir_raw=$(jq -r '.model_dir // empty' <<<"$existing_settings")
+existing_model_dir=$(expand_tilde "${existing_model_dir_raw:-$omlx_home/models}")
+
+# 2. Resolve target model BEFORE installing/downloading so bad paths fail fast
+local_model_path=
+if $model_explicit; then
+  expanded_model=$(expand_tilde "$model")
+  if [[ -d $expanded_model ]]; then
+    if ! is_mlx_model_dir "$expanded_model"; then
+      echo "loco: '$expanded_model' does not look like an MLX model directory (missing config.json or *.safetensors)" >&2
+      exit 1
+    fi
+    local_model_path=$(cd "$expanded_model" && pwd -P)
+  elif resolved=$(resolve_lms_model_key "$model"); then
+    local_model_path=$resolved
+    echo "Resolved LM Studio model '$model' -> $local_model_path"
+  elif looks_like_local_path "$model" || ! is_hf_repo_id "$model"; then
+    echo "loco: local MLX model directory not found: $expanded_model" >&2
+    found_mlx=$(find_all_local_mlx_dirs "$existing_model_dir" || true)
+    if [[ -n $found_mlx ]]; then
+      echo "Local MLX model directories found on this machine:" >&2
+      sed 's/^/  /' <<<"$found_mlx" >&2
+      echo "Re-run with: loco setup omlx --model <one-of-the-paths-above> --default" >&2
+    else
+      echo "No local MLX model directories were found under ~/.lmstudio/models, ~/.cache/lm-studio/models, or $existing_model_dir." >&2
+      echo "Pass a valid local MLX folder path, or a Hugging Face repo id like 'mlx-community/Qwen4-35B-A3B-4bit'." >&2
+    fi
+    exit 1
+  fi
+else
+  if detected=$(find_existing_mlx_qwen4 "$existing_model_dir"); then
+    local_model_path=$detected
+    echo "Reusing existing local MLX model: $local_model_path"
+  else
+    model=${LOCO_OMLX_MODEL:-mlx-community/Qwen4-35B-A3B-4bit}
+  fi
+fi
+
+# Validate draft model before starting work
+draft_dir=
+draft_is_local=false
+if [[ -n $draft_model ]]; then
+  expanded_draft=$(expand_tilde "$draft_model")
+  if [[ -d $expanded_draft ]]; then
+    draft_dir=$(cd "$expanded_draft" && pwd -P)
+    draft_is_local=true
+  elif looks_like_local_path "$draft_model" || ! is_hf_repo_id "$draft_model"; then
+    echo "loco: invalid --draft '$draft_model'; expected an existing directory or a Hugging Face repo id like 'RadixArk/Qwen4-35B-A3B-Dflash2'" >&2
+    exit 1
+  else
+    draft_dir="$omlx_home/drafts/${draft_model##*/}"
+  fi
+fi
+
+# 3. Install oMLX and Splash
 if ! command -v omlx >/dev/null 2>&1; then
   echo "Installing oMLX..."
   run_step brew tap jundot/omlx https://github.com/jundot/omlx
@@ -108,50 +250,14 @@ if $use_splash; then
   fi
 fi
 
-# 2. Resolve target model (reuse existing local MLX directory if provided or found in LM Studio / oMLX)
-settings_file="$omlx_home/settings.json"
-model_settings_file="$omlx_home/model_settings.json"
-existing_settings='{}'
-if [[ -f $settings_file ]]; then
-  existing_settings=$(jq . "$settings_file" 2>/dev/null || echo '{}')
-fi
-
-local_model_path=
-if $model_explicit; then
-  expanded_model=$(expand_tilde "$model")
-  if [[ -d $expanded_model ]]; then
-    if ! is_mlx_model_dir "$expanded_model"; then
-      echo "loco: '$expanded_model' does not look like an MLX model directory (missing config.json or *.safetensors)" >&2
-      exit 1
-    fi
-    local_model_path=$(cd "$expanded_model" && pwd -P)
-  fi
-else
-  existing_model_dir_raw=$(jq -r '.model_dir // empty' <<<"$existing_settings")
-  existing_model_dir=$(expand_tilde "${existing_model_dir_raw:-$omlx_home/models}")
-  if detected=$(find_existing_mlx_qwen4 "$existing_model_dir") || detected=$(find_existing_mlx_qwen4 "$lm_studio_models_dir"); then
-    local_model_path=$(cd "$detected" && pwd -P)
-    echo "Reusing existing local MLX model: $local_model_path"
-  else
-    model=${LOCO_OMLX_MODEL:-mlx-community/Qwen4-35B-A3B-4bit}
-  fi
-fi
-
 if [[ -n $local_model_path ]]; then
   model_name=$(basename "$local_model_path")
   model_dir=$(expand_tilde "${custom_model_dir:-$(dirname "$local_model_path")}")
   target_dir="$local_model_path"
-  draft_base="$omlx_home/drafts"
 else
-  raw_model_dir=$custom_model_dir
-  if [[ -z $raw_model_dir ]]; then
-    raw_model_dir=$(jq -r '.model_dir // empty' <<<"$existing_settings")
-  fi
-  raw_model_dir=${raw_model_dir:-$omlx_home/models}
-  model_dir=$(expand_tilde "$raw_model_dir")
+  model_dir=$(expand_tilde "${custom_model_dir:-$existing_model_dir}")
   model_name=${model##*/}
   target_dir="$model_dir/$model_name"
-  draft_base="$omlx_home/drafts"
 fi
 
 raw_cache_dir=$(jq -r '.paged_ssd_cache_dir // empty' <<<"$existing_settings")
@@ -159,17 +265,7 @@ raw_cache_dir=${raw_cache_dir:-$omlx_home/cache}
 cache_dir=$(expand_tilde "$raw_cache_dir")
 port=$(jq -r '.port // 8000' <<<"$existing_settings")
 
-draft_dir=
-if [[ -n $draft_model ]]; then
-  expanded_draft=$(expand_tilde "$draft_model")
-  if [[ -d $expanded_draft ]]; then
-    draft_dir=$(cd "$expanded_draft" && pwd -P)
-  else
-    draft_dir="$draft_base/${draft_model##*/}"
-  fi
-fi
-
-# 3. Download only what isn't already on disk
+# 4. Download only what isn't already on disk
 download_repo() {
   local repo=$1
   local dest=$2
@@ -198,15 +294,15 @@ if ! $skip_download; then
     run_step mkdir -p "$model_dir"
     download_repo "$model" "$target_dir"
   fi
-  if [[ -n $draft_model && ! -d $(expand_tilde "$draft_model") ]]; then
-    run_step mkdir -p "$draft_base"
+  if [[ -n $draft_model ]] && ! $draft_is_local; then
+    run_step mkdir -p "$omlx_home/drafts"
     download_repo "$draft_model" "$draft_dir"
   fi
 else
   echo "Skipping model downloads (--skip-download)."
 fi
 
-# 4. Merge ~/.omlx/settings.json (preserving existing user settings)
+# 5. Merge ~/.omlx/settings.json (preserving existing user settings)
 updated_settings=$(jq \
   --arg model_dir "$model_dir" \
   --arg cache_dir "$cache_dir" \
@@ -220,7 +316,7 @@ if [[ -n $custom_model_dir || -n $local_model_path ]]; then
   updated_settings=$(jq --arg model_dir "$model_dir" '.model_dir = $model_dir' <<<"$updated_settings")
 fi
 
-# 5. Merge ~/.omlx/model_settings.json (preserving existing models & settings)
+# 6. Merge ~/.omlx/model_settings.json (preserving existing models & settings)
 existing_model_settings='{"version": 3, "models": {}}'
 if [[ -f $model_settings_file ]]; then
   existing_model_settings=$(jq . "$model_settings_file" 2>/dev/null || echo '{"version": 3, "models": {}}')
@@ -260,7 +356,7 @@ else
   echo "Updated $model_settings_file (configured '$model_name')"
 fi
 
-# 6. Optionally set omlx as loco's default backend
+# 7. Optionally set omlx as loco's default backend
 loco_home=${LOCO_HOME:-$HOME/.loco}
 if $set_default; then
   if $dry_run; then
@@ -272,7 +368,7 @@ if $set_default; then
   fi
 fi
 
-# 7. Start or restart oMLX so it picks up the new configuration
+# 8. Start or restart oMLX so it picks up the new configuration
 if $start_server; then
   if $dry_run; then
     echo "[dry-run] omlx restart || omlx start"
