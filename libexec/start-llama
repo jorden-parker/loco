@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+model=
+context_length=${LOCO_CONTEXT_LENGTH:-65536}
+port=${LOCO_LLAMA_PORT:-8080}
+host=${LOCO_LLAMA_HOST:-127.0.0.1}
+draft_model=${LOCO_LLAMA_DRAFT_MODEL:-}
+spec_type=${LOCO_LLAMA_SPEC_TYPE:-}
+kv_type=${LOCO_LLAMA_KV_TYPE:-q8_0}
+batch_size=${LOCO_LLAMA_BATCH_SIZE:-2048}
+alias_name=
+dry_run=false
+extra_args=()
+
+while (($#)); do
+  case $1 in
+    --context-length | -c) context_length=${2:?--context-length needs a number}; shift 2 ;;
+    --context-length=*) context_length=${1#--context-length=}; shift ;;
+    --port | -p) port=${2:?--port needs a port}; shift 2 ;;
+    --port=*) port=${1#--port=}; shift ;;
+    --host) host=${2:?--host needs a host}; shift 2 ;;
+    --host=*) host=${1#--host=}; shift ;;
+    --draft-model) draft_model=${2:?--draft-model needs a path}; shift 2 ;;
+    --draft-model=*) draft_model=${1#--draft-model=}; shift ;;
+    --spec-type) spec_type=${2:?--spec-type needs a type}; shift 2 ;;
+    --spec-type=*) spec_type=${1#--spec-type=}; shift ;;
+    --kv-type) kv_type=${2:?--kv-type needs a type}; shift 2 ;;
+    --kv-type=*) kv_type=${1#--kv-type=}; shift ;;
+    --alias) alias_name=${2:?--alias needs a name}; shift 2 ;;
+    --alias=*) alias_name=${1#--alias=}; shift ;;
+    --dry-run) dry_run=true; shift ;;
+    --) shift; extra_args+=("$@"); break ;;
+    -*) extra_args+=("$1"); shift ;;
+    *)
+      if [[ -z $model ]]; then
+        model=$1
+      else
+        extra_args+=("$1")
+      fi
+      shift
+      ;;
+  esac
+done
+
+if [[ -z $model ]]; then
+  echo "usage: start-llama <model.gguf | hf-org/repo[:quant]> [--context-length 65536] [--port 8080] [--draft-model <path>] [--spec-type draft-mtp|draft-dflash2|none] [--dry-run]" >&2
+  exit 2
+fi
+
+if ! $dry_run && ! command -v llama-server >/dev/null 2>&1; then
+  echo "loco: llama-server not found; install it with: brew install llama.cpp" >&2
+  exit 1
+fi
+
+cache_dir=${LOCO_HOME:-$HOME/.loco}/llama-cache
+if ! $dry_run; then
+  mkdir -p "$cache_dir"
+fi
+
+cmd=(llama-server)
+if [[ -f $model ]]; then
+  cmd+=(-m "$model")
+else
+  cmd+=(-hf "$model")
+fi
+
+if [[ -n $alias_name ]]; then
+  cmd+=(--alias "$alias_name")
+fi
+
+cmd+=(
+  --host "$host"
+  --port "$port"
+  -c "$context_length"
+  -ngl 99
+  -np 1
+  -fa on
+  -ctk "$kv_type"
+  -ctv "$kv_type"
+  -b "$batch_size"
+  -ub "$batch_size"
+  --jinja
+  --slot-save-path "$cache_dir"
+)
+
+if [[ -n $draft_model ]]; then
+  cmd+=(--spec-type "${spec_type:-draft-dflash2}" -md "$draft_model")
+elif [[ ${spec_type:-draft-mtp} != none ]]; then
+  cmd+=(--spec-type "${spec_type:-draft-mtp}" --spec-draft-n-max 2)
+fi
+
+cmd+=(${extra_args[@]+"${extra_args[@]}"})
+
+if $dry_run; then
+  printf '%q ' "${cmd[@]}"
+  printf '\n'
+  exit 0
+fi
+
+exec "${cmd[@]}"

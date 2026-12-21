@@ -75,11 +75,34 @@ def openai_chunks(model, tool_call):
 
 
 class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        path = self.path.split("?")[0]
+        if path == "/v1/models":
+            body = json.dumps({"object": "list", "data": [{"id": "mlx-community/Qwen4-35B-A3B-4bit"}, {"id": "google/gemma-other"}]}).encode()
+            self.send_response(200)
+            self.send_header("content-type", "application/json")
+            self.send_header("content-length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        self.send_response(200)
+        self.send_header("content-length", "0")
+        self.end_headers()
+
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["content-length"])))
+        path = self.path.split("?")[0]
         with open(sys.argv[1], "a") as log:
             header_names = sorted(name.lower() for name in self.headers)
-            log.write(json.dumps({"path": self.path.split("?")[0], "header_names": header_names, "body": body}) + "\n")
+            log.write(json.dumps({"path": path, "header_names": header_names, "body": body}) + "\n")
+        if path == "/api/v1/models/load":
+            reply = json.dumps({"status": "loaded", "instance_id": body.get("model", "")}).encode()
+            self.send_response(200)
+            self.send_header("content-type", "application/json")
+            self.send_header("content-length", str(len(reply)))
+            self.end_headers()
+            self.wfile.write(reply)
+            return
         is_anthropic = self.path.startswith("/v1/messages")
         if is_anthropic:
             tool_call = status_line_tool_call(body) or requested_tool_call(body, [tool["name"] for tool in body.get("tools", [])])

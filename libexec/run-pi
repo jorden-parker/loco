@@ -6,13 +6,59 @@ claude_config_directory=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
 "$repository/libexec/share-claude-home" "$claude_config_directory"
 export CLAUDE_PROJECT_DIR=$PWD
 export LOCO_CLAUDE_MEMORY_DIRECTORY=$("$repository/libexec/claude-memory-directory" "$claude_config_directory")
+backend=lmstudio
+has_thinking=false
+has_model=false
 mockup_arguments=()
 pi_arguments=()
-for argument in "$@"; do
-  if [[ $argument == --mockup ]]; then
-    mockup_arguments=(--extension "$repository/pi/mockup.ts" --prompt-template "$repository/claude-code/plugin/commands/mockup.md" --prompt-template "$repository/claude-code/plugin/commands/brief.md" --prompt-template "$repository/claude-code/plugin/commands/theme.md" --skill "$repository/claude-code/plugin/skills/design")
-  else
-    pi_arguments+=("$argument")
-  fi
+while (($#)); do
+  case $1 in
+    --mockup)
+      mockup_arguments=(--extension "$repository/pi/mockup.ts" --prompt-template "$repository/claude-code/plugin/commands/mockup.md" --prompt-template "$repository/claude-code/plugin/commands/brief.md" --prompt-template "$repository/claude-code/plugin/commands/theme.md" --skill "$repository/claude-code/plugin/skills/design")
+      shift
+      ;;
+    --backend) backend=${2:?--backend needs lmstudio, omlx or llama}; shift 2 ;;
+    --backend=*) backend=${1#--backend=}; shift ;;
+    --base-url | --context-length | --fast-model) shift 2 ;;
+    --base-url=* | --context-length=* | --fast-model=*) shift ;;
+    --thinking)
+      has_thinking=true
+      pi_arguments+=("$1" "${2:?--thinking needs a level}")
+      shift 2
+      ;;
+    --thinking=*)
+      has_thinking=true
+      pi_arguments+=("$1")
+      shift
+      ;;
+    --model)
+      has_model=true
+      pi_arguments+=("$1" "${2:?--model needs a model id}")
+      shift 2
+      ;;
+    --model=*)
+      has_model=true
+      pi_arguments+=("$1")
+      shift
+      ;;
+    *)
+      pi_arguments+=("$1")
+      shift
+      ;;
+  esac
 done
-exec pi --provider lmstudio --model qwen/qwen4-35b-a3b --extension "$repository/pi/safe-settings.ts" --extension "$repository/pi/claude-code.ts" ${mockup_arguments[@]+"${mockup_arguments[@]}"} ${pi_arguments[@]+"${pi_arguments[@]}"}
+case $backend in
+  lmstudio | omlx | llama) ;;
+  *) echo "unknown backend '$backend'; use lmstudio, omlx or llama" >&2; exit 2 ;;
+esac
+default_arguments=()
+if ! $has_model; then
+  case $backend in
+    omlx) default_arguments+=(--model mlx-community/Qwen4-35B-A3B-4bit) ;;
+    *) default_arguments+=(--model qwen/qwen4-35b-a3b) ;;
+  esac
+fi
+if ! $has_thinking; then
+  default_arguments+=(--thinking low)
+fi
+exec pi --provider "$backend" ${default_arguments[@]+"${default_arguments[@]}"} --extension "$repository/pi/safe-settings.ts" --extension "$repository/pi/claude-code.ts" ${mockup_arguments[@]+"${mockup_arguments[@]}"} ${pi_arguments[@]+"${pi_arguments[@]}"}

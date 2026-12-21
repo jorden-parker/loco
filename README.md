@@ -1,11 +1,11 @@
 # loco
 
-Runs Claude Code or Pi on a model served by LM Studio. It comes configured for `qwen/qwen4-35b-a3b`.
+Runs Claude Code or Pi on a local model served by LM Studio, [oMLX](https://omlx.ai) (+ Splash / DFlash2 on Apple Silicon), or `llama-server` (`llama.cpp`). It comes configured for `qwen/qwen4-35b-a3b`.
 
 ## Requirements
 
-- At least 22 GB of memory for the model ([model page](https://lmstudio.ai/models/qwen/qwen4-35b-a3b)). A 128K context needs more on top.
-- LM Studio 0.4.30 or later, with the `lms` command
+- At least 22 GB of memory for the model ([model page](https://lmstudio.ai/models/qwen/qwen4-35b-a3b)). A 64K–128K context needs more on top (on 48 GB Apple Silicon Macs, `oMLX` with `qwen4_ple_ssd_offload` frees ~11–18 GB by keeping Qwen4's N-gram table on SSD).
+- One local backend: LM Studio 0.4.30+ (with `lms`), `oMLX` + `Splash` (recommended for maximum speed on Apple Silicon), or `llama-server` (`brew install llama.cpp`)
 - Claude Code, Pi, or both
 - Node.js 18 or later, so Claude Code counts the context correctly (see [Claude Code](#claude-code)), and for the mockup tool
 - Optional: Chrome, Chromium, Brave or Edge, so the mockup tool can check layouts and accessibility, and take screenshots
@@ -18,7 +18,7 @@ lms get qwen/qwen4-35b-a3b
 libexec/load-model
 ```
 
-`libexec/load-model` loads the model with `--parallel 1` to keep full single-stream speed for one session.
+`libexec/load-model` loads the model at 65536 context by default (override with `context=131072` or `--context-length 131072`). It first calls LM Studio's `POST /api/v1/models/load` API with Flash Attention, GPU KV cache offload and an eval batch size of 2048, and falls back to `lms load --gpu max --parallel 1` if needed.
 
 To run `loco` from any directory, with tab completion for its arguments (zsh):
 
@@ -52,7 +52,7 @@ libexec/run-claude
 
 The settings apply to that session only, so plain `claude` is unchanged. Every model alias and subagent points at the local model.
 
-Thinking levels are `off`, `low`, `high` and `xhigh`, for example `libexec/run-claude --thinking off`. They set Claude Code's effort level, and `off` turns Claude Code's thinking off too. Without `--thinking`, Claude Code's own settings apply.
+Thinking levels are `off`, `low`, `high` and `xhigh`, for example `libexec/run-claude --thinking high`. They set Claude Code's effort level, and `off` turns Claude Code's thinking off too. Without `--thinking`, `loco` defaults to `low` effort so routine tool calls stay fast like a frontier model; pass `thinking=high` or `thinking=xhigh` when you want deeper reasoning.
 
 The settings also adapt Claude Code to LM Studio:
 
@@ -64,8 +64,8 @@ The settings also adapt Claude Code to LM Studio:
 - Tools a local session rarely needs are off, because every tool takes up context: Monitor, SendMessage, Workflow, ScheduleWakeup, CronCreate, CronDelete, CronList, EnterWorktree, ExitWorktree, ReportFindings, ListAgents and NotebookEdit.
 - Non-essential background model calls and next-prompt suggestions are off, so they don't queue behind or stall the local model.
 - Dynamic per-folder sections (working directory, git status, memory paths and environment info) are moved from the system prompt into the first user message (`--exclude-dynamic-system-prompt-sections`), so LM Studio can reuse the cached system prompt and tool definitions across sessions.
-- Replies are capped at 16384 tokens and file reads at 10000, so more of the context is left for the conversation before Claude Code compacts it.
-- Requests go through a small relay that `run-claude` starts on a free local port. LM Studio reports the whole prompt as input tokens and the cached part of it again as cache-read tokens. Claude Code adds the two, so it would take the context for almost twice as full as it is and compact at about half the context length. The relay takes the cached part out of the input tokens and passes everything else on unchanged. It stops when the session ends, and it forwards to the `ANTHROPIC_BASE_URL` in `~/.loco/claude-code/settings.json`; an `https://` address there is used directly, without the relay. The relay needs Node.js: without it, `loco` talks to LM Studio directly and tells you that Claude Code will compact early. This matches what LM Studio 0.4.30 reports. If a later version reports the cached part separately from the input tokens, as Anthropic's API does, the relay would make Claude Code count too few tokens and has to go.
+- Replies are capped at 16384 tokens and file reads at 10000, and auto-compaction triggers at 70% (`CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=70`) so sessions compact before long-context attention bogs down.
+- Requests to LM Studio go through a small relay that `run-claude` starts on a free local port. LM Studio reports the whole prompt as input tokens and the cached part of it again as cache-read tokens. Claude Code adds the two, so it would take the context for almost twice as full as it is and compact at about half the context length. The relay takes the cached part out of the input tokens and passes everything else on unchanged. It stops when the session ends, and it forwards to the `ANTHROPIC_BASE_URL` in `~/.loco/claude-code/settings.json`; an `https://` address there is used directly, without the relay. Set `LOCO_PERF_LOG=/path/to/perf.jsonl` to log TTFT, total latency, and cache hit percentage per turn. The `omlx` and `llama` backends follow Anthropic's native token accounting and talk directly to the server without the relay. The relay needs Node.js: without it, `loco` talks to LM Studio directly and tells you that Claude Code will compact early. This matches what LM Studio 0.4.30 reports. If a later version reports the cached part separately from the input tokens, as Anthropic's API does, the relay would make Claude Code count too few tokens and has to go.
 
 ### Your Claude Code settings
 
@@ -127,9 +127,9 @@ libexec/install-pi-config
 libexec/run-pi
 ```
 
-If you already have `~/.pi/agent/models.json`, the installer leaves it alone; add the `lmstudio` provider from `pi/models.json` yourself.
+If you already have `~/.pi/agent/models.json`, the installer leaves it alone; add the `lmstudio`, `omlx` and `llama` providers from `pi/models.json` yourself.
 
-Thinking levels are `off`, `low`, `high` and `xhigh`, for example `libexec/run-pi --thinking low`. Without `--thinking`, Pi asks for `high`.
+Thinking levels are `off`, `low`, `high` and `xhigh`, for example `libexec/run-pi --thinking high`. Without `--thinking`, `run-pi` defaults to `low` for faster tool turns.
 
 `run-pi` loads `pi/safe-settings.ts`, an extension that asks you before Pi:
 
@@ -427,40 +427,91 @@ A run's folder holds the sheet, `summary.json` with the same counts, the transcr
 
 It reads Claude Code's transcript, so it doesn't work with `harness=pi`. The screenshots need a Chrome-family browser. A prompt that takes more than 30 minutes is stopped and marked "did not finish". The sheet is rewritten after each prompt, so you can open it while the run is still going.
 
-## Using another model
+## Backends, models and speed tuning
 
 ```sh
-loco model=<model-id> harness=claude|pi thinking=off|low|high|xhigh mockup=on
+loco backend=lmstudio|omlx|llama model=<model-id> fast-model=<small-model-id> context=65536 harness=claude|pi thinking=off|low|high|xhigh mockup=on
 ```
 
-Every setting is optional and they can come in any order; press Tab to see them, and Tab after `model=` to list your LM Studio models.
+Every setting is optional and they can come in any order; press Tab to see them, and Tab after `model=` to list models from the active backend.
 
-- `model=` loads that model if it isn't loaded yet. Without it, `loco` uses the model loaded in LM Studio. If several are loaded you choose one, and if none are you choose a downloaded model to load. Choosing needs [fzf](https://github.com/junegunn/fzf).
+- `backend=` selects the local inference server:
+  - `lmstudio` (default): LM Studio on `http://localhost:1234` (override with `LOCO_LM_STUDIO_URL`).
+  - `omlx`: [oMLX](https://omlx.ai) on `http://localhost:8000` (override with `LOCO_OMLX_URL` / `LOCO_OMLX_API_KEY`). Starts `omlx start` automatically if needed.
+  - `llama`: `llama-server` (`llama.cpp`) on `http://localhost:8080` (override with `LOCO_LLAMA_URL` / `LOCO_LLAMA_API_KEY`).
+  - To change the default backend permanently, write `omlx`, `llama` or `lmstudio` to `~/.loco/backend` (or export `LOCO_BACKEND`).
+- `model=` picks (or loads, on LM Studio) that model. Without it, `loco` uses the single available/loaded model, or opens [fzf](https://github.com/junegunn/fzf) if there are several.
+- `fast-model=` (Claude Code only, or `LOCO_FAST_MODEL`) routes `ANTHROPIC_DEFAULT_HAIKU_MODEL` and `CLAUDE_CODE_SUBAGENT_MODEL` to a smaller fast model (useful when `oMLX` keeps a 4B–9B model loaded beside 35B).
+- `context=` sets the context length in tokens (default `65536`, e.g. `context=131072`).
 - `harness=` is `claude` (Claude Code, the default) or `pi`.
-- `thinking=` sets thinking for both the model and the harness. Without it, the harness's own settings apply.
+- `thinking=` sets thinking for both the model and the harness (default `low`).
 - `mockup=on` adds the [mockup](#mockups) tools, commands and design skill to the session. Without it, the session has none of them.
 
-Anything else is passed to the harness, for example `loco harness=pi thinking=off -p "hello"`.
+Anything else is passed to the harness, for example `loco backend=omlx harness=pi thinking=off -p "hello"`.
 
-Or do it by hand. Pass the model id shown by `lms ls`:
+### Fastest setup on Apple Silicon (e.g., 48 GB M4 MacBook Pro)
+
+1. **Use `oMLX` + `Splash` + `DFlash2` (2×–5× decode + 1–3s cached TTFT):**
+
+   ```sh
+   loco setup omlx
+   ```
+
+   This installs `omlx` and `incoai/tap/splash` via Homebrew and writes `~/.loco/omlx-recommended.json` with:
+   - Target model: `mlx-community/Qwen4-35B-A3B-4bit`
+   - DFlash2 drafter: `RadixArk/Qwen4-35B-A3B-Dflash2` (lossless parallel speculative decoding)
+   - External engine: `Splash`
+   - `qwen4_ple_ssd_offload: true` (keeps Qwen4's ~20B N-gram table memory-mapped on SSD, freeing ~11–18 GB of unified memory on a 48 GB Mac)
+   - Tiered RAM + SSD KV prefix cache enabled
+
+   Then make `oMLX` your default backend:
+
+   ```sh
+   echo omlx > ~/.loco/backend
+   loco
+   ```
+
+2. **Alternative: direct `llama-server` (`llama.cpp`) with native MTP:**
+
+   ```sh
+   loco llama unsloth/Qwen4-35B-A3B-GGUF:UD-IQ4_XS
+   loco backend=llama
+   ```
+
+   `loco llama` (`libexec/start-llama`) starts `llama-server` on port `8080` with `-ngl 99`, `-np 1`, `-fa on`, `-ctk q8_0 -ctv q8_0`, `-b 2048 -ub 2048`, `--jinja`, `--spec-type draft-mtp --spec-draft-n-max 2` (or `--draft-model <path>` for `draft-dflash2`), and `--slot-save-path ~/.loco/llama-cache`.
+
+3. **If staying on LM Studio:**
+   - Use an **MLX 4-bit** quant of `Qwen4-35B-A3B` rather than GGUF or 6-bit/8-bit.
+   - In LM Studio's per-model load preset (which `lms load` inherits), enable **Flash Attention**, **KV Cache Quantization** (`Q8_0`), and **Draft MTP** with max draft tokens = `2` (higher values slow down Metal).
+
+4. **Raise macOS GPU wired memory limit (if hitting memory pressure on 48 GB):**
+
+   macOS caps Metal wired memory at ~67–75% of RAM (~32–36 GB on 48 GB). Inspect or raise it safely (leaving 8 GB for macOS; resets on reboot):
+
+   ```sh
+   loco tune --status
+   loco tune
+   ```
+
+Or run the helpers by hand:
 
 ```sh
-libexec/load-model <model-id>
-libexec/run-claude --model <model-id>
-libexec/run-pi --model <model-id>
+libexec/load-model <model-id> --context-length 65536
+libexec/run-claude --backend lmstudio --model <model-id>
+libexec/run-pi --backend lmstudio --model <model-id>
 ```
 
 Pi's context length and thinking levels stay as configured for Qwen, so they may not suit every model.
 
 ## Changing the context length
 
-The default is 131072. Change it in all three places:
+The default is `65536` (a safe sweet spot for 48 GB Macs). Pass `context=131072` for any session, or change the default in all three places:
 
-- `libexec/load-model`
+- `libexec/load-model` (and `libexec/start-llama`)
 - `claude-code/settings.json` (`CLAUDE_CODE_MAX_CONTEXT_TOKENS`)
 - `pi/models.json` (`contextWindow`)
 
-Claude Code uses the context length LM Studio reports for the loaded model (`lms ps`), and falls back to the value in `~/.loco/claude-code/settings.json` when the model isn't loaded. Pi always uses `contextWindow`, so check `lms ps` if LM Studio loaded the model with a different length.
+On LM Studio, Claude Code uses the context length LM Studio reports for the loaded model (`lms ps`), or the `context=` you pass, falling back to `~/.loco/claude-code/settings.json`. Pi always uses `contextWindow`.
 
 ## LM Studio authentication
 

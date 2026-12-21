@@ -1,20 +1,30 @@
 #!/usr/bin/env node
+const fs = require("node:fs");
 const http = require("node:http");
 const { pipeline, Transform } = require("node:stream");
 
 const [lmStudioUrl, launcherProcessId] = process.argv.slice(2);
+const perfLogPath = process.env.LOCO_PERF_LOG || "";
 
 function without(headers, names) {
   return Object.fromEntries(Object.entries(headers).filter(([name]) => !names.includes(name)));
 }
 
-function countCachedTokensOnce(eventOrReply) {
-  if (!eventOrReply.includes('"cache_read_input_tokens"')) return eventOrReply;
+function recordUsage(stats, usage) {
+  if (!usage) return;
+  if (typeof usage.input_tokens === "number") stats.inputTokens = usage.input_tokens;
+  if (typeof usage.cache_read_input_tokens === "number") stats.cacheReadTokens = usage.cache_read_input_tokens;
+  if (typeof usage.output_tokens === "number") stats.outputTokens = usage.output_tokens;
+}
+
+function countCachedTokensOnce(eventOrReply, stats) {
+  if (!eventOrReply.includes('"cache_read_input_tokens"') && (!perfLogPath || !eventOrReply.includes('"usage"'))) return eventOrReply;
   const [, prefix = "", json] = eventOrReply.match(/^(data: ?)?(.*)$/s);
   try {
     const event = JSON.parse(json);
     for (const usage of [event.usage, event.message?.usage]) {
       if (usage?.cache_read_input_tokens <= usage?.input_tokens) usage.input_tokens -= usage.cache_read_input_tokens;
+      if (stats) recordUsage(stats, usage);
     }
     return prefix + JSON.stringify(event);
   } catch {
@@ -22,29 +32,54 @@ function countCachedTokensOnce(eventOrReply) {
   }
 }
 
-function correctedReply(isEventStream) {
+function correctedReply(isEventStream, stats) {
   let unfinished = "";
   return new Transform({
     decodeStrings: false,
     transform(chunk, _encoding, done) {
+      if (stats && stats.firstByteAt === null) stats.firstByteAt = Date.now();
       unfinished += chunk;
       if (!isEventStream) return done();
       const lines = unfinished.split("\n");
       unfinished = lines.pop();
-      done(null, lines.map((line) => `${countCachedTokensOnce(line)}\n`).join(""));
+      done(null, lines.map((line) => `${countCachedTokensOnce(line, stats)}\n`).join(""));
     },
     flush(done) {
-      done(null, countCachedTokensOnce(unfinished));
+      done(null, countCachedTokensOnce(unfinished, stats));
     },
   });
 }
 
+function writePerfLog(stats) {
+  if (!perfLogPath || !stats) return;
+  const totalMs = Date.now() - stats.startedAt;
+  const ttftMs = stats.firstByteAt ? stats.firstByteAt - stats.startedAt : totalMs;
+  const totalInput = (stats.inputTokens || 0) + (stats.cacheReadTokens || 0);
+  const cacheHitPct = totalInput > 0 ? Math.round(((stats.cacheReadTokens || 0) / totalInput) * 100) : 0;
+  const line = JSON.stringify({
+    timestamp: new Date().toISOString(),
+    path: stats.path,
+    ttft_ms: ttftMs,
+    total_ms: totalMs,
+    input_tokens: stats.inputTokens || 0,
+    cache_read_input_tokens: stats.cacheReadTokens || 0,
+    output_tokens: stats.outputTokens || 0,
+    cache_hit_pct: cacheHitPct,
+  });
+  try {
+    fs.appendFileSync(perfLogPath, `${line}\n`);
+  } catch {}
+}
+
 const relay = http.createServer((request, response) => {
+  const stats = perfLogPath ? { startedAt: Date.now(), firstByteAt: null, path: request.url, inputTokens: 0, cacheReadTokens: 0, outputTokens: 0 } : null;
   const requestHeaders = without(request.headers, ["host", "connection", "accept-encoding"]);
   const lmStudioRequest = http.request(lmStudioUrl.replace(/\/$/, "") + request.url, { method: request.method, headers: requestHeaders, agent: false }, (lmStudioResponse) => {
     response.writeHead(lmStudioResponse.statusCode, without(lmStudioResponse.headers, ["content-length", "connection", "keep-alive", "transfer-encoding"]));
     lmStudioResponse.setEncoding("utf8");
-    pipeline(lmStudioResponse, correctedReply(String(lmStudioResponse.headers["content-type"]).includes("text/event-stream")), response, () => {});
+    pipeline(lmStudioResponse, correctedReply(String(lmStudioResponse.headers["content-type"]).includes("text/event-stream"), stats), response, () => {
+      writePerfLog(stats);
+    });
   });
   lmStudioRequest.on("error", (error) => {
     if (response.headersSent) return response.destroy();

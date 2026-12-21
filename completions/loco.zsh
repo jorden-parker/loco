@@ -1,3 +1,39 @@
+_loco_backend_for_completion() {
+  local arg
+  for arg in "$@"; do
+    case $arg in
+      backend=*) print -r -- "${arg#backend=}"; return ;;
+    esac
+  done
+  if [[ -n ${LOCO_BACKEND:-} ]]; then
+    print -r -- "$LOCO_BACKEND"
+    return
+  fi
+  local backend_file="${LOCO_HOME:-$HOME/.loco}/backend"
+  if [[ -f $backend_file ]]; then
+    tr -d '[:space:]' <"$backend_file"
+    return
+  fi
+  print -r -- lmstudio
+}
+
+_loco_models_for_backend() {
+  local backend=$1
+  case $backend in
+    omlx)
+      curl -sf --connect-timeout 1 "${LOCO_OMLX_URL:-http://localhost:8000}/v1/models" 2>/dev/null \
+        | jq -r '.data[]?.id // empty' 2>/dev/null
+      ;;
+    llama)
+      curl -sf --connect-timeout 1 "${LOCO_LLAMA_URL:-http://localhost:8080}/v1/models" 2>/dev/null \
+        | jq -r '.data[]?.id // empty' 2>/dev/null
+      ;;
+    *)
+      lms ls --llm --json 2>/dev/null | jq -r '.[].modelKey' 2>/dev/null
+      ;;
+  esac
+}
+
 _loco_candidates() {
   local -a before=(${@[2,-2]})
   local current=${@[-1]}
@@ -5,21 +41,28 @@ _loco_candidates() {
   reply=()
   key_reply=()
   case $current in
-    model=*) values=(${(f)"$(lms ls --llm --json 2>/dev/null | jq -r '.[].modelKey' 2>/dev/null)"}) ;;
+    backend=*) values=(lmstudio omlx llama) ;;
+    model=* | fast-model=*)
+      local active_backend=$(_loco_backend_for_completion "${before[@]}")
+      values=(${(f)"$(_loco_models_for_backend "$active_backend")"})
+      ;;
+    context=*) values=(32768 65536 131072 262144) ;;
     harness=*) values=(claude pi) ;;
     thinking=*) values=(off low high xhigh) ;;
     mockup=*) values=(on) ;;
     *)
       case ${before[1]:-} in
-        install | update | uninstall) return ;;
+        install | update | uninstall | llama) return ;;
+        tune) (( ${#before} == 1 )) && reply=(--status --dry-run); return ;;
+        setup) (( ${#before} == 1 )) && reply=(omlx); return ;;
         plugin) (( ${#before} == 1 )) && reply=(install update uninstall enable disable); return ;;
         marketplace) (( ${#before} == 1 )) && reply=(add update remove); return ;;
       esac
       local key
-      for key in model harness thinking mockup; do
+      for key in backend model fast-model context harness thinking mockup; do
         (( ${before[(I)$key=*]} )) || key_reply+=($key=)
       done
-      (( ${#before} )) || reply=(install update uninstall plugin marketplace)
+      (( ${#before} )) || reply=(install update uninstall plugin marketplace setup tune llama)
       return
       ;;
   esac

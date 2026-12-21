@@ -12,6 +12,10 @@ unset CLAUDE_AUTOCOMPACT_PCT_OVERRIDE CLAUDE_CODE_AUTO_COMPACT_WINDOW ANTHROPIC_
   ANTHROPIC_BEDROCK_REGION_PREFIX ANTHROPIC_BEDROCK_SERVICE_TIER
 default_model=qwen/qwen4-35b-a3b
 model=$default_model
+backend=lmstudio
+base_url=
+context_length=
+fast_model=
 thinking=
 mockup=
 claude_arguments=()
@@ -19,6 +23,14 @@ while (($#)); do
   case $1 in
     --model) model=${2:?--model needs a model id}; shift 2 ;;
     --model=*) model=${1#--model=}; shift ;;
+    --backend) backend=${2:?--backend needs lmstudio, omlx or llama}; shift 2 ;;
+    --backend=*) backend=${1#--backend=}; shift ;;
+    --base-url) base_url=${2:?--base-url needs a url}; shift 2 ;;
+    --base-url=*) base_url=${1#--base-url=}; shift ;;
+    --context-length) context_length=${2:?--context-length needs a number}; shift 2 ;;
+    --context-length=*) context_length=${1#--context-length=}; shift ;;
+    --fast-model) fast_model=${2:?--fast-model needs a model id}; shift 2 ;;
+    --fast-model=*) fast_model=${1#--fast-model=}; shift ;;
     --thinking) thinking=${2:?--thinking needs a level}; shift 2 ;;
     --thinking=*) thinking=${1#--thinking=}; shift ;;
     --mockup) mockup=on; shift ;;
@@ -26,6 +38,10 @@ while (($#)); do
     *) claude_arguments+=("$1"); shift ;;
   esac
 done
+case $backend in
+  lmstudio | omlx | llama) ;;
+  *) echo "unknown backend '$backend'; use lmstudio, omlx or llama" >&2; exit 2 ;;
+esac
 case $thinking in
   "") thinking_env='{}' ;;
   off)
@@ -39,10 +55,18 @@ case $thinking in
     ;;
   *) echo "unknown thinking level '$thinking'; use off, low, high or xhigh" >&2; exit 2 ;;
 esac
-loaded_context_length=$(lms ps --json 2>/dev/null | jq -r --arg model "$model" 'first(.[] | select(.identifier == $model) | .contextLength) // empty' 2>/dev/null || true)
 context_env='{}'
-if [[ $loaded_context_length =~ ^[0-9]+$ ]]; then
-  context_env="{\"CLAUDE_CODE_MAX_CONTEXT_TOKENS\": \"$loaded_context_length\"}"
+if [[ -n $context_length ]]; then
+  if [[ ! $context_length =~ ^[0-9]+$ || $context_length -eq 0 ]]; then
+    echo "invalid context length '$context_length'; expected a positive integer" >&2
+    exit 2
+  fi
+  context_env="{\"CLAUDE_CODE_MAX_CONTEXT_TOKENS\": \"$context_length\"}"
+elif [[ $backend == lmstudio ]]; then
+  loaded_context_length=$(lms ps --json 2>/dev/null | jq -r --arg model "$model" 'first(.[] | select(.identifier == $model) | .contextLength) // empty' 2>/dev/null || true)
+  if [[ $loaded_context_length =~ ^[0-9]+$ ]]; then
+    context_env="{\"CLAUDE_CODE_MAX_CONTEXT_TOKENS\": \"$loaded_context_length\"}"
+  fi
 fi
 claude_config_directory=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
 claude_global_config=${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json
@@ -93,20 +117,43 @@ fi
 if [[ $session_mcp_servers != '{}' ]]; then
   session_arguments+=(--mcp-config "$(jq -c '{mcpServers: .}' <<<"$session_mcp_servers")")
 fi
-lm_studio_url=$(jq -r '.env.ANTHROPIC_BASE_URL // empty' <<<"$loco_settings")
 relay_env='{}'
-if [[ $lm_studio_url == http://* ]]; then
-  relay_port=
-  if [[ -n $node_path ]]; then
-    read -r relay_port < <("$node_path" "$repository/libexec/count-cached-tokens-once" "$lm_studio_url" $$ </dev/null 2>/dev/null) || true
-  fi
-  if [[ $relay_port =~ ^[0-9]+$ ]]; then
-    relay_env="{\"ANTHROPIC_BASE_URL\": \"http://127.0.0.1:$relay_port\"}"
-  else
-    echo "loco: the token-count relay didn't start (it needs Node.js 18 or later), so Claude Code counts LM Studio's cached tokens twice and will compact at about half the context length" >&2
-  fi
+case $backend in
+  lmstudio)
+    lm_studio_url=${base_url:-$(jq -r '.env.ANTHROPIC_BASE_URL // empty' <<<"$loco_settings")}
+    if [[ $lm_studio_url == http://* ]]; then
+      relay_port=
+      if [[ -n $node_path ]]; then
+        read -r relay_port < <("$node_path" "$repository/libexec/count-cached-tokens-once" "$lm_studio_url" $$ </dev/null 2>/dev/null) || true
+      fi
+      if [[ $relay_port =~ ^[0-9]+$ ]]; then
+        relay_env="{\"ANTHROPIC_BASE_URL\": \"http://127.0.0.1:$relay_port\"}"
+      else
+        echo "loco: the token-count relay didn't start (it needs Node.js 18 or later), so Claude Code counts LM Studio's cached tokens twice and will compact at about half the context length" >&2
+        if [[ -n $base_url ]]; then
+          relay_env=$(jq -cn --arg url "$base_url" '{ANTHROPIC_BASE_URL: $url}')
+        fi
+      fi
+    elif [[ -n $base_url ]]; then
+      relay_env=$(jq -cn --arg url "$base_url" '{ANTHROPIC_BASE_URL: $url}')
+    fi
+    ;;
+  omlx)
+    omlx_url=${base_url:-${LOCO_OMLX_URL:-http://localhost:8000}}
+    omlx_token=${LOCO_OMLX_API_KEY:-omlx}
+    relay_env=$(jq -cn --arg url "${omlx_url%/}" --arg token "$omlx_token" '{ANTHROPIC_BASE_URL: $url, ANTHROPIC_AUTH_TOKEN: $token}')
+    ;;
+  llama)
+    llama_url=${base_url:-${LOCO_LLAMA_URL:-http://localhost:8080}}
+    llama_token=${LOCO_LLAMA_API_KEY:-llama}
+    relay_env=$(jq -cn --arg url "${llama_url%/}" --arg token "$llama_token" '{ANTHROPIC_BASE_URL: $url, ANTHROPIC_AUTH_TOKEN: $token}')
+    ;;
+esac
+fast_model_env='{}'
+if [[ -n $fast_model ]]; then
+  fast_model_env=$(jq -cn --arg fast "$fast_model" '{ANTHROPIC_DEFAULT_HAIKU_MODEL: $fast, CLAUDE_CODE_SUBAGENT_MODEL: $fast}')
 fi
-settings=$(jq --arg default "$default_model" --arg model "$model" --argjson thinking_env "$thinking_env" --argjson context_env "$context_env" --argjson relay_env "$relay_env" \
+settings=$(jq --arg default "$default_model" --arg model "$model" --argjson thinking_env "$thinking_env" --argjson context_env "$context_env" --argjson relay_env "$relay_env" --argjson fast_model_env "$fast_model_env" \
   --argjson kept_user_settings "$kept_user_settings" --argjson refresh_env_hooks "$refresh_env_hooks" --argjson loco_plugin_settings "$loco_plugin_settings" \
   --argjson loco_settings "$loco_settings" --arg shared_memory_directory "$shared_memory_directory" \
   --arg status_line_hook "$repository/libexec/keep-status-line-in-loco" \
@@ -120,7 +167,7 @@ settings=$(jq --arg default "$default_model" --arg model "$model" --argjson thin
   (reduce paths(. == $default) as $path ({}; setpath($path; $model))) as $session_model
   | ($loco_settings | with_entries(select(.key as $name | $kept_user_settings | has($name)))) as $loco_overrides
   | merge(merge($kept_user_settings; $loco_overrides); $session_model)
-  | .env = ((.env // {}) + $thinking_env + $context_env + $relay_env)
+  | .env = ((.env // {}) + $thinking_env + $context_env + $relay_env + $fast_model_env)
   | if .env == {} then del(.env) else . end
   | merge(.; $loco_plugin_settings)
   | .autoMemoryDirectory = $shared_memory_directory

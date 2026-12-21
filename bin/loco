@@ -28,6 +28,14 @@ case ${1:-} in
   install) exec "$libexec_directory/install-path" ;;
   update) update ;;
   uninstall) exec "$libexec_directory/uninstall-path" ;;
+  tune) exec "$libexec_directory/tune-mac-memory" "${@:2}" ;;
+  llama) exec "$libexec_directory/start-llama" "${@:2}" ;;
+  setup)
+    case ${2:-} in
+      omlx) exec "$libexec_directory/setup-omlx" "${@:3}" ;;
+      *) echo "usage: loco setup omlx [--dry-run]" >&2; exit 2 ;;
+    esac
+    ;;
   plugin)
     case ${2:-} in
       update | uninstall)
@@ -47,14 +55,32 @@ case ${1:-} in
     ;;
 esac
 
+loco_home=${LOCO_HOME:-$HOME/.loco}
+default_backend=${LOCO_BACKEND:-}
+if [[ -z $default_backend && -f $loco_home/backend ]]; then
+  default_backend=$(tr -d '[:space:]' <"$loco_home/backend")
+fi
+backend=${default_backend:-lmstudio}
 harness=claude
 model=
+context=
+fast_model=${LOCO_FAST_MODEL:-}
 harness_arguments=()
 while (($#)); do
   case $1 in
+    backend=lmstudio | backend=omlx | backend=llama) backend=${1#backend=} ;;
+    backend=*) echo "unknown backend '${1#backend=}'; use lmstudio, omlx or llama" >&2; exit 2 ;;
     harness=claude | harness=pi) harness=${1#harness=} ;;
     harness=*) echo "unknown harness '${1#harness=}'; use claude or pi" >&2; exit 2 ;;
     model=?*) model=${1#model=} ;;
+    fast-model=?*) fast_model=${1#fast-model=} ;;
+    context=?*)
+      context=${1#context=}
+      if [[ ! $context =~ ^[0-9]+$ || $context -eq 0 ]]; then
+        echo "unknown context length '$context'; use a positive number of tokens such as 65536 or 131072" >&2
+        exit 2
+      fi
+      ;;
     thinking=off | thinking=low | thinking=high | thinking=xhigh) harness_arguments+=(--thinking "${1#thinking=}") ;;
     thinking=*) echo "unknown thinking level '${1#thinking=}'; use off, low, high or xhigh" >&2; exit 2 ;;
     mockup=on) harness_arguments+=(--mockup) ;;
@@ -64,23 +90,110 @@ while (($#)); do
   shift
 done
 
+case $backend in
+  lmstudio | omlx | llama) ;;
+  *) echo "unknown backend '$backend'; use lmstudio, omlx or llama" >&2; exit 2 ;;
+esac
+
 choose() {
-  fzf --prompt="model for $harness> " --height=40% --reverse --select-1
+  fzf --prompt="model for $harness ($backend)> " --height=40% --reverse --select-1
 }
 
-loaded_models=$(lms ps --json | jq -r '.[] | select(.type != "embedding") | .identifier')
-if [[ -z $model ]]; then
-  if [[ -z $loaded_models ]]; then
-    model=$(lms ls --llm --json | jq -r '.[].modelKey' | choose)
-  elif [[ $loaded_models == *$'\n'* ]]; then
-    model=$(choose <<<"$loaded_models")
-  else
-    model=$loaded_models
+fetch_openai_models() {
+  local url=$1
+  local token=${2:-}
+  local -a auth_args=()
+  if [[ -n $token ]]; then
+    auth_args=(-H "Authorization: Bearer $token")
   fi
+  curl -sf --connect-timeout 2 ${auth_args[@]+"${auth_args[@]}"} "$url/v1/models" 2>/dev/null \
+    | jq -r '.data[]?.id // empty' 2>/dev/null
+}
+
+backend_arguments=(--backend "$backend")
+if [[ -n $context ]]; then
+  backend_arguments+=(--context-length "$context")
 fi
-if grep -qxF "$model" <<<"$loaded_models"; then
-  lms server start
-else
-  "$libexec_directory/load-model" "$model"
+if [[ -n $fast_model && $harness == claude ]]; then
+  backend_arguments+=(--fast-model "$fast_model")
 fi
-exec "$libexec_directory/run-$harness" --model "$model" ${harness_arguments[@]+"${harness_arguments[@]}"}
+
+case $backend in
+  lmstudio)
+    loaded_models=$(lms ps --json | jq -r '.[] | select(.type != "embedding") | .identifier')
+    if [[ -z $model ]]; then
+      if [[ -z $loaded_models ]]; then
+        model=$(lms ls --llm --json | jq -r '.[].modelKey' | choose)
+      elif [[ $loaded_models == *$'\n'* ]]; then
+        model=$(choose <<<"$loaded_models")
+      else
+        model=$loaded_models
+      fi
+    fi
+    if grep -qxF "$model" <<<"$loaded_models"; then
+      lms server start
+    else
+      load_arguments=("$model")
+      if [[ -n $context ]]; then
+        load_arguments+=(--context-length "$context")
+      fi
+      "$libexec_directory/load-model" "${load_arguments[@]}"
+    fi
+    ;;
+  omlx)
+    omlx_url=${LOCO_OMLX_URL:-http://localhost:8000}
+    omlx_url=${omlx_url%/}
+    omlx_token=${LOCO_OMLX_API_KEY:-omlx}
+    available_models=$(fetch_openai_models "$omlx_url" "$omlx_token" || true)
+    if [[ -z $available_models ]] && ! curl -sf --connect-timeout 2 "$omlx_url/v1/models" >/dev/null 2>&1; then
+      if command -v omlx >/dev/null 2>&1; then
+        omlx start >/dev/null 2>&1 || true
+        for _ in 1 2 3 4 5 6 7 8 9 10; do
+          available_models=$(fetch_openai_models "$omlx_url" "$omlx_token" || true)
+          if [[ -n $available_models ]] || curl -sf --connect-timeout 1 "$omlx_url/v1/models" >/dev/null 2>&1; then
+            break
+          fi
+          sleep 1
+        done
+      fi
+    fi
+    if [[ -z $available_models ]] && ! curl -sf --connect-timeout 2 "$omlx_url/v1/models" >/dev/null 2>&1; then
+      echo "loco: oMLX is not reachable at $omlx_url; run 'loco setup omlx' or 'omlx start'" >&2
+      exit 1
+    fi
+    if [[ -z $model ]]; then
+      if [[ -z $available_models ]]; then
+        echo "loco: oMLX at $omlx_url reported no models; download a model in oMLX or pass model=<id>" >&2
+        exit 1
+      elif [[ $available_models == *$'\n'* ]]; then
+        model=$(choose <<<"$available_models")
+      else
+        model=$available_models
+      fi
+    fi
+    backend_arguments+=(--base-url "$omlx_url")
+    ;;
+  llama)
+    llama_url=${LOCO_LLAMA_URL:-http://localhost:8080}
+    llama_url=${llama_url%/}
+    llama_token=${LOCO_LLAMA_API_KEY:-llama}
+    available_models=$(fetch_openai_models "$llama_url" "$llama_token" || true)
+    if [[ -z $available_models ]] && ! curl -sf --connect-timeout 2 "$llama_url/v1/models" >/dev/null 2>&1; then
+      echo "loco: llama-server is not reachable at $llama_url; start one with: loco llama <model.gguf | hf-org/repo[:quant]>" >&2
+      exit 1
+    fi
+    if [[ -z $model ]]; then
+      if [[ -z $available_models ]]; then
+        echo "loco: llama-server at $llama_url reported no models; pass model=<id>" >&2
+        exit 1
+      elif [[ $available_models == *$'\n'* ]]; then
+        model=$(choose <<<"$available_models")
+      else
+        model=$available_models
+      fi
+    fi
+    backend_arguments+=(--base-url "$llama_url")
+    ;;
+esac
+
+exec "$libexec_directory/run-$harness" --model "$model" "${backend_arguments[@]}" ${harness_arguments[@]+"${harness_arguments[@]}"}

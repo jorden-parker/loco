@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+dry_run=false
+model=${LOCO_OMLX_MODEL:-mlx-community/Qwen4-35B-A3B-4bit}
+draft_model=${LOCO_OMLX_DRAFT_MODEL:-RadixArk/Qwen4-35B-A3B-Dflash2}
+context_length=${LOCO_CONTEXT_LENGTH:-65536}
+
+while (($#)); do
+  case $1 in
+    --dry-run) dry_run=true; shift ;;
+    --model) model=${2:?--model needs a model id}; shift 2 ;;
+    --model=*) model=${1#--model=}; shift ;;
+    --draft) draft_model=${2:?--draft needs a draft model id}; shift 2 ;;
+    --draft=*) draft_model=${1#--draft=}; shift ;;
+    --context-length) context_length=${2:?--context-length needs a number}; shift 2 ;;
+    --context-length=*) context_length=${1#--context-length=}; shift ;;
+    *) echo "usage: setup-omlx [--dry-run] [--model <repo>] [--draft <repo>] [--context-length <tokens>]" >&2; exit 2 ;;
+  esac
+done
+
+if [[ $(uname -s) != Darwin || $(uname -m) != arm64 ]]; then
+  echo "loco: oMLX + Splash requires an Apple Silicon Mac (detected $(uname -s) $(uname -m))" >&2
+  exit 1
+fi
+
+run_step() {
+  if $dry_run; then
+    printf '[dry-run] %s\n' "$*"
+  else
+    "$@"
+  fi
+}
+
+if ! command -v brew >/dev/null 2>&1; then
+  echo "loco: Homebrew is required to install oMLX and Splash (https://brew.sh)" >&2
+  exit 1
+fi
+
+if ! command -v omlx >/dev/null 2>&1; then
+  echo "Installing oMLX..."
+  run_step brew install omlx
+else
+  echo "oMLX already installed: $(command -v omlx)"
+fi
+
+if ! command -v splash >/dev/null 2>&1; then
+  echo "Installing Splash (Apple Silicon Metal + DFlash2 engine)..."
+  run_step brew install incoai/tap/splash
+else
+  echo "Splash already installed: $(command -v splash)"
+fi
+
+loco_home=${LOCO_HOME:-$HOME/.loco}
+profile_path="$loco_home/omlx-recommended.json"
+if ! $dry_run; then
+  mkdir -p "$loco_home"
+  jq -n \
+    --arg model "$model" \
+    --arg draft "$draft_model" \
+    --argjson context "$context_length" \
+    '{
+      model: $model,
+      external_engine: "splash",
+      draft_model: $draft,
+      qwen4_ple_ssd_offload: true,
+      kv_cache_ssd_enabled: true,
+      max_context: $context
+    }' >"$profile_path"
+  echo "Wrote recommended oMLX model settings to: $profile_path"
+else
+  echo "[dry-run] write recommended oMLX settings to $profile_path"
+fi
+
+cat <<EOF
+
+Next steps for frontier-like speed on a 48 GB M4 MacBook Pro:
+  1. Start oMLX:
+       omlx start
+  2. In oMLX, download the 4-bit MLX model and DFlash2 drafter:
+       Target: $model
+       Draft:  $draft_model
+  3. Enable these model settings in oMLX (also saved in $profile_path):
+       - External engine: Splash
+       - Draft model: $draft_model (DFlash2 speculative decoding)
+       - qwen4_ple_ssd_offload: true (offloads Qwen4's ~20B N-gram table to SSD)
+       - Tiered SSD KV prefix cache: enabled
+       - Max context: $context_length
+  4. Run loco against oMLX (or make it your default backend):
+       loco backend=omlx
+       echo omlx > "$loco_home/backend"
+EOF

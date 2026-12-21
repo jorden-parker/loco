@@ -39,6 +39,8 @@ jq -e '.disableBundledSkills == true' "$repository/claude-code/settings.json" >/
 echo "ok: claude code bundled skills off"
 jq -e '.env.DISABLE_NON_ESSENTIAL_MODEL_CALLS == "1" and .env.CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION == "false"' "$repository/claude-code/settings.json" >/dev/null || { echo "FAIL: claude code disables non-essential model calls and prompt suggestions" >&2; exit 1; }
 echo "ok: claude code disables non-essential model calls and prompt suggestions"
+jq -e '.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS == "65536" and .env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE == "70" and .env.CLAUDE_CODE_EFFORT_LEVEL == "low"' "$repository/claude-code/settings.json" >/dev/null || { echo "FAIL: claude code defaults to 65536 context, 70% autocompact and low effort" >&2; exit 1; }
+echo "ok: claude code defaults to 65536 context, 70% autocompact and low effort"
 
 mkdir -p "$workspace/sync/xdg"
 echo '{"a":"1","b":"1","list":["x"]}' >"$workspace/sync/defaults-1.json"
@@ -181,15 +183,17 @@ compaction_requests() {
   (cd "$workspace/compaction-project" && PATH="$workspace/lms-none:$PATH" CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" -p "call Read with {\"file_path\": \"$workspace/compaction-project/note.txt\"} now and report $1 prompt tokens, $2 of them cached" </dev/null >/dev/null)
   jq -s 'map(select(tostring | contains("create a detailed summary of the conversation so far"))) | length' "$requests"
 }
-[[ $(compaction_requests 120000 0) -gt 0 ]] || { echo "FAIL: claude code compacts a conversation that fills the context" >&2; exit 1; }
+[[ $(compaction_requests 60000 0) -gt 0 ]] || { echo "FAIL: claude code compacts a conversation that fills the context" >&2; exit 1; }
 echo "ok: claude code compacts a conversation that fills the context"
-[[ $(compaction_requests 70000 60000) == 0 ]] || { echo "FAIL: claude code counts lm studio's cached tokens once, so a half-full context isn't compacted" >&2; exit 1; }
+[[ $(compaction_requests 25000 20000) == 0 ]] || { echo "FAIL: claude code counts lm studio's cached tokens once, so a half-full context isn't compacted" >&2; exit 1; }
 echo "ok: claude code counts lm studio's cached tokens once, so a half-full context isn't compacted"
-node "$repository/libexec/count-cached-tokens-once" http://127.0.0.1:1234 $$ >"$workspace/relay-port" &
+LOCO_PERF_LOG="$workspace/perf.jsonl" node "$repository/libexec/count-cached-tokens-once" http://127.0.0.1:1234 $$ >"$workspace/relay-port" &
 until [[ -s $workspace/relay-port ]]; do sleep 0.1; done
 unstreamed_usage=$(curl -s "http://127.0.0.1:$(cat "$workspace/relay-port")/v1/messages" -H 'content-type: application/json' -d "{\"model\": \"$model\", \"stream\": false, \"messages\": [{\"role\": \"user\", \"content\": \"report 70000 prompt tokens, 60000 of them cached\"}]}" | jq -c '.usage | [.input_tokens, .cache_read_input_tokens]')
 [[ $unstreamed_usage == "[10000,60000]" ]] || { echo "FAIL: the relay counts cached tokens once in a reply that isn't streamed: $unstreamed_usage" >&2; exit 1; }
 echo "ok: the relay counts cached tokens once in a reply that isn't streamed"
+jq -e '.input_tokens == 10000 and .cache_read_input_tokens == 60000 and .cache_hit_pct == 86 and .ttft_ms >= 0' "$workspace/perf.jsonl" >/dev/null || { echo "FAIL: the relay logs perf metrics when LOCO_PERF_LOG is set" >&2; exit 1; }
+echo "ok: the relay logs perf metrics when LOCO_PERF_LOG is set"
 
 jq '.env.NODE_AUTH_TOKEN = "from-user-settings"' "$workspace/claude/settings.json" >"$workspace/user-settings.json"
 mv "$workspace/user-settings.json" "$workspace/claude/settings.json"
@@ -380,7 +384,19 @@ assumed_context_length() {
 }
 [[ $(assumed_context_length) == 60928 ]] || { echo "FAIL: claude code assumes the loaded context length: $(assumed_context_length)" >&2; exit 1; }
 echo "ok: claude code assumes the loaded context length"
-[[ $(assumed_context_length --model other/not-loaded) == unset && $(jq -r '.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS' "$LOCO_HOME/claude-code/settings.json") == 131072 ]] || { echo "FAIL: claude code falls back to the configured context length: $(assumed_context_length --model other/not-loaded)" >&2; exit 1; }
+[[ $(assumed_context_length --model other/not-loaded) == unset && $(jq -r '.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS' "$LOCO_HOME/claude-code/settings.json") == 65536 ]] || { echo "FAIL: claude code falls back to the configured context length: $(assumed_context_length --model other/not-loaded)" >&2; exit 1; }
+[[ $(assumed_context_length --context-length 131072) == 131072 ]] || { echo "FAIL: claude code honors explicit --context-length" >&2; exit 1; }
+echo "ok: claude code honors explicit --context-length"
+PATH="$workspace/claude-stub:$PATH" "$repository/libexec/run-claude" --model other/not-loaded --fast-model qwen/fast-4b
+jq -e '.model == "other/not-loaded" and .env.ANTHROPIC_DEFAULT_HAIKU_MODEL == "qwen/fast-4b" and .env.CLAUDE_CODE_SUBAGENT_MODEL == "qwen/fast-4b"' "$workspace/claude-settings.json" >/dev/null || { echo "FAIL: claude code routes haiku and subagents to fast-model" >&2; exit 1; }
+echo "ok: claude code routes haiku and subagents to fast-model"
+PATH="$workspace/claude-stub:$PATH" "$repository/libexec/run-claude" --backend omlx --base-url http://127.0.0.1:8000 --model mlx-community/Qwen4-35B-A3B-4bit
+jq -e '.env.ANTHROPIC_BASE_URL == "http://127.0.0.1:8000" and .env.ANTHROPIC_AUTH_TOKEN == "omlx"' "$workspace/claude-settings.json" >/dev/null || { echo "FAIL: claude code talks directly to omlx without the lm studio relay" >&2; exit 1; }
+echo "ok: claude code talks directly to omlx without the lm studio relay"
+PATH="$workspace/claude-stub:$PATH" "$repository/libexec/run-claude" --backend llama --base-url http://127.0.0.1:8080 --model qwen/qwen4-35b-a3b
+jq -e '.env.ANTHROPIC_BASE_URL == "http://127.0.0.1:8080" and .env.ANTHROPIC_AUTH_TOKEN == "llama"' "$workspace/claude-settings.json" >/dev/null || { echo "FAIL: claude code talks directly to llama-server without the lm studio relay" >&2; exit 1; }
+echo "ok: claude code talks directly to llama-server without the lm studio relay"
+PATH="$workspace/lms-loaded:$workspace/claude-stub:$PATH" "$repository/libexec/run-claude" --model other/not-loaded
 jq -e '.model == "other/not-loaded" and .availableModels == ["other/not-loaded"] and .env.CLAUDE_CODE_SUBAGENT_MODEL == "other/not-loaded"' "$workspace/claude-settings.json" >/dev/null || { echo "FAIL: claude code uses the chosen model:" >&2; cat "$workspace/claude-settings.json" >&2; exit 1; }
 echo "ok: claude code uses the chosen model"
 echo "ok: claude code falls back to the configured context length"
@@ -650,9 +666,41 @@ model=$other_model expect 'length > 0 and all(.body.model == $model)' "pi sends 
 mkdir "$workspace/stubs"
 printf '#!/bin/sh\necho "$@" >>"%s"\n' "$workspace/lms.log" >"$workspace/stubs/lms"
 chmod +x "$workspace/stubs/lms"
+: >"$requests"
 PATH="$workspace/stubs:$PATH" "$repository/libexec/load-model" "$other_model"
-grep -qx "load $other_model --context-length 131072 --parallel 1 --identifier $other_model" "$workspace/lms.log" || { echo "FAIL: load-model loads the chosen model" >&2; exit 1; }
-echo "ok: load-model loads the chosen model"
+expect 'any(.path == "/api/v1/models/load" and .body.model == "google/gemma-other" and .body.context_length == 65536 and .body.flash_attention == true and .body.offload_kv_cache_to_gpu == true and .body.eval_batch_size == 2048)' "load-model loads via LM Studio v1 REST API with Flash Attention and GPU KV offload"
+: >"$requests"
+PATH="$workspace/stubs:$PATH" "$repository/libexec/load-model" "$other_model" --context-length 131072
+expect 'any(.path == "/api/v1/models/load" and .body.context_length == 131072)' "load-model honors --context-length"
+: >"$workspace/lms.log"
+LOCO_LMS_CLI_LOAD=1 PATH="$workspace/stubs:$PATH" "$repository/libexec/load-model" "$other_model"
+grep -qx "load $other_model --context-length 65536 --gpu max --parallel 1 --identifier $other_model" "$workspace/lms.log" || { echo "FAIL: load-model falls back to lms load" >&2; exit 1; }
+echo "ok: load-model falls back to lms load"
+
+llama_dry=$( "$repository/libexec/start-llama" --dry-run unsloth/Qwen4-35B-A3B-GGUF:UD-IQ4_XS --context-length 65536 )
+grep -q -- '-hf unsloth/Qwen4-35B-A3B-GGUF:UD-IQ4_XS' <<<"$llama_dry" \
+  && grep -q -- '-fa on' <<<"$llama_dry" \
+  && grep -q -- '-ctk q8_0 -ctv q8_0' <<<"$llama_dry" \
+  && grep -q -- '-b 2048 -ub 2048' <<<"$llama_dry" \
+  && grep -q -- '--jinja' <<<"$llama_dry" \
+  && grep -q -- '--spec-type draft-mtp --spec-draft-n-max 2' <<<"$llama_dry" || { echo "FAIL: start-llama dry-run flags: $llama_dry" >&2; exit 1; }
+echo "ok: start-llama builds tuned llama-server command"
+llama_dflash=$( "$repository/libexec/start-llama" --dry-run --draft-model /tmp/draft.gguf unsloth/Qwen4-35B-A3B-GGUF:UD-IQ4_XS )
+grep -q -- '--spec-type draft-dflash2 -md /tmp/draft.gguf' <<<"$llama_dflash" || { echo "FAIL: start-llama draft-dflash2 flags: $llama_dflash" >&2; exit 1; }
+echo "ok: start-llama supports draft-dflash2"
+if [[ $(uname -s) == Darwin ]]; then
+  tune_48=$(LOCO_TEST_MEMSIZE_BYTES=51539607552 "$repository/bin/loco" tune --status)
+  grep -q 'Recommended iogpu.wired_limit_mb: 40960 MB' <<<"$tune_48" || { echo "FAIL: loco tune recommends 40960 MB on 48 GB Mac: $tune_48" >&2; exit 1; }
+  echo "ok: loco tune recommends 40960 MB on 48 GB Mac"
+  tune_16=$(LOCO_TEST_MEMSIZE_BYTES=17179869184 "$repository/bin/loco" tune --status)
+  grep -q 'keep macOS default' <<<"$tune_16" || { echo "FAIL: loco tune keeps default on 16 GB Mac: $tune_16" >&2; exit 1; }
+  echo "ok: loco tune keeps default on 16 GB Mac"
+fi
+if [[ $(uname -s) == Darwin && $(uname -m) == arm64 ]] && command -v brew >/dev/null 2>&1; then
+  setup_omlx_out=$("$repository/bin/loco" setup omlx --dry-run)
+  grep -q 'qwen4_ple_ssd_offload: true' <<<"$setup_omlx_out" && grep -q 'RadixArk/Qwen4-35B-A3B-Dflash2' <<<"$setup_omlx_out" || { echo "FAIL: loco setup omlx dry-run: $setup_omlx_out" >&2; exit 1; }
+  echo "ok: loco setup omlx dry-run prints recommended stack"
+fi
 
 cat >"$workspace/stubs/lms" <<STUB
 #!/bin/sh
@@ -675,8 +723,8 @@ for harness in claude pi; do
   echo '[]' >"$workspace/loaded.json"
   reply=$(loco harness="$harness" -p "hello")
   grep -q stub-reply <<<"$reply"
-  grep -q "^load $other_model " "$workspace/lms.log" || { echo "FAIL: loco loads the model for $harness" >&2; exit 1; }
-  model=$other_model expect 'map(select(.body.model)) | length > 0 and all(.body.model == $model)' "loco harness=$harness runs with the picked model"
+  jq -es 'any(.path == "/api/v1/models/load" and .body.model == "google/gemma-other")' "$requests" >/dev/null || { echo "FAIL: loco loads the model for $harness" >&2; exit 1; }
+  model=$other_model expect 'map(select(.path != "/api/v1/models/load" and .body.model)) | length > 0 and all(.body.model == $model)' "loco harness=$harness runs with the picked model"
 done
 
 printf '#!/bin/sh\nexit 1\n' >"$workspace/stubs/fzf"
@@ -685,22 +733,31 @@ printf '#!/bin/sh\nexit 1\n' >"$workspace/stubs/fzf"
 : >"$workspace/lms.log"
 echo "[{\"type\":\"embedding\",\"identifier\":\"text/embed\"},{\"type\":\"llm\",\"identifier\":\"$other_model\"}]" >"$workspace/loaded.json"
 loco harness=pi -p "hello" >/dev/null
-! grep -q '^load ' "$workspace/lms.log" || { echo "FAIL: loco reloads a loaded model" >&2; exit 1; }
+! jq -es 'any(.path == "/api/v1/models/load")' "$requests" >/dev/null && ! grep -q '^load ' "$workspace/lms.log" || { echo "FAIL: loco reloads a loaded model" >&2; exit 1; }
 model=$other_model expect 'length > 0 and all(.body.model == $model)' "loco uses the loaded model without asking"
+expect 'length > 0 and all(.body.reasoning_effort == "low")' "pi defaults to low thinking"
 
 : >"$requests"
 : >"$workspace/lms.log"
 echo '[]' >"$workspace/loaded.json"
 loco model=first/model harness=pi -p "hello" >/dev/null
-grep -q "^load first/model " "$workspace/lms.log" || { echo "FAIL: loco model= loads that model" >&2; exit 1; }
-model=first/model expect 'length > 0 and all(.body.model == $model)' "loco model= loads and uses that model without asking"
+jq -es 'any(.path == "/api/v1/models/load" and .body.model == "first/model")' "$requests" >/dev/null || { echo "FAIL: loco model= loads that model" >&2; exit 1; }
+model=first/model expect 'map(select(.path != "/api/v1/models/load")) | length > 0 and all(.body.model == $model)' "loco model= loads and uses that model without asking"
 
 : >"$requests"
 : >"$workspace/lms.log"
 echo "[{\"type\":\"llm\",\"identifier\":\"$other_model\"},{\"type\":\"llm\",\"identifier\":\"first/model\"}]" >"$workspace/loaded.json"
 loco harness=pi model=first/model -p "hello" >/dev/null
-! grep -q '^load ' "$workspace/lms.log" || { echo "FAIL: loco model= reloads a loaded model" >&2; exit 1; }
+! jq -es 'any(.path == "/api/v1/models/load")' "$requests" >/dev/null && ! grep -q '^load ' "$workspace/lms.log" || { echo "FAIL: loco model= reloads a loaded model" >&2; exit 1; }
 model=first/model expect 'length > 0 and all(.body.model == $model)' "loco model= uses a loaded model without reloading"
+
+: >"$requests"
+LOCO_OMLX_URL=http://127.0.0.1:1234 loco backend=omlx model=mlx-community/Qwen4-35B-A3B-4bit -p "hello" >/dev/null
+model="mlx-community/Qwen4-35B-A3B-4bit" expect 'map(select(.path == "/v1/messages")) | length > 0 and all(.body.model == $model)' "loco backend=omlx talks to omlx"
+
+: >"$requests"
+LOCO_LLAMA_URL=http://127.0.0.1:1234 loco backend=llama model="$other_model" -p "hello" >/dev/null
+model=$other_model expect 'map(select(.path == "/v1/messages")) | length > 0 and all(.body.model == $model)' "loco backend=llama talks to llama-server"
 
 echo "[{\"type\":\"llm\",\"identifier\":\"$other_model\"}]" >"$workspace/loaded.json"
 
@@ -740,7 +797,7 @@ for harness in claude pi; do
   expect 'map(select(.body.tools | length > 0)) | length > 0 and all(.body.tools | tostring | contains("show_mockup"))' "loco harness=$harness mockup=on offers the mockup tool"
 done
 
-for bad_argument in harness=vim thinking=medium mockup=maybe; do
+for bad_argument in backend=ollama context=0 context=big harness=vim thinking=medium mockup=maybe; do
   ! loco "$bad_argument" -p "hello" >/dev/null 2>&1 || { echo "FAIL: loco rejects $bad_argument" >&2; exit 1; }
   echo "ok: loco rejects $bad_argument"
 done
@@ -755,15 +812,20 @@ check_completion() {
   [[ $actual == "$expected" ]] || { echo "FAIL: completing '$*' gave '$actual', expected '$expected'" >&2; exit 1; }
   echo "ok: completes '$*'"
 }
-check_completion "model= harness= thinking= mockup=|install update uninstall plugin marketplace" loco ""
+check_completion "backend= model= fast-model= context= harness= thinking= mockup=|install update uninstall plugin marketplace setup tune llama" loco ""
 check_completion "|install update uninstall enable disable" loco plugin ""
 check_completion "|add update remove" loco marketplace ""
+check_completion "|omlx" loco setup ""
+check_completion "|--status --dry-run" loco tune ""
 check_completion "|" loco plugin install ""
-check_completion "harness= thinking= mockup=|" loco model=first/model ""
-check_completion "model= mockup=|" loco harness=pi thinking=off ""
-check_completion "|" loco model=first/model harness=pi thinking=off mockup=on ""
+check_completion "backend= fast-model= context= harness= thinking= mockup=|" loco model=first/model ""
+check_completion "backend= model= fast-model= context= mockup=|" loco harness=pi thinking=off ""
+check_completion "|" loco backend=omlx model=first/model fast-model=small context=65536 harness=pi thinking=off mockup=on ""
+check_completion "|backend=lmstudio backend=omlx backend=llama" loco backend=
+check_completion "|context=32768 context=65536 context=131072 context=262144" loco context=
 check_completion "|mockup=on" loco mockup=
 check_completion "|model=first/model model=$other_model" loco model=
+LOCO_OMLX_URL=http://127.0.0.1:1234 check_completion "|model=mlx-community/Qwen4-35B-A3B-4bit model=$other_model" loco backend=omlx model=
 check_completion "|harness=claude harness=pi" loco harness=
 check_completion "|thinking=off thinking=low thinking=high thinking=xhigh" loco thinking=x
 check_completion "|" loco update ""

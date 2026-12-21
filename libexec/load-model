@@ -1,5 +1,82 @@
 #!/usr/bin/env bash
 set -euo pipefail
-model=${1:-qwen/qwen4-35b-a3b}
+model=qwen/qwen4-35b-a3b
+context_length=${LOCO_CONTEXT_LENGTH:-65536}
+eval_batch_size=${LOCO_LM_STUDIO_BATCH_SIZE:-2048}
+
+positional=0
+while (($#)); do
+  case $1 in
+    --context-length) context_length=${2:?--context-length needs a number}; shift 2 ;;
+    --context-length=*) context_length=${1#--context-length=}; shift ;;
+    --eval-batch-size) eval_batch_size=${2:?--eval-batch-size needs a number}; shift 2 ;;
+    --eval-batch-size=*) eval_batch_size=${1#--eval-batch-size=}; shift ;;
+    *)
+      positional=$((positional + 1))
+      if ((positional == 1)); then
+        model=$1
+      elif ((positional == 2)); then
+        context_length=$1
+      else
+        echo "usage: load-model [model] [--context-length <tokens>]" >&2
+        exit 2
+      fi
+      shift
+      ;;
+  esac
+done
+
+if [[ ! $context_length =~ ^[0-9]+$ || $context_length -eq 0 ]]; then
+  echo "invalid context length '$context_length'; expected a positive integer" >&2
+  exit 2
+fi
+
 lms server start
-lms load "$model" --context-length 131072 --parallel 1 --identifier "$model"
+
+loco_settings_file=${LOCO_HOME:-$HOME/.loco}/claude-code/settings.json
+lm_studio_url=${LOCO_LM_STUDIO_URL:-}
+if [[ -z $lm_studio_url && -f $loco_settings_file ]]; then
+  lm_studio_url=$(jq -r '.env.ANTHROPIC_BASE_URL // empty' "$loco_settings_file" 2>/dev/null || true)
+fi
+lm_studio_url=${lm_studio_url:-http://localhost:1234}
+lm_studio_url=${lm_studio_url%/}
+
+lm_studio_token=${LOCO_LM_STUDIO_API_KEY:-}
+if [[ -z $lm_studio_token && -f $loco_settings_file ]]; then
+  lm_studio_token=$(jq -r '.env.ANTHROPIC_AUTH_TOKEN // empty' "$loco_settings_file" 2>/dev/null || true)
+fi
+
+rest_load() {
+  local payload=$1
+  local -a auth_args=()
+  if [[ -n $lm_studio_token ]]; then
+    auth_args=(-H "Authorization: Bearer $lm_studio_token")
+  fi
+  local response
+  response=$(curl -sfS --connect-timeout 2 --max-time 300 \
+    -X POST "$lm_studio_url/api/v1/models/load" \
+    -H "Content-Type: application/json" \
+    ${auth_args[@]+"${auth_args[@]}"} \
+    -d "$payload" 2>/dev/null) || return 1
+  jq -e '.status == "loaded" or .instance_id != null' <<<"$response" >/dev/null 2>&1
+}
+
+if [[ ${LOCO_LMS_CLI_LOAD:-0} != 1 ]] && command -v curl >/dev/null 2>&1; then
+  full_payload=$(jq -cn \
+    --arg model "$model" \
+    --argjson context_length "$context_length" \
+    --argjson eval_batch_size "$eval_batch_size" \
+    '{
+      model: $model,
+      context_length: $context_length,
+      flash_attention: true,
+      offload_kv_cache_to_gpu: true,
+      eval_batch_size: $eval_batch_size,
+      echo_load_config: true
+    }')
+  if rest_load "$full_payload"; then
+    exit 0
+  fi
+fi
+
+lms load "$model" --context-length "$context_length" --gpu max --parallel 1 --identifier "$model"

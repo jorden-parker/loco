@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+mode=apply
+custom_wired_mb=
+
+while (($#)); do
+  case $1 in
+    --status | --dry-run) mode=status; shift ;;
+    --wired-mb) custom_wired_mb=${2:?--wired-mb needs a number in MB}; shift 2 ;;
+    --wired-mb=*) custom_wired_mb=${1#--wired-mb=}; shift ;;
+    *) echo "usage: tune-mac-memory [--status | --dry-run] [--wired-mb <MB>]" >&2; exit 2 ;;
+  esac
+done
+
+if [[ $(uname -s) != Darwin ]]; then
+  echo "loco tune: macOS GPU wired memory tuning only applies to macOS." >&2
+  exit 1
+fi
+
+mem_bytes=${LOCO_TEST_MEMSIZE_BYTES:-$(sysctl -n hw.memsize)}
+total_mb=$((mem_bytes / 1024 / 1024))
+total_gb=$((total_mb / 1024))
+current_wired=$(sysctl -n iogpu.wired_limit_mb 2>/dev/null || echo "unknown")
+
+if [[ -n $custom_wired_mb ]]; then
+  if [[ ! $custom_wired_mb =~ ^[0-9]+$ || $custom_wired_mb -eq 0 ]]; then
+    echo "invalid --wired-mb '$custom_wired_mb'; expected a positive integer" >&2
+    exit 2
+  fi
+  target_mb=$custom_wired_mb
+else
+  if ((total_gb <= 16)); then
+    target_mb=0
+  else
+    leave_os_mb=$((total_mb - 8192))
+    pct85_mb=$((total_mb * 85 / 100))
+    if ((leave_os_mb < pct85_mb)); then
+      target_mb=$leave_os_mb
+    else
+      target_mb=$pct85_mb
+    fi
+  fi
+fi
+
+echo "Memory: ${total_gb} GB (${total_mb} MB)"
+echo "Current iogpu.wired_limit_mb: ${current_wired} (0 = macOS default ~67-75%)"
+
+if ((target_mb == 0)); then
+  echo "Recommended: keep macOS default on <=16 GB Macs to avoid starving the OS."
+else
+  echo "Recommended iogpu.wired_limit_mb: ${target_mb} MB (leaves $((total_mb - target_mb)) MB for macOS)"
+fi
+
+echo "Installed backends:"
+for tool in omlx splash llama-server lms; do
+  if path=$(command -v "$tool" 2>/dev/null); then
+    echo "  - $tool: $path"
+  else
+    echo "  - $tool: not installed"
+  fi
+done
+
+if [[ $mode == status ]]; then
+  if ((target_mb > 0)); then
+    echo "To apply until next reboot:"
+    echo "  sudo sysctl iogpu.wired_limit_mb=${target_mb}"
+  fi
+  exit 0
+fi
+
+if ((target_mb == 0)); then
+  echo "Refusing to raise iogpu.wired_limit_mb automatically on a <=16 GB Mac; pass --wired-mb <MB> to override." >&2
+  exit 1
+fi
+
+echo "Applying: sudo sysctl iogpu.wired_limit_mb=${target_mb} (resets on reboot)"
+sudo sysctl "iogpu.wired_limit_mb=${target_mb}"
