@@ -459,7 +459,8 @@ Anything else is passed to the harness, for example `loco backend=omlx harness=p
 
    This single command:
    - Installs `omlx` (`jundot/omlx`) and `incoai/tap/splash` via Homebrew.
-   - Downloads `mlx-community/Qwen4-35B-A3B-4bit` and the DFlash2 drafter `RadixArk/Qwen4-35B-A3B-Dflash2` into `~/.omlx/models` (using `hf`, `huggingface-cli`, or `uvx`).
+   - Reuses an existing local MLX `Qwen4-35B-A3B` folder automatically if one is already in `~/.lmstudio/models` or `~/.omlx/models` (or pass `--model /path/to/your/mlx-model`), avoiding a ~25 GB re-download. Otherwise downloads `mlx-community/Qwen4-35B-A3B-4bit` into `~/.omlx/models`.
+   - Downloads the tiny DFlash2 drafter (`RadixArk/Qwen4-35B-A3B-Dflash2`) into `~/.omlx/drafts` (using `hf`, `huggingface-cli`, or `uvx`).
    - Merges `~/.omlx/settings.json` (`model_dir`, `port`, and `paged_ssd_cache_dir`) without overwriting your existing settings.
    - Merges `~/.omlx/model_settings.json` with `external_engine: "splash"`, `qwen4_ple_ssd_offload: true` (offloads Qwen4's ~20B N-gram table to SSD, freeing ~11–18 GB on a 48 GB Mac), `dflash_enabled: true`, `dflash_draft_model`, and `max_context_window: 65536`.
    - Sets `omlx` as your default `loco` backend (`--default` writes `omlx` to `~/.loco/backend`) and starts/restarts `omlx`.

@@ -710,14 +710,25 @@ if [[ $(uname -s) == Darwin && $(uname -m) == arm64 ]] && command -v brew >/dev/
   chmod +x "$workspace/omlx-bin/"*
   echo '{"port": 8000, "custom_flag": true}' >"$workspace/omlx-home/settings.json"
   echo '{"version": 3, "models": {"existing-model": {"temperature": 0.5}}}' >"$workspace/omlx-home/model_settings.json"
-  PATH="$workspace/omlx-bin:$PATH" OMLX_HOME="$workspace/omlx-home" LOCO_HOME="$workspace/omlx-loco" "$repository/bin/loco" setup omlx --default >/dev/null
+  PATH="$workspace/omlx-bin:$PATH" OMLX_HOME="$workspace/omlx-home" LOCO_HOME="$workspace/omlx-loco" LOCO_LM_STUDIO_MODELS_DIR="$workspace/no-lmstudio" "$repository/bin/loco" setup omlx --default >/dev/null
   grep -q "hf download mlx-community/Qwen4-35B-A3B-4bit --local-dir $workspace/omlx-home/models/Qwen4-35B-A3B-4bit" "$workspace/omlx-setup.log" \
-    && grep -q "hf download RadixArk/Qwen4-35B-A3B-Dflash2 --local-dir $workspace/omlx-home/models/Qwen4-35B-A3B-Dflash2" "$workspace/omlx-setup.log" \
+    && grep -q "hf download RadixArk/Qwen4-35B-A3B-Dflash2 --local-dir $workspace/omlx-home/drafts/Qwen4-35B-A3B-Dflash2" "$workspace/omlx-setup.log" \
     && grep -q "omlx start" "$workspace/omlx-setup.log" || { echo "FAIL: loco setup omlx downloads models and starts omlx:" >&2; cat "$workspace/omlx-setup.log" >&2; exit 1; }
   jq -e --arg models "$workspace/omlx-home/models" --arg cache "$workspace/omlx-home/cache" '.custom_flag == true and .model_dir == $models and .paged_ssd_cache_dir == $cache and .port == 8000' "$workspace/omlx-home/settings.json" >/dev/null || { echo "FAIL: loco setup omlx merges settings.json" >&2; cat "$workspace/omlx-home/settings.json" >&2; exit 1; }
-  jq -e --arg draft "$workspace/omlx-home/models/Qwen4-35B-A3B-Dflash2" '.models["existing-model"].temperature == 0.5 and .models["Qwen4-35B-A3B-4bit"] == {trust_remote_code: true, qwen4_ple_ssd_offload: true, max_context_window: 65536, external_engine: "splash", dflash_enabled: true, dflash_draft_model: $draft}' "$workspace/omlx-home/model_settings.json" >/dev/null || { echo "FAIL: loco setup omlx merges model_settings.json" >&2; cat "$workspace/omlx-home/model_settings.json" >&2; exit 1; }
+  jq -e --arg draft "$workspace/omlx-home/drafts/Qwen4-35B-A3B-Dflash2" '.models["existing-model"].temperature == 0.5 and .models["Qwen4-35B-A3B-4bit"] == {trust_remote_code: true, qwen4_ple_ssd_offload: true, max_context_window: 65536, external_engine: "splash", dflash_enabled: true, dflash_draft_model: $draft}' "$workspace/omlx-home/model_settings.json" >/dev/null || { echo "FAIL: loco setup omlx merges model_settings.json" >&2; cat "$workspace/omlx-home/model_settings.json" >&2; exit 1; }
   [[ $(cat "$workspace/omlx-loco/backend") == omlx ]] || { echo "FAIL: loco setup omlx --default writes backend file" >&2; exit 1; }
   echo "ok: loco setup omlx downloads models, merges omlx configs, sets default, and starts omlx"
+  mkdir -p "$workspace/fake-lmstudio/qwen/qwen4-35b-a3b" "$workspace/omlx-reuse"
+  echo '{}' >"$workspace/fake-lmstudio/qwen/qwen4-35b-a3b/config.json"
+  : >"$workspace/fake-lmstudio/qwen/qwen4-35b-a3b/model.safetensors"
+  : >"$workspace/omlx-setup.log"
+  PATH="$workspace/omlx-bin:$PATH" OMLX_HOME="$workspace/omlx-reuse" LOCO_HOME="$workspace/omlx-loco" LOCO_LM_STUDIO_MODELS_DIR="$workspace/fake-lmstudio" "$repository/bin/loco" setup omlx >/dev/null
+  ! grep -q "Qwen4-35B-A3B-4bit" "$workspace/omlx-setup.log" \
+    && grep -q "hf download RadixArk/Qwen4-35B-A3B-Dflash2 --local-dir $workspace/omlx-reuse/drafts/Qwen4-35B-A3B-Dflash2" "$workspace/omlx-setup.log" || { echo "FAIL: loco setup omlx reuses existing LM Studio MLX model:" >&2; cat "$workspace/omlx-setup.log" >&2; exit 1; }
+  expected_parent=$(cd "$workspace/fake-lmstudio/qwen" && pwd -P)
+  jq -e --arg parent "$expected_parent" '.model_dir == $parent' "$workspace/omlx-reuse/settings.json" >/dev/null \
+    && jq -e '.models["qwen4-35b-a3b"].external_engine == "splash" and .models["qwen4-35b-a3b"].qwen4_ple_ssd_offload == true' "$workspace/omlx-reuse/model_settings.json" >/dev/null || { echo "FAIL: loco setup omlx configures reused LM Studio MLX model" >&2; exit 1; }
+  echo "ok: loco setup omlx reuses existing LM Studio MLX model without re-downloading"
 fi
 
 cat >"$workspace/stubs/lms" <<STUB
