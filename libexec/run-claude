@@ -130,4 +130,4 @@ settings=$(jq --arg default "$default_model" --arg model "$model" --argjson thin
   | .hooks.SessionStart += $registry_tokens_hooks
   | .hooks.CwdChanged += $registry_tokens_hooks' \
   "$repository/claude-code/settings.json")
-exec claude --setting-sources user,project,local --settings "$settings" ${session_arguments[@]+"${session_arguments[@]}"} ${claude_arguments[@]+"${claude_arguments[@]}"}
+exec claude --setting-sources user,project,local --exclude-dynamic-system-prompt-sections --settings "$settings" ${session_arguments[@]+"${session_arguments[@]}"} ${claude_arguments[@]+"${claude_arguments[@]}"}

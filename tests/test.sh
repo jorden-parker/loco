@@ -37,6 +37,8 @@ jq -e '.env.CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS == "10000"' "$repository/cla
 echo "ok: claude code caps file reads"
 jq -e '.disableBundledSkills == true' "$repository/claude-code/settings.json" >/dev/null || { echo "FAIL: claude code bundled skills off" >&2; exit 1; }
 echo "ok: claude code bundled skills off"
+jq -e '.env.DISABLE_NON_ESSENTIAL_MODEL_CALLS == "1" and .env.CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION == "false"' "$repository/claude-code/settings.json" >/dev/null || { echo "FAIL: claude code disables non-essential model calls and prompt suggestions" >&2; exit 1; }
+echo "ok: claude code disables non-essential model calls and prompt suggestions"
 
 mkdir -p "$workspace/sync/xdg"
 echo '{"a":"1","b":"1","list":["x"]}' >"$workspace/sync/defaults-1.json"
@@ -165,7 +167,8 @@ expect 'map(select(.path == "/v1/messages")) | length > 0 and all(tostring | con
 expect 'map(select(.path == "/v1/messages")) | all(.header_names | index("x-api-key") == null)' "claude code keeps an exported anthropic key from the local server"
 expect 'map(select(.body.tools | length > 0)) | length > 0 and all(.body.context_management == null and ([.body.tools[] | select(.defer_loading != null)] | length == 0) and ([.body.tools[].name] | index("WebFetch") != null))' "claude code sends every tool upfront"
 expect 'map(select(.body.tools | length > 0)) | all([.body.tools[].name] | index("WebSearch") == null)' "claude code offers no web search"
-expect 'map(select(.body.tools | length > 0)) | length > 0 and all([.body.tools[].name] as $names | (["Monitor", "SendMessage", "Workflow", "ScheduleWakeup", "CronCreate", "EnterWorktree", "ExitWorktree", "ReportFindings", "ListAgents", "NotebookEdit"] - $names | length == 10) and (["Read", "Edit", "Write", "Bash", "Agent"] - $names | length == 0))' "claude code leaves out tools a local session doesn't need"
+expect 'map(select(.body.tools | length > 0)) | length > 0 and all([.body.tools[].name] as $names | (["Monitor", "SendMessage", "Workflow", "ScheduleWakeup", "CronCreate", "CronDelete", "CronList", "EnterWorktree", "ExitWorktree", "ReportFindings", "ListAgents", "NotebookEdit"] - $names | length == 12) and (["Read", "Edit", "Write", "Bash", "Agent"] - $names | length == 0))' "claude code leaves out tools a local session doesn't need"
+expect 'map(select(.path == "/v1/messages")) | length > 0 and all((.body.system | tostring | ascii_downcase) | contains("working directory") | not)' "claude code keeps dynamic environment sections out of the system prompt"
 expect 'map(select(.path == "/v1/messages")) | length > 0 and all(tostring | contains("workplace-skill") | not)' "claude code leaves out plugins installed for claude code"
 expect 'map(select(.body.tools | length > 0)) | length > 0 and all(tostring | (contains("mcp__mockup__") or contains("loco:mockup") or contains("then give it its own look")) | not)' "claude code leaves out the mockup tools, commands and design skill unless asked"
 
@@ -335,6 +338,8 @@ leaked=$(grep -E "^($(IFS='|'; echo "${inherited_variables[*]}"))=inherited" "$w
 echo "ok: claude code starts without inherited variables"
 
 PATH="$workspace/claude-stub:$PATH" "$repository/libexec/run-claude"
+grep -qxF -- --exclude-dynamic-system-prompt-sections "$workspace/claude-args.log" || { echo "FAIL: claude code excludes dynamic system prompt sections" >&2; exit 1; }
+echo "ok: claude code excludes dynamic system prompt sections"
 if grep -qxE -- '--(mcp-config|add-dir|plugin-dir)' "$workspace/claude-args.log" || jq -e '.permissions.allow // [] | any(contains("plugin/skills"))' "$workspace/claude-settings.json" >/dev/null; then echo "FAIL: claude code starts without the mockup plugin unless asked" >&2; exit 1; fi
 echo "ok: claude code starts without the mockup plugin unless asked"
 relay_url=$(jq -r '.env.ANTHROPIC_BASE_URL' "$workspace/claude-settings.json")
@@ -646,7 +651,7 @@ mkdir "$workspace/stubs"
 printf '#!/bin/sh\necho "$@" >>"%s"\n' "$workspace/lms.log" >"$workspace/stubs/lms"
 chmod +x "$workspace/stubs/lms"
 PATH="$workspace/stubs:$PATH" "$repository/libexec/load-model" "$other_model"
-grep -qx "load $other_model --context-length 131072 --identifier $other_model" "$workspace/lms.log" || { echo "FAIL: load-model loads the chosen model" >&2; exit 1; }
+grep -qx "load $other_model --context-length 131072 --parallel 1 --speculative-draft-mtp --identifier $other_model" "$workspace/lms.log" || { echo "FAIL: load-model loads the chosen model" >&2; exit 1; }
 echo "ok: load-model loads the chosen model"
 
 cat >"$workspace/stubs/lms" <<STUB

@@ -18,6 +18,8 @@ lms get qwen/qwen4-35b-a3b
 libexec/load-model
 ```
 
+`libexec/load-model` loads the model with `--parallel 1` (keeping full single-stream speed for one session) and `--speculative-draft-mtp` (enabling built-in multi-token prediction speculative decoding when the model supports it).
+
 To run `loco` from any directory, with tab completion for its arguments (zsh):
 
 ```sh
@@ -59,7 +61,9 @@ The settings also adapt Claude Code to LM Studio:
 - Every tool is sent with each request. LM Studio rejects the tools Claude Code would otherwise load on demand.
 - Web search is off, because it runs on Anthropic's servers.
 - Claude Code's bundled skills are off, because their descriptions take up context in every request.
-- Tools a local session rarely needs are off, because every tool takes up context: Monitor, SendMessage, Workflow, ScheduleWakeup, CronCreate, EnterWorktree, ExitWorktree, ReportFindings, ListAgents and NotebookEdit.
+- Tools a local session rarely needs are off, because every tool takes up context: Monitor, SendMessage, Workflow, ScheduleWakeup, CronCreate, CronDelete, CronList, EnterWorktree, ExitWorktree, ReportFindings, ListAgents and NotebookEdit.
+- Non-essential background model calls and next-prompt suggestions are off, so they don't queue behind or stall the local model.
+- Dynamic per-folder sections (working directory, git status, memory paths and environment info) are moved from the system prompt into the first user message (`--exclude-dynamic-system-prompt-sections`), so LM Studio can reuse the cached system prompt and tool definitions across sessions.
 - Replies are capped at 16384 tokens and file reads at 10000, so more of the context is left for the conversation before Claude Code compacts it.
 - Requests go through a small relay that `run-claude` starts on a free local port. LM Studio reports the whole prompt as input tokens and the cached part of it again as cache-read tokens. Claude Code adds the two, so it would take the context for almost twice as full as it is and compact at about half the context length. The relay takes the cached part out of the input tokens and passes everything else on unchanged. It stops when the session ends, and it forwards to the `ANTHROPIC_BASE_URL` in `~/.loco/claude-code/settings.json`; an `https://` address there is used directly, without the relay. The relay needs Node.js: without it, `loco` talks to LM Studio directly and tells you that Claude Code will compact early. This matches what LM Studio 0.4.30 reports. If a later version reports the cached part separately from the input tokens, as Anthropic's API does, the relay would make Claude Code count too few tokens and has to go.
 
