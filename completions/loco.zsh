@@ -54,7 +54,14 @@ _loco_candidates() {
       case ${before[1]:-} in
         install | update | uninstall | llama) return ;;
         tune) (( ${#before} == 1 )) && reply=(--status --dry-run); return ;;
-        setup) (( ${#before} == 1 )) && reply=(omlx); return ;;
+        setup)
+          if (( ${#before} == 1 )); then
+            reply=(omlx)
+          elif [[ ${before[2]:-} == omlx ]]; then
+            reply=(--default --dry-run --skip-download --no-splash --no-start)
+          fi
+          return
+          ;;
         plugin) (( ${#before} == 1 )) && reply=(install update uninstall enable disable); return ;;
         marketplace) (( ${#before} == 1 )) && reply=(add update remove); return ;;
       esac

@@ -698,8 +698,26 @@ if [[ $(uname -s) == Darwin ]]; then
 fi
 if [[ $(uname -s) == Darwin && $(uname -m) == arm64 ]] && command -v brew >/dev/null 2>&1; then
   setup_omlx_out=$("$repository/bin/loco" setup omlx --dry-run)
-  grep -q 'qwen4_ple_ssd_offload: true' <<<"$setup_omlx_out" && grep -q 'RadixArk/Qwen4-35B-A3B-Dflash2' <<<"$setup_omlx_out" || { echo "FAIL: loco setup omlx dry-run: $setup_omlx_out" >&2; exit 1; }
-  echo "ok: loco setup omlx dry-run prints recommended stack"
+  grep -q '"qwen4_ple_ssd_offload": true' <<<"$setup_omlx_out" \
+    && grep -q '"external_engine": "splash"' <<<"$setup_omlx_out" \
+    && grep -q 'RadixArk/Qwen4-35B-A3B-Dflash2' <<<"$setup_omlx_out" || { echo "FAIL: loco setup omlx dry-run: $setup_omlx_out" >&2; exit 1; }
+  echo "ok: loco setup omlx dry-run prints downloads and settings"
+  mkdir -p "$workspace/omlx-bin" "$workspace/omlx-home" "$workspace/omlx-loco"
+  printf '#!/bin/sh\necho "brew $*" >>"%s"\n' "$workspace/omlx-setup.log" >"$workspace/omlx-bin/brew"
+  printf '#!/bin/sh\necho "hf $*" >>"%s"\n' "$workspace/omlx-setup.log" >"$workspace/omlx-bin/hf"
+  printf '#!/bin/sh\necho "omlx $*" >>"%s"\n' "$workspace/omlx-setup.log" >"$workspace/omlx-bin/omlx"
+  printf '#!/bin/sh\nexit 0\n' >"$workspace/omlx-bin/splash"
+  chmod +x "$workspace/omlx-bin/"*
+  echo '{"port": 8000, "custom_flag": true}' >"$workspace/omlx-home/settings.json"
+  echo '{"version": 3, "models": {"existing-model": {"temperature": 0.5}}}' >"$workspace/omlx-home/model_settings.json"
+  PATH="$workspace/omlx-bin:$PATH" OMLX_HOME="$workspace/omlx-home" LOCO_HOME="$workspace/omlx-loco" "$repository/bin/loco" setup omlx --default >/dev/null
+  grep -q "hf download mlx-community/Qwen4-35B-A3B-4bit --local-dir $workspace/omlx-home/models/Qwen4-35B-A3B-4bit" "$workspace/omlx-setup.log" \
+    && grep -q "hf download RadixArk/Qwen4-35B-A3B-Dflash2 --local-dir $workspace/omlx-home/models/Qwen4-35B-A3B-Dflash2" "$workspace/omlx-setup.log" \
+    && grep -q "omlx start" "$workspace/omlx-setup.log" || { echo "FAIL: loco setup omlx downloads models and starts omlx:" >&2; cat "$workspace/omlx-setup.log" >&2; exit 1; }
+  jq -e --arg models "$workspace/omlx-home/models" --arg cache "$workspace/omlx-home/cache" '.custom_flag == true and .model_dir == $models and .paged_ssd_cache_dir == $cache and .port == 8000' "$workspace/omlx-home/settings.json" >/dev/null || { echo "FAIL: loco setup omlx merges settings.json" >&2; cat "$workspace/omlx-home/settings.json" >&2; exit 1; }
+  jq -e --arg draft "$workspace/omlx-home/models/Qwen4-35B-A3B-Dflash2" '.models["existing-model"].temperature == 0.5 and .models["Qwen4-35B-A3B-4bit"] == {trust_remote_code: true, qwen4_ple_ssd_offload: true, max_context_window: 65536, external_engine: "splash", dflash_enabled: true, dflash_draft_model: $draft}' "$workspace/omlx-home/model_settings.json" >/dev/null || { echo "FAIL: loco setup omlx merges model_settings.json" >&2; cat "$workspace/omlx-home/model_settings.json" >&2; exit 1; }
+  [[ $(cat "$workspace/omlx-loco/backend") == omlx ]] || { echo "FAIL: loco setup omlx --default writes backend file" >&2; exit 1; }
+  echo "ok: loco setup omlx downloads models, merges omlx configs, sets default, and starts omlx"
 fi
 
 cat >"$workspace/stubs/lms" <<STUB
@@ -816,6 +834,7 @@ check_completion "backend= model= fast-model= context= harness= thinking= mockup
 check_completion "|install update uninstall enable disable" loco plugin ""
 check_completion "|add update remove" loco marketplace ""
 check_completion "|omlx" loco setup ""
+check_completion "|--default --dry-run --skip-download --no-splash --no-start" loco setup omlx ""
 check_completion "|--status --dry-run" loco tune ""
 check_completion "|" loco plugin install ""
 check_completion "backend= fast-model= context= harness= thinking= mockup=|" loco model=first/model ""

@@ -42,6 +42,23 @@
       },
       "models": [
         {
+          "id": "Qwen4-35B-A3B-4bit",
+          "name": "Qwen4 35B A3B 4-bit (oMLX)",
+          "reasoning": true,
+          "thinkingLevelMap": {
+            "off": "none",
+            "minimal": null,
+            "low": "low",
+            "medium": null,
+            "high": "high",
+            "xhigh": "xhigh"
+          },
+          "input": ["text", "image"],
+          "contextWindow": 65536,
+          "maxTokens": 32768,
+          "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 }
+        },
+        {
           "id": "mlx-community/Qwen4-35B-A3B-4bit",
           "name": "Qwen4 35B A3B 4-bit (oMLX)",
           "reasoning": true,

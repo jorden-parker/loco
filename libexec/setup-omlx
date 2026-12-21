@@ -2,22 +2,42 @@
 set -euo pipefail
 
 dry_run=false
+skip_download=false
+use_splash=true
+set_default=false
+start_server=true
 model=${LOCO_OMLX_MODEL:-mlx-community/Qwen4-35B-A3B-4bit}
 draft_model=${LOCO_OMLX_DRAFT_MODEL:-RadixArk/Qwen4-35B-A3B-Dflash2}
 context_length=${LOCO_CONTEXT_LENGTH:-65536}
+omlx_home=${OMLX_HOME:-$HOME/.omlx}
+custom_model_dir=
 
 while (($#)); do
   case $1 in
     --dry-run) dry_run=true; shift ;;
-    --model) model=${2:?--model needs a model id}; shift 2 ;;
+    --skip-download) skip_download=true; shift ;;
+    --no-splash) use_splash=false; shift ;;
+    --default) set_default=true; shift ;;
+    --no-start) start_server=false; shift ;;
+    --model) model=${2:?--model needs a Hugging Face repo}; shift 2 ;;
     --model=*) model=${1#--model=}; shift ;;
-    --draft) draft_model=${2:?--draft needs a draft model id}; shift 2 ;;
+    --draft) draft_model=${2-}; shift 2 ;;
     --draft=*) draft_model=${1#--draft=}; shift ;;
+    --model-dir) custom_model_dir=${2:?--model-dir needs a path}; shift 2 ;;
+    --model-dir=*) custom_model_dir=${1#--model-dir=}; shift ;;
     --context-length) context_length=${2:?--context-length needs a number}; shift 2 ;;
     --context-length=*) context_length=${1#--context-length=}; shift ;;
-    *) echo "usage: setup-omlx [--dry-run] [--model <repo>] [--draft <repo>] [--context-length <tokens>]" >&2; exit 2 ;;
+    *)
+      echo "usage: setup-omlx [--dry-run] [--skip-download] [--no-splash] [--default] [--no-start] [--model <repo>] [--draft <repo>] [--model-dir <dir>] [--context-length <tokens>]" >&2
+      exit 2
+      ;;
   esac
 done
+
+if [[ ! $context_length =~ ^[0-9]+$ || $context_length -eq 0 ]]; then
+  echo "invalid context length '$context_length'; expected a positive integer" >&2
+  exit 2
+fi
 
 if [[ $(uname -s) != Darwin || $(uname -m) != arm64 ]]; then
   echo "loco: oMLX + Splash requires an Apple Silicon Mac (detected $(uname -s) $(uname -m))" >&2
@@ -32,61 +52,191 @@ run_step() {
   fi
 }
 
+expand_tilde() {
+  case $1 in
+    "~") printf '%s\n' "$HOME" ;;
+    "~/"*) printf '%s/%s\n' "$HOME" "${1#~/}" ;;
+    *) printf '%s\n' "$1" ;;
+  esac
+}
+
 if ! command -v brew >/dev/null 2>&1; then
   echo "loco: Homebrew is required to install oMLX and Splash (https://brew.sh)" >&2
   exit 1
 fi
 
+# 1. Install oMLX and Splash
 if ! command -v omlx >/dev/null 2>&1; then
   echo "Installing oMLX..."
+  run_step brew tap jundot/omlx https://github.com/jundot/omlx
   run_step brew install omlx
 else
   echo "oMLX already installed: $(command -v omlx)"
 fi
 
-if ! command -v splash >/dev/null 2>&1; then
-  echo "Installing Splash (Apple Silicon Metal + DFlash2 engine)..."
-  run_step brew install incoai/tap/splash
-else
-  echo "Splash already installed: $(command -v splash)"
+if $use_splash; then
+  if ! command -v splash >/dev/null 2>&1; then
+    echo "Installing Splash (Apple Silicon Metal + DFlash2 engine)..."
+    run_step brew install incoai/tap/splash
+  else
+    echo "Splash already installed: $(command -v splash)"
+  fi
 fi
 
-loco_home=${LOCO_HOME:-$HOME/.loco}
-profile_path="$loco_home/omlx-recommended.json"
-if ! $dry_run; then
-  mkdir -p "$loco_home"
-  jq -n \
-    --arg model "$model" \
-    --arg draft "$draft_model" \
-    --argjson context "$context_length" \
-    '{
-      model: $model,
-      external_engine: "splash",
-      draft_model: $draft,
-      qwen4_ple_ssd_offload: true,
-      kv_cache_ssd_enabled: true,
-      max_context: $context
-    }' >"$profile_path"
-  echo "Wrote recommended oMLX model settings to: $profile_path"
+# 2. Resolve oMLX directories from existing settings.json (if any)
+settings_file="$omlx_home/settings.json"
+model_settings_file="$omlx_home/model_settings.json"
+existing_settings='{}'
+if [[ -f $settings_file ]]; then
+  existing_settings=$(jq . "$settings_file" 2>/dev/null || echo '{}')
+fi
+
+raw_model_dir=$custom_model_dir
+if [[ -z $raw_model_dir ]]; then
+  raw_model_dir=$(jq -r '.model_dir // empty' <<<"$existing_settings")
+fi
+raw_model_dir=${raw_model_dir:-$omlx_home/models}
+model_dir=$(expand_tilde "$raw_model_dir")
+
+raw_cache_dir=$(jq -r '.paged_ssd_cache_dir // empty' <<<"$existing_settings")
+raw_cache_dir=${raw_cache_dir:-$omlx_home/cache}
+cache_dir=$(expand_tilde "$raw_cache_dir")
+
+port=$(jq -r '.port // 8000' <<<"$existing_settings")
+model_name=${model##*/}
+target_dir="$model_dir/$model_name"
+draft_name=${draft_model##*/}
+draft_dir=
+if [[ -n $draft_model ]]; then
+  draft_dir="$model_dir/$draft_name"
+fi
+
+# 3. Download target model and DFlash2 draft model
+download_repo() {
+  local repo=$1
+  local dest=$2
+  local -a dl_cmd=()
+  if command -v hf >/dev/null 2>&1; then
+    dl_cmd=(hf download)
+  elif command -v huggingface-cli >/dev/null 2>&1; then
+    dl_cmd=(huggingface-cli download)
+  elif command -v uvx >/dev/null 2>&1; then
+    dl_cmd=(uvx --from huggingface_hub hf download)
+  else
+    echo "Installing Hugging Face CLI..."
+    run_step brew install huggingface-cli
+    if command -v hf >/dev/null 2>&1; then
+      dl_cmd=(hf download)
+    else
+      dl_cmd=(huggingface-cli download)
+    fi
+  fi
+  echo "Downloading $repo -> $dest ..."
+  run_step "${dl_cmd[@]}" "$repo" --local-dir "$dest"
+}
+
+if ! $skip_download; then
+  run_step mkdir -p "$model_dir"
+  download_repo "$model" "$target_dir"
+  if [[ -n $draft_model ]]; then
+    download_repo "$draft_model" "$draft_dir"
+  fi
 else
-  echo "[dry-run] write recommended oMLX settings to $profile_path"
+  echo "Skipping model downloads (--skip-download)."
+fi
+
+# 4. Merge ~/.omlx/settings.json (preserving existing user settings)
+updated_settings=$(jq \
+  --arg model_dir "$model_dir" \
+  --arg cache_dir "$cache_dir" \
+  --argjson port "$port" \
+  '.model_dir = (.model_dir // $model_dir)
+   | .port = (.port // $port)
+   | .paged_ssd_cache_dir = (.paged_ssd_cache_dir // $cache_dir)' \
+  <<<"$existing_settings")
+
+if [[ -n $custom_model_dir ]]; then
+  updated_settings=$(jq --arg model_dir "$model_dir" '.model_dir = $model_dir' <<<"$updated_settings")
+fi
+
+# 5. Merge ~/.omlx/model_settings.json (preserving existing models & settings)
+existing_model_settings='{"version": 3, "models": {}}'
+if [[ -f $model_settings_file ]]; then
+  existing_model_settings=$(jq . "$model_settings_file" 2>/dev/null || echo '{"version": 3, "models": {}}')
+fi
+
+model_entry=$(jq -n \
+  --argjson context "$context_length" \
+  --argjson use_splash "$use_splash" \
+  --arg draft_dir "$draft_dir" \
+  '{
+    trust_remote_code: true,
+    qwen4_ple_ssd_offload: true,
+    max_context_window: $context
+  }
+  + (if $use_splash then {external_engine: "splash"} else {} end)
+  + (if $draft_dir != "" then {dflash_enabled: true, dflash_draft_model: $draft_dir} else {} end)')
+
+updated_model_settings=$(jq \
+  --arg model_name "$model_name" \
+  --argjson entry "$model_entry" \
+  '.version = (.version // 3)
+   | .models = ((.models // {}) | .[$model_name] = ((.[$model_name] // {}) + $entry))' \
+  <<<"$existing_model_settings")
+
+if $dry_run; then
+  echo "[dry-run] merge $settings_file:"
+  echo "$updated_settings"
+  echo "[dry-run] merge $model_settings_file:"
+  echo "$updated_model_settings"
+else
+  mkdir -p "$omlx_home" "$model_dir" "$cache_dir"
+  printf '%s\n' "$updated_settings" >"$settings_file.new"
+  mv "$settings_file.new" "$settings_file"
+  printf '%s\n' "$updated_model_settings" >"$model_settings_file.new"
+  mv "$model_settings_file.new" "$model_settings_file"
+  echo "Updated $settings_file"
+  echo "Updated $model_settings_file (configured '$model_name')"
+fi
+
+# 6. Optionally set omlx as loco's default backend
+loco_home=${LOCO_HOME:-$HOME/.loco}
+if $set_default; then
+  if $dry_run; then
+    echo "[dry-run] write 'omlx' to $loco_home/backend"
+  else
+    mkdir -p "$loco_home"
+    printf 'omlx\n' >"$loco_home/backend"
+    echo "Set default loco backend to omlx ($loco_home/backend)"
+  fi
+fi
+
+# 7. Start or restart oMLX so it picks up the new configuration
+if $start_server; then
+  if $dry_run; then
+    echo "[dry-run] omlx restart || omlx start"
+  elif command -v omlx >/dev/null 2>&1; then
+    if curl -sf --connect-timeout 1 "http://127.0.0.1:$port/v1/models" >/dev/null 2>&1; then
+      echo "Restarting oMLX to apply updated settings..."
+      omlx restart || { omlx stop || true; omlx start; }
+    else
+      echo "Starting oMLX..."
+      omlx start
+    fi
+  fi
 fi
 
 cat <<EOF
 
-Next steps for frontier-like speed on a 48 GB M4 MacBook Pro:
-  1. Start oMLX:
-       omlx start
-  2. In oMLX, download the 4-bit MLX model and DFlash2 drafter:
-       Target: $model
-       Draft:  $draft_model
-  3. Enable these model settings in oMLX (also saved in $profile_path):
-       - External engine: Splash
-       - Draft model: $draft_model (DFlash2 speculative decoding)
-       - qwen4_ple_ssd_offload: true (offloads Qwen4's ~20B N-gram table to SSD)
-       - Tiered SSD KV prefix cache: enabled
-       - Max context: $context_length
-  4. Run loco against oMLX (or make it your default backend):
-       loco backend=omlx
-       echo omlx > "$loco_home/backend"
+oMLX setup complete:
+  Target model:  $target_dir
+  DFlash2 draft: ${draft_dir:-disabled}
+  External engine: $(if $use_splash; then echo "splash"; else echo "in-process MLX"; fi)
+  PLE SSD offload: enabled (qwen4_ple_ssd_offload: true)
+  SSD KV cache:  $cache_dir
+  Admin UI:      http://localhost:$port/admin
+
+Run loco with oMLX:
+  loco backend=omlx
+$(if ! $set_default; then printf 'Or make oMLX your default backend:\n  echo omlx > "%s/backend"\n' "$loco_home"; fi)
 EOF

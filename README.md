@@ -451,23 +451,22 @@ Anything else is passed to the harness, for example `loco backend=omlx harness=p
 
 ### Fastest setup on Apple Silicon (e.g., 48 GB M4 MacBook Pro)
 
-1. **Use `oMLX` + `Splash` + `DFlash2` (2×–5× decode + 1–3s cached TTFT):**
+1. **Use `oMLX` + `Splash` + `DFlash2` (2×–5× decode + 1–3s cached TTFT + smooth 2-session concurrency):**
 
    ```sh
-   loco setup omlx
+   loco setup omlx --default
    ```
 
-   This installs `omlx` and `incoai/tap/splash` via Homebrew and writes `~/.loco/omlx-recommended.json` with:
-   - Target model: `mlx-community/Qwen4-35B-A3B-4bit`
-   - DFlash2 drafter: `RadixArk/Qwen4-35B-A3B-Dflash2` (lossless parallel speculative decoding)
-   - External engine: `Splash`
-   - `qwen4_ple_ssd_offload: true` (keeps Qwen4's ~20B N-gram table memory-mapped on SSD, freeing ~11–18 GB of unified memory on a 48 GB Mac)
-   - Tiered RAM + SSD KV prefix cache enabled
+   This single command:
+   - Installs `omlx` (`jundot/omlx`) and `incoai/tap/splash` via Homebrew.
+   - Downloads `mlx-community/Qwen4-35B-A3B-4bit` and the DFlash2 drafter `RadixArk/Qwen4-35B-A3B-Dflash2` into `~/.omlx/models` (using `hf`, `huggingface-cli`, or `uvx`).
+   - Merges `~/.omlx/settings.json` (`model_dir`, `port`, and `paged_ssd_cache_dir`) without overwriting your existing settings.
+   - Merges `~/.omlx/model_settings.json` with `external_engine: "splash"`, `qwen4_ple_ssd_offload: true` (offloads Qwen4's ~20B N-gram table to SSD, freeing ~11–18 GB on a 48 GB Mac), `dflash_enabled: true`, `dflash_draft_model`, and `max_context_window: 65536`.
+   - Sets `omlx` as your default `loco` backend (`--default` writes `omlx` to `~/.loco/backend`) and starts/restarts `omlx`.
 
-   Then make `oMLX` your default backend:
+   Pass `--dry-run` to preview every step first, `--skip-download` to update configs without downloading, or `--no-splash` to use oMLX's in-process MLX engine. Then just run:
 
    ```sh
-   echo omlx > ~/.loco/backend
    loco
    ```
 
@@ -481,6 +480,7 @@ Anything else is passed to the harness, for example `loco backend=omlx harness=p
    `loco llama` (`libexec/start-llama`) starts `llama-server` on port `8080` with `-ngl 99`, `-np 1`, `-fa on`, `-ctk q8_0 -ctv q8_0`, `-b 2048 -ub 2048`, `--jinja`, `--spec-type draft-mtp --spec-draft-n-max 2` (or `--draft-model <path>` for `draft-dflash2`), and `--slot-save-path ~/.loco/llama-cache`.
 
 3. **If staying on LM Studio:**
+   - Check **Settings → Runtime → Experimental backends** in LM Studio to enable the built-in **oMLX** or **Splash (Metal)** runtimes directly inside LM Studio.
    - Use an **MLX 4-bit** quant of `Qwen4-35B-A3B` rather than GGUF or 6-bit/8-bit.
    - In LM Studio's per-model load preset (which `lms load` inherits), enable **Flash Attention**, **KV Cache Quantization** (`Q8_0`), and **Draft MTP** with max draft tokens = `2` (higher values slow down Metal).
 
