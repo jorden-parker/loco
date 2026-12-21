@@ -18,7 +18,7 @@ lms get qwen/qwen4-35b-a3b
 libexec/load-model
 ```
 
-`libexec/load-model` loads the model at 65536 context by default (override with `context=131072` or `--context-length 131072`). It first calls LM Studio's `POST /api/v1/models/load` API with Flash Attention, GPU KV cache offload and an eval batch size of 2048, and falls back to `lms load --gpu max --parallel 1` if needed.
+`libexec/load-model` loads the model at 131072 context by default (override with `context=65536` or `--context-length 65536`). It first calls LM Studio's `POST /api/v1/models/load` API with Flash Attention, GPU KV cache offload and an eval batch size of 2048, and falls back to `lms load --gpu max --parallel 1` if needed.
 
 To run `loco` from any directory, with tab completion for its arguments (zsh):
 
@@ -64,7 +64,7 @@ The settings also adapt Claude Code to LM Studio:
 - Tools a local session rarely needs are off, because every tool takes up context: Monitor, SendMessage, Workflow, ScheduleWakeup, CronCreate, CronDelete, CronList, EnterWorktree, ExitWorktree, ReportFindings, ListAgents and NotebookEdit.
 - Non-essential background model calls and next-prompt suggestions are off, so they don't queue behind or stall the local model.
 - Dynamic per-folder sections (working directory, git status, memory paths and environment info) are moved from the system prompt into the first user message (`--exclude-dynamic-system-prompt-sections`), so LM Studio can reuse the cached system prompt and tool definitions across sessions.
-- Replies are capped at 16384 tokens and file reads at 10000, and auto-compaction triggers at 70% (`CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=70`) so sessions compact before long-context attention bogs down.
+- Replies are capped at 16384 tokens and file reads at 10000, so more of the context is left for the conversation before Claude Code compacts it.
 - Requests to LM Studio go through a small relay that `run-claude` starts on a free local port. LM Studio reports the whole prompt as input tokens and the cached part of it again as cache-read tokens. Claude Code adds the two, so it would take the context for almost twice as full as it is and compact at about half the context length. The relay takes the cached part out of the input tokens and passes everything else on unchanged. It stops when the session ends, and it forwards to the `ANTHROPIC_BASE_URL` in `~/.loco/claude-code/settings.json`; an `https://` address there is used directly, without the relay. Set `LOCO_PERF_LOG=/path/to/perf.jsonl` to log TTFT, total latency, and cache hit percentage per turn. The `omlx` and `llama` backends follow Anthropic's native token accounting and talk directly to the server without the relay. The relay needs Node.js: without it, `loco` talks to LM Studio directly and tells you that Claude Code will compact early. This matches what LM Studio 0.4.30 reports. If a later version reports the cached part separately from the input tokens, as Anthropic's API does, the relay would make Claude Code count too few tokens and has to go.
 
 ### Your Claude Code settings
@@ -430,7 +430,7 @@ It reads Claude Code's transcript, so it doesn't work with `harness=pi`. The scr
 ## Backends, models and speed tuning
 
 ```sh
-loco backend=lmstudio|omlx|llama model=<model-id> fast-model=<small-model-id> context=65536 harness=claude|pi thinking=off|low|high|xhigh mockup=on
+loco backend=lmstudio|omlx|llama model=<model-id> fast-model=<small-model-id> context=131072 harness=claude|pi thinking=off|low|high|xhigh mockup=on
 ```
 
 Every setting is optional and they can come in any order; press Tab to see them, and Tab after `model=` to list models from the active backend.
@@ -442,7 +442,7 @@ Every setting is optional and they can come in any order; press Tab to see them,
   - To change the default backend permanently, write `omlx`, `llama` or `lmstudio` to `~/.loco/backend` (or export `LOCO_BACKEND`).
 - `model=` picks (or loads, on LM Studio) that model. Without it, `loco` uses the single available/loaded model, or opens [fzf](https://github.com/junegunn/fzf) if there are several.
 - `fast-model=` (Claude Code only, or `LOCO_FAST_MODEL`) routes `ANTHROPIC_DEFAULT_HAIKU_MODEL` and `CLAUDE_CODE_SUBAGENT_MODEL` to a smaller fast model (useful when `oMLX` keeps a 4B–9B model loaded beside 35B).
-- `context=` sets the context length in tokens (default `65536`, e.g. `context=131072`).
+- `context=` sets the context length in tokens (default `131072`, e.g. `context=65536`).
 - `harness=` is `claude` (Claude Code, the default) or `pi`.
 - `thinking=` sets thinking for both the model and the harness (default `low`).
 - `mockup=on` adds the [mockup](#mockups) tools, commands and design skill to the session. Without it, the session has none of them.
@@ -462,7 +462,7 @@ Anything else is passed to the harness, for example `loco backend=omlx harness=p
    - Reuses an existing local MLX `Qwen4-35B-A3B` folder automatically if one is already in `~/.lmstudio/models` or `~/.omlx/models` (or pass `--model /path/to/your/mlx-model`), avoiding a ~25 GB re-download. Otherwise downloads `mlx-community/Qwen4-35B-A3B-4bit` into `~/.omlx/models`.
    - Downloads the tiny DFlash2 drafter (`RadixArk/Qwen4-35B-A3B-Dflash2`) into `~/.omlx/drafts` (using `hf`, `huggingface-cli`, or `uvx`).
    - Merges `~/.omlx/settings.json` (`model_dir`, `port`, and `paged_ssd_cache_dir`) without overwriting your existing settings.
-   - Merges `~/.omlx/model_settings.json` with `external_engine: "splash"`, `qwen4_ple_ssd_offload: true` (offloads Qwen4's ~20B N-gram table to SSD, freeing ~11–18 GB on a 48 GB Mac), `dflash_enabled: true`, `dflash_draft_model`, and `max_context_window: 65536`.
+   - Merges `~/.omlx/model_settings.json` with `external_engine: "splash"`, `qwen4_ple_ssd_offload: true` (offloads Qwen4's ~20B N-gram table to SSD, freeing ~11–18 GB on a 48 GB Mac), `dflash_enabled: true`, `dflash_draft_model`, and `max_context_window: 131072`.
    - Sets `omlx` as your default `loco` backend (`--default` writes `omlx` to `~/.loco/backend`) and starts/restarts `omlx`.
 
    Pass `--dry-run` to preview every step first, `--skip-download` to update configs without downloading, or `--no-splash` to use oMLX's in-process MLX engine. Then just run:
@@ -497,7 +497,7 @@ Anything else is passed to the harness, for example `loco backend=omlx harness=p
 Or run the helpers by hand:
 
 ```sh
-libexec/load-model <model-id> --context-length 65536
+libexec/load-model <model-id> --context-length 131072
 libexec/run-claude --backend lmstudio --model <model-id>
 libexec/run-pi --backend lmstudio --model <model-id>
 ```
@@ -506,7 +506,7 @@ Pi's context length and thinking levels stay as configured for Qwen, so they may
 
 ## Changing the context length
 
-The default is `65536` (a safe sweet spot for 48 GB Macs). Pass `context=131072` for any session, or change the default in all three places:
+The default is `131072`. Pass `context=65536` for any session where you want a smaller window, or change the default in all three places:
 
 - `libexec/load-model` (and `libexec/start-llama`)
 - `claude-code/settings.json` (`CLAUDE_CODE_MAX_CONTEXT_TOKENS`)

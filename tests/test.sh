@@ -39,8 +39,8 @@ jq -e '.disableBundledSkills == true' "$repository/claude-code/settings.json" >/
 echo "ok: claude code bundled skills off"
 jq -e '.env.DISABLE_NON_ESSENTIAL_MODEL_CALLS == "1" and .env.CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION == "false"' "$repository/claude-code/settings.json" >/dev/null || { echo "FAIL: claude code disables non-essential model calls and prompt suggestions" >&2; exit 1; }
 echo "ok: claude code disables non-essential model calls and prompt suggestions"
-jq -e '.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS == "65536" and .env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE == "70" and .env.CLAUDE_CODE_EFFORT_LEVEL == "low"' "$repository/claude-code/settings.json" >/dev/null || { echo "FAIL: claude code defaults to 65536 context, 70% autocompact and low effort" >&2; exit 1; }
-echo "ok: claude code defaults to 65536 context, 70% autocompact and low effort"
+jq -e '.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS == "131072" and (.env | has("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE") | not) and .env.CLAUDE_CODE_EFFORT_LEVEL == "low"' "$repository/claude-code/settings.json" >/dev/null || { echo "FAIL: claude code defaults to 131072 context, normal autocompact and low effort" >&2; exit 1; }
+echo "ok: claude code defaults to 131072 context, normal autocompact and low effort"
 
 mkdir -p "$workspace/sync/xdg"
 echo '{"a":"1","b":"1","list":["x"]}' >"$workspace/sync/defaults-1.json"
@@ -183,9 +183,9 @@ compaction_requests() {
   (cd "$workspace/compaction-project" && PATH="$workspace/lms-none:$PATH" CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" -p "call Read with {\"file_path\": \"$workspace/compaction-project/note.txt\"} now and report $1 prompt tokens, $2 of them cached" </dev/null >/dev/null)
   jq -s 'map(select(tostring | contains("create a detailed summary of the conversation so far"))) | length' "$requests"
 }
-[[ $(compaction_requests 60000 0) -gt 0 ]] || { echo "FAIL: claude code compacts a conversation that fills the context" >&2; exit 1; }
+[[ $(compaction_requests 120000 0) -gt 0 ]] || { echo "FAIL: claude code compacts a conversation that fills the context" >&2; exit 1; }
 echo "ok: claude code compacts a conversation that fills the context"
-[[ $(compaction_requests 25000 20000) == 0 ]] || { echo "FAIL: claude code counts lm studio's cached tokens once, so a half-full context isn't compacted" >&2; exit 1; }
+[[ $(compaction_requests 70000 60000) == 0 ]] || { echo "FAIL: claude code counts lm studio's cached tokens once, so a half-full context isn't compacted" >&2; exit 1; }
 echo "ok: claude code counts lm studio's cached tokens once, so a half-full context isn't compacted"
 LOCO_PERF_LOG="$workspace/perf.jsonl" node "$repository/libexec/count-cached-tokens-once" http://127.0.0.1:1234 $$ >"$workspace/relay-port" &
 until [[ -s $workspace/relay-port ]]; do sleep 0.1; done
@@ -384,8 +384,8 @@ assumed_context_length() {
 }
 [[ $(assumed_context_length) == 60928 ]] || { echo "FAIL: claude code assumes the loaded context length: $(assumed_context_length)" >&2; exit 1; }
 echo "ok: claude code assumes the loaded context length"
-[[ $(assumed_context_length --model other/not-loaded) == unset && $(jq -r '.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS' "$LOCO_HOME/claude-code/settings.json") == 65536 ]] || { echo "FAIL: claude code falls back to the configured context length: $(assumed_context_length --model other/not-loaded)" >&2; exit 1; }
-[[ $(assumed_context_length --context-length 131072) == 131072 ]] || { echo "FAIL: claude code honors explicit --context-length" >&2; exit 1; }
+[[ $(assumed_context_length --model other/not-loaded) == unset && $(jq -r '.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS' "$LOCO_HOME/claude-code/settings.json") == 131072 ]] || { echo "FAIL: claude code falls back to the configured context length: $(assumed_context_length --model other/not-loaded)" >&2; exit 1; }
+[[ $(assumed_context_length --context-length 65536) == 65536 ]] || { echo "FAIL: claude code honors explicit --context-length" >&2; exit 1; }
 echo "ok: claude code honors explicit --context-length"
 PATH="$workspace/claude-stub:$PATH" "$repository/libexec/run-claude" --model other/not-loaded --fast-model qwen/fast-4b
 jq -e '.model == "other/not-loaded" and .env.ANTHROPIC_DEFAULT_HAIKU_MODEL == "qwen/fast-4b" and .env.CLAUDE_CODE_SUBAGENT_MODEL == "qwen/fast-4b"' "$workspace/claude-settings.json" >/dev/null || { echo "FAIL: claude code routes haiku and subagents to fast-model" >&2; exit 1; }
@@ -668,13 +668,13 @@ printf '#!/bin/sh\necho "$@" >>"%s"\n' "$workspace/lms.log" >"$workspace/stubs/l
 chmod +x "$workspace/stubs/lms"
 : >"$requests"
 PATH="$workspace/stubs:$PATH" "$repository/libexec/load-model" "$other_model"
-expect 'any(.path == "/api/v1/models/load" and .body.model == "google/gemma-other" and .body.context_length == 65536 and .body.flash_attention == true and .body.offload_kv_cache_to_gpu == true and .body.eval_batch_size == 2048)' "load-model loads via LM Studio v1 REST API with Flash Attention and GPU KV offload"
+expect 'any(.path == "/api/v1/models/load" and .body.model == "google/gemma-other" and .body.context_length == 131072 and .body.flash_attention == true and .body.offload_kv_cache_to_gpu == true and .body.eval_batch_size == 2048)' "load-model loads via LM Studio v1 REST API with Flash Attention and GPU KV offload"
 : >"$requests"
-PATH="$workspace/stubs:$PATH" "$repository/libexec/load-model" "$other_model" --context-length 131072
-expect 'any(.path == "/api/v1/models/load" and .body.context_length == 131072)' "load-model honors --context-length"
+PATH="$workspace/stubs:$PATH" "$repository/libexec/load-model" "$other_model" --context-length 65536
+expect 'any(.path == "/api/v1/models/load" and .body.context_length == 65536)' "load-model honors --context-length"
 : >"$workspace/lms.log"
 LOCO_LMS_CLI_LOAD=1 PATH="$workspace/stubs:$PATH" "$repository/libexec/load-model" "$other_model"
-grep -qx "load $other_model --context-length 65536 --gpu max --parallel 1 --identifier $other_model" "$workspace/lms.log" || { echo "FAIL: load-model falls back to lms load" >&2; exit 1; }
+grep -qx "load $other_model --context-length 131072 --gpu max --parallel 1 --identifier $other_model" "$workspace/lms.log" || { echo "FAIL: load-model falls back to lms load" >&2; exit 1; }
 echo "ok: load-model falls back to lms load"
 
 llama_dry=$( "$repository/libexec/start-llama" --dry-run unsloth/Qwen4-35B-A3B-GGUF:UD-IQ4_XS --context-length 65536 )
@@ -715,7 +715,7 @@ if [[ $(uname -s) == Darwin && $(uname -m) == arm64 ]] && command -v brew >/dev/
     && grep -q "hf download RadixArk/Qwen4-35B-A3B-Dflash2 --local-dir $workspace/omlx-home/drafts/Qwen4-35B-A3B-Dflash2" "$workspace/omlx-setup.log" \
     && grep -q "omlx start" "$workspace/omlx-setup.log" || { echo "FAIL: loco setup omlx downloads models and starts omlx:" >&2; cat "$workspace/omlx-setup.log" >&2; exit 1; }
   jq -e --arg models "$workspace/omlx-home/models" --arg cache "$workspace/omlx-home/cache" '.custom_flag == true and .model_dir == $models and .paged_ssd_cache_dir == $cache and .port == 8000' "$workspace/omlx-home/settings.json" >/dev/null || { echo "FAIL: loco setup omlx merges settings.json" >&2; cat "$workspace/omlx-home/settings.json" >&2; exit 1; }
-  jq -e --arg draft "$workspace/omlx-home/drafts/Qwen4-35B-A3B-Dflash2" '.models["existing-model"].temperature == 0.5 and .models["Qwen4-35B-A3B-4bit"] == {trust_remote_code: true, qwen4_ple_ssd_offload: true, max_context_window: 65536, external_engine: "splash", dflash_enabled: true, dflash_draft_model: $draft}' "$workspace/omlx-home/model_settings.json" >/dev/null || { echo "FAIL: loco setup omlx merges model_settings.json" >&2; cat "$workspace/omlx-home/model_settings.json" >&2; exit 1; }
+  jq -e --arg draft "$workspace/omlx-home/drafts/Qwen4-35B-A3B-Dflash2" '.models["existing-model"].temperature == 0.5 and .models["Qwen4-35B-A3B-4bit"] == {trust_remote_code: true, qwen4_ple_ssd_offload: true, max_context_window: 131072, external_engine: "splash", dflash_enabled: true, dflash_draft_model: $draft}' "$workspace/omlx-home/model_settings.json" >/dev/null || { echo "FAIL: loco setup omlx merges model_settings.json" >&2; cat "$workspace/omlx-home/model_settings.json" >&2; exit 1; }
   [[ $(cat "$workspace/omlx-loco/backend") == omlx ]] || { echo "FAIL: loco setup omlx --default writes backend file" >&2; exit 1; }
   echo "ok: loco setup omlx downloads models, merges omlx configs, sets default, and starts omlx"
   mkdir -p "$workspace/fake-lmstudio/qwen/qwen4-35b-a3b" "$workspace/omlx-reuse"

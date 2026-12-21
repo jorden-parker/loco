@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 model=qwen/qwen4-35b-a3b
-context_length=${LOCO_CONTEXT_LENGTH:-65536}
+context_length=${LOCO_CONTEXT_LENGTH:-131072}
 eval_batch_size=${LOCO_LM_STUDIO_BATCH_SIZE:-2048}
 
 positional=0

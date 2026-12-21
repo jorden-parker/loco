@@ -2,7 +2,7 @@
 set -euo pipefail
 
 model=
-context_length=${LOCO_CONTEXT_LENGTH:-65536}
+context_length=${LOCO_CONTEXT_LENGTH:-131072}
 port=${LOCO_LLAMA_PORT:-8080}
 host=${LOCO_LLAMA_HOST:-127.0.0.1}
 draft_model=${LOCO_LLAMA_DRAFT_MODEL:-}

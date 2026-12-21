@@ -9,7 +9,7 @@ start_server=true
 model=
 model_explicit=false
 draft_model=${LOCO_OMLX_DRAFT_MODEL:-RadixArk/Qwen4-35B-A3B-Dflash2}
-context_length=${LOCO_CONTEXT_LENGTH:-65536}
+context_length=${LOCO_CONTEXT_LENGTH:-131072}
 omlx_home=${OMLX_HOME:-$HOME/.omlx}
 custom_model_dir=
 
