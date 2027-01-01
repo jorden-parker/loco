@@ -4,6 +4,7 @@ repository=$(cd "$(dirname "$0")/.." && pwd)
 export LOCO_HOME=${LOCO_HOME:-$HOME/.loco}
 claude_config_directory=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
 "$repository/libexec/share-claude-home" "$claude_config_directory"
+"$repository/libexec/sync-claude-plugins" "$claude_config_directory"
 export CLAUDE_PROJECT_DIR=$PWD
 export LOCO_CLAUDE_MEMORY_DIRECTORY=$("$repository/libexec/claude-memory-directory" "$claude_config_directory")
 backend=lmstudio

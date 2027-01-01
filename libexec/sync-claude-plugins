@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+set -euo pipefail
+claude_config_directory=${1:?usage: sync-claude-plugins <claude-config-directory>}
+loco_config_directory=${LOCO_HOME:-$HOME/.loco}
+loco_claude_home=$loco_config_directory/claude-code
+plugins_config_file=$loco_config_directory/plugins.json
+sync_state_file=$loco_claude_home/.synced-claude-plugins.json
+loco_plugins_dir=$loco_claude_home/plugins
+loco_installed_file=$loco_plugins_dir/installed_plugins.json
+loco_marketplaces_file=$loco_plugins_dir/known_marketplaces.json
+
+read_json() {
+  if [[ -f $1 ]]; then
+    jq -c . "$1" 2>/dev/null || printf '%s\n' "$2"
+  else
+    printf '%s\n' "$2"
+  fi
+}
+
+config=$(read_json "$plugins_config_file" '{}')
+prev_state=$(read_json "$sync_state_file" '{}')
+
+has_config=$(jq -r '(.sync == true) or ((.plugins // {} | if type == "object" then length else 0 end) > 0)' <<<"$config")
+had_synced=$(jq -r '((.syncedPluginIds // [] | length) > 0) or ((.syncedMarketplaces // [] | length) > 0) or ((.enabledPlugins // {} | length) > 0)' <<<"$prev_state")
+
+if [[ $has_config != true && $had_synced != true ]]; then
+  rm -f "$sync_state_file"
+  exit 0
+fi
+
+claude_settings=$(read_json "$claude_config_directory/settings.json" '{}')
+claude_installed=$(read_json "$claude_config_directory/plugins/installed_plugins.json" '{"version":2,"plugins":{}}')
+claude_marketplaces=$(read_json "$claude_config_directory/plugins/known_marketplaces.json" '{}')
+loco_installed=$(read_json "$loco_installed_file" '{"version":2,"plugins":{}}')
+loco_marketplaces=$(read_json "$loco_marketplaces_file" '{}')
+
+result=$(jq -n \
+  --argjson config "$config" \
+  --argjson prev "$prev_state" \
+  --argjson claude_settings "$claude_settings" \
+  --argjson claude_installed "$claude_installed" \
+  --argjson claude_marketplaces "$claude_marketplaces" \
+  --argjson loco_installed "$loco_installed" \
+  --argjson loco_marketplaces "$loco_marketplaces" '
+  ($config.sync == true) as $sync_all
+  | ($config.plugins // {} | if type == "object" then with_entries(select(.value | type == "boolean")) else {} end) as $overrides
+  | ($claude_settings.enabledPlugins // {} | if type == "object" then . else {} end) as $claude_enabled
+  | ($claude_settings.extraKnownMarketplaces // {} | if type == "object" then . else {} end) as $claude_extra_markets
+  | ($claude_installed.plugins // {} | if type == "object" then . else {} end) as $claude_plugins
+  | ($prev.syncedPluginIds // [] | if type == "array" then . else [] end) as $prev_synced_ids
+  | ($prev.syncedMarketplaces // [] | if type == "array" then . else [] end) as $prev_synced_markets
+  | ($loco_installed.plugins // {} | if type == "object" then . else {} end) as $loco_plugins
+  | (if $sync_all then ($claude_enabled | with_entries(select(.value == true))) else {} end) as $base_enabled
+  | ($base_enabled + $overrides) as $enabled_plugins
+  | ($enabled_plugins | to_entries | map(.key as $k | select(.value == true and ($claude_plugins | has($k))) | $k)) as $wanted_ids
+  | (reduce $prev_synced_ids[] as $id ($loco_plugins; del(.[$id]))) as $loco_own_plugins
+  | ($wanted_ids | map(. as $id | select(($loco_own_plugins | has($id)) | not))) as $new_synced_ids
+  | (reduce $new_synced_ids[] as $id ($loco_own_plugins; .[$id] = $claude_plugins[$id])) as $next_loco_plugins
+  | ($new_synced_ids | map(select(contains("@")) | split("@")[-1]) | unique) as $needed_markets
+  | (reduce $prev_synced_markets[] as $m ($loco_marketplaces; del(.[$m]))) as $loco_own_markets
+  | ($needed_markets | map(. as $m | select(($claude_marketplaces | has($m)) and (($loco_own_markets | has($m)) | not)))) as $new_synced_markets
+  | (reduce $new_synced_markets[] as $m ($loco_own_markets; .[$m] = $claude_marketplaces[$m])) as $next_loco_markets
+  | ($needed_markets | reduce .[] as $m ({}; if ($claude_extra_markets | has($m)) then .[$m] = $claude_extra_markets[$m] else . end)) as $extra_markets
+  | {
+      state: {
+        enabledPlugins: $enabled_plugins,
+        extraKnownMarketplaces: $extra_markets,
+        syncedPluginIds: $new_synced_ids,
+        syncedMarketplaces: $new_synced_markets
+      },
+      installed: ($loco_installed + {version: ($loco_installed.version // $claude_installed.version // 2), plugins: $next_loco_plugins}),
+      marketplaces: $next_loco_markets,
+      writeInstalled: (($new_synced_ids | length) > 0 or ($prev_synced_ids | length) > 0),
+      writeMarketplaces: (($new_synced_markets | length) > 0 or ($prev_synced_markets | length) > 0),
+      keepState: (($enabled_plugins | length) > 0 or ($new_synced_ids | length) > 0 or ($new_synced_markets | length) > 0)
+    }
+')
+
+mkdir -p "$loco_claude_home"
+
+if [[ $(jq -r '.writeInstalled' <<<"$result") == true ]]; then
+  mkdir -p "$loco_plugins_dir"
+  jq '.installed' <<<"$result" >"$loco_installed_file.new"
+  mv "$loco_installed_file.new" "$loco_installed_file"
+fi
+
+if [[ $(jq -r '.writeMarketplaces' <<<"$result") == true ]]; then
+  mkdir -p "$loco_plugins_dir"
+  jq '.marketplaces' <<<"$result" >"$loco_marketplaces_file.new"
+  mv "$loco_marketplaces_file.new" "$loco_marketplaces_file"
+fi
+
+if [[ $(jq -r '.keepState' <<<"$result") == true ]]; then
+  jq '.state' <<<"$result" >"$sync_state_file.new"
+  mv "$sync_state_file.new" "$sync_state_file"
+else
+  rm -f "$sync_state_file"
+fi

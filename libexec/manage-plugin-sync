@@ -1,0 +1,150 @@
+#!/usr/bin/env bash
+set -euo pipefail
+repository=$(cd "$(dirname "$0")/.." && pwd)
+loco_config_directory=${LOCO_HOME:-$HOME/.loco}
+claude_config_directory=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
+plugins_config_file=$loco_config_directory/plugins.json
+
+read_json() {
+  if [[ -f $1 ]]; then
+    jq -c . "$1" 2>/dev/null || printf '%s\n' "$2"
+  else
+    printf '%s\n' "$2"
+  fi
+}
+
+write_config() {
+  local content=$1
+  mkdir -p "$loco_config_directory"
+  printf '%s\n' "$content" >"$plugins_config_file.new"
+  mv "$plugins_config_file.new" "$plugins_config_file"
+}
+
+resolve_plugin_id() {
+  local query=$1
+  if [[ $query == *@* ]]; then
+    printf '%s\n' "$query"
+    return 0
+  fi
+  local claude_settings claude_installed config matches count
+  claude_settings=$(read_json "$claude_config_directory/settings.json" '{}')
+  claude_installed=$(read_json "$claude_config_directory/plugins/installed_plugins.json" '{"plugins":{}}')
+  config=$(read_json "$plugins_config_file" '{}')
+  matches=$(jq -rn \
+    --arg query "$query" \
+    --argjson settings "$claude_settings" \
+    --argjson installed "$claude_installed" \
+    --argjson config "$config" '
+    (
+      ($settings.enabledPlugins // {} | if type == "object" then keys else [] end)
+      + ($installed.plugins // {} | if type == "object" then keys else [] end)
+      + ($config.plugins // {} | if type == "object" then keys else [] end)
+    )
+    | unique
+    | map(select(. == $query or startswith($query + "@")))
+    | .[]
+  ')
+  if [[ -z $matches ]]; then
+    echo "loco: no Claude plugin matching '$query' found; pass the full <plugin>@<marketplace> id" >&2
+    exit 2
+  fi
+  count=$(wc -l <<<"$matches" | tr -d '[:space:]')
+  if [[ $count -gt 1 ]]; then
+    echo "loco: '$query' matches multiple plugins; specify one:" >&2
+    sed 's/^/  /' <<<"$matches" >&2
+    exit 2
+  fi
+  printf '%s\n' "$matches"
+}
+
+print_status() {
+  local config claude_settings claude_installed sync_state
+  config=$(read_json "$plugins_config_file" '{}')
+  claude_settings=$(read_json "$claude_config_directory/settings.json" '{}')
+  claude_installed=$(read_json "$claude_config_directory/plugins/installed_plugins.json" '{"plugins":{}}')
+  sync_state=$(jq -r 'if .sync == true then "on" else "off" end' <<<"$config")
+  echo "Claude plugin sync: $sync_state ($plugins_config_file)"
+  jq -rn \
+    --argjson config "$config" \
+    --argjson settings "$claude_settings" \
+    --argjson installed "$claude_installed" '
+    ($config.sync == true) as $sync_all
+    | ($config.plugins // {} | if type == "object" then with_entries(select(.value | type == "boolean")) else {} end) as $overrides
+    | ($settings.enabledPlugins // {} | if type == "object" then . else {} end) as $claude_enabled
+    | ($installed.plugins // {} | if type == "object" then . else {} end) as $claude_plugins
+    | (($claude_enabled | keys) + ($claude_plugins | keys) + ($overrides | keys) | unique) as $all_ids
+    | if ($all_ids | length) == 0 then empty
+      else
+        $all_ids[] as $id
+        | (if ($overrides | has($id)) then
+             if $overrides[$id] then "enabled (override)" else "disabled (override)" end
+           elif $sync_all and $claude_enabled[$id] == true then
+             "enabled (synced)"
+           elif $claude_enabled[$id] == true then
+             "not synced (enabled in claude)"
+           else
+             "disabled"
+           end) as $status
+        | "  \($id)  \($status)"
+      end
+  '
+}
+
+usage() {
+  echo "usage: loco plugin sync [on|off|status|enable <plugin>|disable <plugin>|reset <plugin>]" >&2
+  exit 2
+}
+
+action=${1:-status}
+case $action in
+  status)
+    [[ $# -le 1 ]] || usage
+    print_status
+    ;;
+  on)
+    [[ $# -eq 1 ]] || usage
+    config=$(read_json "$plugins_config_file" '{}')
+    updated=$(jq '{sync: true, plugins: (.plugins // {} | if type == "object" then . else {} end)}' <<<"$config")
+    write_config "$updated"
+    "$repository/libexec/sync-claude-plugins" "$claude_config_directory"
+    print_status
+    ;;
+  off)
+    [[ $# -eq 1 ]] || usage
+    config=$(read_json "$plugins_config_file" '{}')
+    updated=$(jq '{sync: false, plugins: (.plugins // {} | if type == "object" then . else {} end)}' <<<"$config")
+    write_config "$updated"
+    "$repository/libexec/sync-claude-plugins" "$claude_config_directory"
+    print_status
+    ;;
+  enable)
+    [[ $# -eq 2 ]] || usage
+    plugin_id=$(resolve_plugin_id "$2")
+    config=$(read_json "$plugins_config_file" '{}')
+    updated=$(jq --arg id "$plugin_id" '{sync: (.sync == true), plugins: ((.plugins // {} | if type == "object" then . else {} end) + {($id): true})}' <<<"$config")
+    write_config "$updated"
+    "$repository/libexec/sync-claude-plugins" "$claude_config_directory"
+    echo "enabled $plugin_id in loco ($plugins_config_file)"
+    ;;
+  disable)
+    [[ $# -eq 2 ]] || usage
+    plugin_id=$(resolve_plugin_id "$2")
+    config=$(read_json "$plugins_config_file" '{}')
+    updated=$(jq --arg id "$plugin_id" '{sync: (.sync == true), plugins: ((.plugins // {} | if type == "object" then . else {} end) + {($id): false})}' <<<"$config")
+    write_config "$updated"
+    "$repository/libexec/sync-claude-plugins" "$claude_config_directory"
+    echo "disabled $plugin_id in loco ($plugins_config_file)"
+    ;;
+  reset)
+    [[ $# -eq 2 ]] || usage
+    plugin_id=$(resolve_plugin_id "$2")
+    config=$(read_json "$plugins_config_file" '{}')
+    updated=$(jq --arg id "$plugin_id" '{sync: (.sync == true), plugins: ((.plugins // {} | if type == "object" then . else {} end) | del(.[$id]))}' <<<"$config")
+    write_config "$updated"
+    "$repository/libexec/sync-claude-plugins" "$claude_config_directory"
+    echo "reset $plugin_id override in loco ($plugins_config_file)"
+    ;;
+  *)
+    usage
+    ;;
+esac

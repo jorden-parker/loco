@@ -110,7 +110,7 @@ Some companies give Claude Code a `refresh-env.sh` PreToolUse hook that writes a
 
 ### Plugins
 
-`loco` keeps its own marketplaces and plugins in `~/.loco/claude-code/plugins`, so the ones registered for plain `claude` don't appear in it. To give `loco` its own:
+`loco` keeps its own marketplaces and plugins in `~/.loco/claude-code/plugins`, so the ones registered for plain `claude` don't appear in it by default. To give `loco` its own:
 
 ```sh
 loco marketplace add <source>
@@ -118,6 +118,30 @@ loco plugin install <plugin>@<marketplace>
 ```
 
 `loco plugin` also takes `update`, `uninstall`, `enable` and `disable`, and `loco marketplace` takes `update` and `remove`. To get a plugin's latest version, run `loco marketplace update` (one name, or all of them without a name), then `loco plugin update <plugin>@<marketplace>`, and restart `loco`. These commands record the plugin in `~/.loco/claude-code/.claude/settings.local.json`, so plain `claude` doesn't load it. Marketplaces and plugins your organization sets in managed settings still appear in both.
+
+To keep `loco`'s plugins synced with plain `claude`'s instead (both Claude Code and Pi sessions), turn on plugin sync:
+
+```sh
+loco plugin sync on                     # mirror claude's enabled plugins on every launch
+loco plugin sync off                    # stop syncing and remove synced entries from loco
+loco plugin sync status                 # show sync state and per-plugin overrides
+loco plugin sync disable <plugin>       # exclude a specific claude plugin in loco
+loco plugin sync enable <plugin>        # include a specific claude plugin even when sync is off
+loco plugin sync reset <plugin>         # remove a per-plugin override
+```
+
+These commands write `~/.loco/plugins.json`, which you can also edit directly:
+
+```json
+{
+  "sync": true,
+  "plugins": {
+    "some-plugin@marketplace": false
+  }
+}
+```
+
+Synced plugins are resolved straight from `~/.claude/plugins` on every `loco` launch, so installs, updates and removals in plain `claude` show up automatically without touching plugins installed with `loco plugin install`.
 
 A `loco harness=pi` session loads these plugins too, as far as Pi can: see [What Pi loads from Claude Code](#what-pi-loads-from-claude-code).
 
@@ -152,7 +176,7 @@ In print mode (`-p`) there is no one to ask, so those tool calls are blocked. Th
 
 - **Instructions:** the `CLAUDE.md` in loco's Claude Code home, which is your `~/.claude/CLAUDE.md` unless you gave loco its own. Pi reads a project's `CLAUDE.md` and `AGENTS.md` by itself.
 - **Skills and commands:** the ones in loco's Claude Code home (`skills` and `commands`, your `~/.claude` ones unless you gave loco its own), and the project's own in `.claude/skills` and `.claude/commands`. Run a skill with `/skill:<name>` and a command with `/<name>`. The project's are left out when you decline Pi's project trust or start with `--no-approve`.
-- **Plugins:** the plugins a `loco` Claude Code session loads: the ones installed with `loco plugin install`, and Claude Code's own if `enabledPlugins` is listed in `~/.loco/kept-user-settings.json`. Pi gets each plugin's skills and commands under the plugin's name: the skill `save` of a plugin `notes` is `/skill:notes-save`, where Claude Code has `/notes:save`. A name that already starts with the plugin's name stays as it is. `${CLAUDE_PLUGIN_ROOT}`, `${CLAUDE_PLUGIN_DATA}` and `${CLAUDE_SKILL_DIR}` are filled in, so a skill can run the plugin's scripts, and `CLAUDE_PROJECT_DIR` is set to the folder Pi started in for the commands it runs. The filled-in copies are written to `~/.loco/pi/claude-code-plugins` each time Pi starts.
+- **Plugins:** the plugins a `loco` Claude Code session loads: the ones installed with `loco plugin install`, the ones synced from Claude Code via `~/.loco/plugins.json` (`loco plugin sync`), and Claude Code's own if `enabledPlugins` is listed in `~/.loco/kept-user-settings.json`. Pi gets each plugin's skills and commands under the plugin's name: the skill `save` of a plugin `notes` is `/skill:notes-save`, where Claude Code has `/notes:save`. A name that already starts with the plugin's name stays as it is. `${CLAUDE_PLUGIN_ROOT}`, `${CLAUDE_PLUGIN_DATA}` and `${CLAUDE_SKILL_DIR}` are filled in, so a skill can run the plugin's scripts, and `CLAUDE_PROJECT_DIR` is set to the folder Pi started in for the commands it runs. The filled-in copies are written to `~/.loco/pi/claude-code-plugins` each time Pi starts.
 - **Session-start hooks:** each plugin's `SessionStart` command hooks run when a Pi session starts, is resumed or is cleared with `/new`. They get Claude Code's hook input on stdin, with `CLAUDE_PLUGIN_ROOT`, `CLAUDE_PLUGIN_DATA` and `CLAUDE_PROJECT_DIR` set. What they print, or return as `additionalContext`, is added to the system prompt, and Pi waits for them before the first reply. A hook that fails or runs past its timeout adds nothing. A plugin's own options (`CLAUDE_PLUGIN_OPTION_…`) and `CLAUDE_ENV_FILE` are not set.
 - **Memory:** the system prompt names the project's Claude Code memory folder, shows its `MEMORY.md`, and says how to save a memory in Claude Code's file format. It is the folder a `loco` Claude Code session uses, so both harnesses read and write the same memories.
 

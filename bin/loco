@@ -38,12 +38,13 @@ case ${1:-} in
     ;;
   plugin)
     case ${2:-} in
+      sync) exec "$libexec_directory/manage-plugin-sync" "${@:3}" ;;
       update | uninstall)
         claude_plugin_copy_sessions_load "${@:2}"
         claude_plugin "${@:2}" --scope local
         ;;
       install | enable | disable) claude_plugin "${@:2}" --scope local ;;
-      *) echo "usage: loco plugin install|update|uninstall|enable|disable <plugin>[@<marketplace>]" >&2; exit 2 ;;
+      *) echo "usage: loco plugin install|update|uninstall|enable|disable <plugin>[@<marketplace>] | loco plugin sync [on|off|status|enable|disable|reset]" >&2; exit 2 ;;
     esac
     ;;
   marketplace)

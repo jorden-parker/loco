@@ -62,7 +62,14 @@ _loco_candidates() {
           fi
           return
           ;;
-        plugin) (( ${#before} == 1 )) && reply=(install update uninstall enable disable); return ;;
+        plugin)
+          if (( ${#before} == 1 )); then
+            reply=(install update uninstall enable disable sync)
+          elif [[ ${before[2]:-} == sync && ${#before} == 2 ]]; then
+            reply=(on off status enable disable reset)
+          fi
+          return
+          ;;
         marketplace) (( ${#before} == 1 )) && reply=(add update remove); return ;;
       esac
       local key

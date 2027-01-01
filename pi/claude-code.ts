@@ -49,8 +49,10 @@ function entriesOf(folder: string): string[] {
 function pluginsOfLocoSessions(): Plugin[] {
   const keptSettingNames = readJson(join(locoHome, "kept-user-settings.json"));
   const keepsClaudeCodePlugins = Array.isArray(keptSettingNames) && keptSettingNames.includes("enabledPlugins");
+  const syncedPlugins = readJson(join(locoClaudeHome, ".synced-claude-plugins.json")).enabledPlugins;
   const enabledById: Record<string, unknown> = {
     ...(keepsClaudeCodePlugins ? readJson(join(claudeHome, "settings.json")).enabledPlugins : {}),
+    ...(syncedPlugins && typeof syncedPlugins === "object" ? syncedPlugins : {}),
     ...readJson(join(locoClaudeHome, "settings.json")).enabledPlugins,
     ...readJson(join(locoClaudeHome, ".claude", "settings.local.json")).enabledPlugins,
   };

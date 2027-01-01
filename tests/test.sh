@@ -244,6 +244,28 @@ CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/loco" marketplace remove 
 CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" -p "hello" </dev/null >/dev/null
 expect 'map(select(.path == "/v1/messages")) | length > 0 and all(tostring | contains("loco-skill") | not)' "loco plugin uninstall removes the plugin"
 
+CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/loco" plugin sync on >/dev/null
+jq -e '.sync == true' "$LOCO_HOME/plugins.json" >/dev/null || { echo "FAIL: loco plugin sync on writes plugins.json" >&2; exit 1; }
+: >"$requests"
+CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" -p "hello" </dev/null >/dev/null
+expect 'map(select(.path == "/v1/messages")) | length > 0 and all(tostring | contains("workplace-skill"))' "loco plugin sync on loads claude code's plugins"
+CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/loco" plugin sync disable workplace-tool >/dev/null
+jq -e '.plugins["workplace-tool@workplace"] == false' "$LOCO_HOME/plugins.json" >/dev/null || { echo "FAIL: loco plugin sync disable resolves short name" >&2; exit 1; }
+: >"$requests"
+CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" -p "hello" </dev/null >/dev/null
+expect 'map(select(.path == "/v1/messages")) | length > 0 and all(tostring | contains("workplace-skill") | not)' "loco plugin sync disable excludes a synced plugin"
+CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/loco" plugin sync reset workplace-tool >/dev/null
+CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/loco" plugin sync off >/dev/null
+: >"$requests"
+CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" -p "hello" </dev/null >/dev/null
+expect 'map(select(.path == "/v1/messages")) | length > 0 and all(tostring | contains("workplace-skill") | not)' "loco plugin sync off stops syncing claude code's plugins"
+CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/loco" plugin sync enable workplace-tool >/dev/null
+: >"$requests"
+CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" -p "hello" </dev/null >/dev/null
+expect 'map(select(.path == "/v1/messages")) | length > 0 and all(tostring | contains("workplace-skill"))' "loco plugin sync enable syncs a chosen plugin even when global sync is off"
+CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/loco" plugin sync reset workplace-tool >/dev/null
+rm -f "$LOCO_HOME/plugins.json"
+
 git_marketplace="$workspace/git-marketplace"
 mkdir -p "$git_marketplace/.claude-plugin" "$git_marketplace/git-tool/.claude-plugin" "$git_marketplace/git-tool/skills/git-skill"
 echo '{"name":"git-market","owner":{"name":"test"},"plugins":[{"name":"git-tool","source":"./git-tool","description":"test"}]}' >"$git_marketplace/.claude-plugin/marketplace.json"
@@ -650,6 +672,14 @@ expect 'any(tostring | contains("plugin-reference-marker"))' "pi reads a plugin 
 echo '["enabledPlugins"]' >"$pi_shared/loco/kept-user-settings.json"
 shared_pi_session "hello"
 expect 'all(tostring | contains("A claude-only skill marker."))' "pi loads the plugins loco keeps from claude code"
+rm -f "$pi_shared/loco/kept-user-settings.json"
+in_pi_shared_homes "$repository/bin/loco" plugin sync on >/dev/null
+shared_pi_session "hello"
+expect 'all(tostring | contains("A claude-only skill marker."))' "pi loads claude code's plugins when plugin sync is on"
+in_pi_shared_homes "$repository/bin/loco" plugin sync disable claude-only >/dev/null
+shared_pi_session "hello"
+expect 'all(tostring | contains("A claude-only skill marker.") | not)' "pi excludes a claude code plugin disabled in plugins.json"
+in_pi_shared_homes "$repository/bin/loco" plugin sync off >/dev/null
 echo "{\"autoMemoryDirectory\":\"$pi_shared/custom-memory\"}" >"$pi_shared/claude/settings.json"
 shared_pi_session "call write with {\"path\": \"$pi_shared/custom-memory/note.md\", \"content\": \"a memory\"} now"
 [[ -f $pi_shared/custom-memory/note.md ]] || { echo "FAIL: pi writes to claude code's own memory folder without asking" >&2; exit 1; }
@@ -887,7 +917,8 @@ check_completion() {
   echo "ok: completes '$*'"
 }
 check_completion "backend= model= fast-model= context= harness= thinking= mockup=|install update uninstall plugin marketplace setup tune llama" loco ""
-check_completion "|install update uninstall enable disable" loco plugin ""
+check_completion "|install update uninstall enable disable sync" loco plugin ""
+check_completion "|on off status enable disable reset" loco plugin sync ""
 check_completion "|add update remove" loco marketplace ""
 check_completion "|omlx" loco setup ""
 check_completion "|--default --dry-run --skip-download --no-splash --no-start" loco setup omlx ""
