@@ -197,6 +197,16 @@ echo "ok: the relay logs perf metrics when LOCO_PERF_LOG is set"
 : >"$requests"
 curl -s "http://127.0.0.1:$(cat "$workspace/relay-port")/v1/messages" -H 'content-type: application/json' -d "{\"model\": \"$model\", \"stream\": false, \"messages\": [{\"role\": \"user\", \"content\": \"turn 1\"}, {\"role\": \"assistant\", \"content\": [{\"type\": \"thinking\", \"thinking\": \"old thought\"}, {\"type\": \"text\", \"text\": \"answer\"}]}, {\"role\": \"system\", \"content\": \"mid-session reminder\"}]}" >/dev/null
 expect 'any(.path == "/v1/messages" and (.body.messages[1].content | map(.type)) == ["text"] and .body.messages[2].role == "user" and .body.messages[2].content == "mid-session reminder")' "the relay strips historical thinking blocks and rewrites mid-conversation system role to user"
+perf_lines_before=$(wc -l <"$workspace/perf.jsonl" | tr -d ' ')
+curl -s "http://127.0.0.1:$(cat "$workspace/relay-port")/v1/messages/count_tokens" -H 'content-type: application/json' -d "{\"model\": \"$model\", \"messages\": [{\"role\": \"user\", \"content\": \"hi\"}]}" >/dev/null
+perf_lines_after=$(wc -l <"$workspace/perf.jsonl" | tr -d ' ')
+[[ $perf_lines_before == "$perf_lines_after" ]] || { echo "FAIL: the relay does not log count_tokens requests to perf log" >&2; exit 1; }
+echo "ok: the relay does not log count_tokens requests to perf log"
+node "$repository/libexec/count-cached-tokens-once" http://127.0.0.1:1234 $$ --no-token-adjust >"$workspace/relay-no-adjust-port" &
+until [[ -s $workspace/relay-no-adjust-port ]]; do sleep 0.1; done
+native_usage=$(curl -s "http://127.0.0.1:$(cat "$workspace/relay-no-adjust-port")/v1/messages" -H 'content-type: application/json' -d "{\"model\": \"$model\", \"stream\": false, \"messages\": [{\"role\": \"user\", \"content\": \"report 70000 prompt tokens, 60000 of them cached\"}]}" | jq -c '.usage | [.input_tokens, .cache_read_input_tokens]')
+[[ $native_usage == "[70000,60000]" ]] || { echo "FAIL: --no-token-adjust leaves native token counts untouched: $native_usage" >&2; exit 1; }
+echo "ok: --no-token-adjust leaves native token counts untouched"
 
 jq '.env.NODE_AUTH_TOKEN = "from-user-settings"' "$workspace/claude/settings.json" >"$workspace/user-settings.json"
 mv "$workspace/user-settings.json" "$workspace/claude/settings.json"
@@ -305,9 +315,14 @@ expect 'map(select(.path == "/v1/messages")) | length > 0 and any(tostring | con
 : >"$requests"
 reply=$(CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" --thinking off -p "hello" </dev/null)
 grep -q stub-reply <<<"$reply"
-expect 'map(select(.path == "/v1/messages")) | length > 0 and all(.body.thinking == null and .body.output_config.effort == null)' "claude code thinking off sends no thinking or effort"
+expect 'map(select(.path == "/v1/messages")) | length > 0 and all(.body.thinking.type == "disabled" and .body.output_config.effort == null)' "claude code thinking off explicitly disables thinking via the relay"
 
-for level in low high xhigh; do
+: >"$requests"
+reply=$(CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" --thinking=low -p "hello" </dev/null)
+grep -q stub-reply <<<"$reply"
+expect 'map(select(.path == "/v1/messages")) | length > 0 and all(.body.thinking.type == "enabled" and .body.thinking.budget_tokens == 1024 and .body.output_config.effort == "low")' "claude code thinking low caps thinking budget via the relay"
+
+for level in high xhigh; do
   : >"$requests"
   reply=$(CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" --thinking="$level" -p "hello" </dev/null)
   grep -q stub-reply <<<"$reply"
@@ -394,11 +409,14 @@ PATH="$workspace/claude-stub:$PATH" "$repository/libexec/run-claude" --model oth
 jq -e '.model == "other/not-loaded" and .env.ANTHROPIC_DEFAULT_HAIKU_MODEL == "qwen/fast-4b" and .env.CLAUDE_CODE_SUBAGENT_MODEL == "qwen/fast-4b"' "$workspace/claude-settings.json" >/dev/null || { echo "FAIL: claude code routes haiku and subagents to fast-model" >&2; exit 1; }
 echo "ok: claude code routes haiku and subagents to fast-model"
 PATH="$workspace/claude-stub:$PATH" "$repository/libexec/run-claude" --backend omlx --base-url http://127.0.0.1:8000 --model mlx-community/Qwen4-35B-A3B-4bit
-jq -e '.env.ANTHROPIC_BASE_URL == "http://127.0.0.1:8000" and .env.ANTHROPIC_AUTH_TOKEN == "omlx"' "$workspace/claude-settings.json" >/dev/null || { echo "FAIL: claude code talks directly to omlx without the lm studio relay" >&2; exit 1; }
-echo "ok: claude code talks directly to omlx without the lm studio relay"
+jq -e '(.env.ANTHROPIC_BASE_URL | test("^http://127\\.0\\.0\\.1:[0-9]+$")) and .env.ANTHROPIC_AUTH_TOKEN == "omlx"' "$workspace/claude-settings.json" >/dev/null || { echo "FAIL: claude code routes omlx through the cache/thinking relay" >&2; exit 1; }
+echo "ok: claude code routes omlx through the cache/thinking relay"
 PATH="$workspace/claude-stub:$PATH" "$repository/libexec/run-claude" --backend llama --base-url http://127.0.0.1:8080 --model qwen/qwen4-35b-a3b
-jq -e '.env.ANTHROPIC_BASE_URL == "http://127.0.0.1:8080" and .env.ANTHROPIC_AUTH_TOKEN == "llama"' "$workspace/claude-settings.json" >/dev/null || { echo "FAIL: claude code talks directly to llama-server without the lm studio relay" >&2; exit 1; }
-echo "ok: claude code talks directly to llama-server without the lm studio relay"
+jq -e '(.env.ANTHROPIC_BASE_URL | test("^http://127\\.0\\.0\\.1:[0-9]+$")) and .env.ANTHROPIC_AUTH_TOKEN == "llama"' "$workspace/claude-settings.json" >/dev/null || { echo "FAIL: claude code routes llama-server through the cache/thinking relay" >&2; exit 1; }
+echo "ok: claude code routes llama-server through the cache/thinking relay"
+PATH="$workspace/no-node-bin:$workspace/claude-stub:/usr/bin:/bin" "$repository/libexec/run-claude" --backend omlx --base-url http://127.0.0.1:8000 --model mlx-community/Qwen4-35B-A3B-4bit
+jq -e '.env.ANTHROPIC_BASE_URL == "http://127.0.0.1:8000" and .env.ANTHROPIC_AUTH_TOKEN == "omlx"' "$workspace/claude-settings.json" >/dev/null || { echo "FAIL: omlx falls back directly when node is missing" >&2; exit 1; }
+echo "ok: omlx falls back directly when node is missing"
 PATH="$workspace/lms-loaded:$workspace/claude-stub:$PATH" "$repository/libexec/run-claude" --model other/not-loaded
 jq -e '.model == "other/not-loaded" and .availableModels == ["other/not-loaded"] and .env.CLAUDE_CODE_SUBAGENT_MODEL == "other/not-loaded"' "$workspace/claude-settings.json" >/dev/null || { echo "FAIL: claude code uses the chosen model:" >&2; cat "$workspace/claude-settings.json" >&2; exit 1; }
 echo "ok: claude code uses the chosen model"
@@ -433,12 +451,20 @@ rm "$workspace/kept/xdg/loco/kept-mcp-servers.json"
 registry_env_file="$workspace/kept/claude-env-file.sh"
 : >"$registry_env_file"
 jq -r '.hooks.SessionStart[].hooks[].command, .hooks.CwdChanged[].hooks[].command' "$workspace/claude-settings.json" | while IFS= read -r hook_command; do CLAUDE_ENV_FILE="$registry_env_file" sh -c "$hook_command"; done
+[[ $(grep -c '# loco:export-registry-tokens' "$registry_env_file") == 1 ]] || { echo "FAIL: export-registry-tokens deduplicates across SessionStart and CwdChanged" >&2; exit 1; }
+echo "ok: export-registry-tokens deduplicates across SessionStart and CwdChanged"
 registry_env() { env -i bash -c "source '$registry_env_file'; echo \"\${NODE_AUTH_TOKEN:-unset} \${UV_INDEX_CODEARTIFACT_PASSWORD:-unset} \${ANTHROPIC_BASE_URL:-unset}\""; }
 first_registry_env=$(registry_env)
 jq '.env += {NODE_AUTH_TOKEN: "refreshed token", UV_INDEX_CODEARTIFACT_PASSWORD: "it'\''s new", ANTHROPIC_BASE_URL: "https://anthropic.example"}' "$workspace/kept/claude/settings.json" >"$workspace/kept/refreshed.json"
 mv "$workspace/kept/refreshed.json" "$workspace/kept/claude/settings.json"
 [[ $first_registry_env == "from-user-settings unset unset" && $(registry_env) == "refreshed token it's new unset" ]] || { echo "FAIL: bash commands get claude code's current registry tokens: $first_registry_env / $(registry_env)" >&2; exit 1; }
 echo "ok: bash commands get claude code's current registry tokens"
+
+mkdir -p "$workspace/no-registry/claude" "$workspace/no-registry/xdg/loco"
+echo '{}' >"$workspace/no-registry/claude/settings.json"
+PATH="$workspace/claude-stub:$PATH" CLAUDE_CONFIG_DIR="$workspace/no-registry/claude" LOCO_HOME="$workspace/no-registry/xdg/loco" "$repository/libexec/run-claude"
+jq -e '(.hooks.SessionStart // [] | length == 0) and (.hooks.CwdChanged // [] | length == 0)' "$workspace/claude-settings.json" >/dev/null || { echo "FAIL: claude code omits registry-token hooks when user has none" >&2; exit 1; }
+echo "ok: claude code omits registry-token hooks when user has none"
 
 mkdir -p "$workspace/own/claude/skills/shared-skill" "$workspace/own/claude/hooks" "$workspace/own/claude/agents" "$workspace/own/xdg/loco/claude-code/agents" "$workspace/own/project/.claude"
 echo 'refresh' >"$workspace/own/claude/hooks/refresh-env.sh"
@@ -829,7 +855,7 @@ echo "ok: a sample run moves an old loco home before it writes to the new one"
 
 : >"$requests"
 loco harness=claude thinking=off -p "hello" >/dev/null
-expect 'map(select(.path == "/v1/messages")) | length > 0 and all(.body.thinking == null and .body.output_config.effort == null)' "loco harness=claude thinking=off turns thinking off"
+expect 'map(select(.path == "/v1/messages")) | length > 0 and all(.body.thinking.type == "disabled" and .body.output_config.effort == null)' "loco harness=claude thinking=off turns thinking off"
 
 : >"$requests"
 loco thinking=off harness=pi -p "hello" >/dev/null

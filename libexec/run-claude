@@ -81,13 +81,20 @@ kept_user_setting_names='[]'
 if [[ -f $loco_config_directory/kept-user-settings.json ]]; then
   kept_user_setting_names=$(jq -c 'map(select(. != "env"))' "$loco_config_directory/kept-user-settings.json")
 fi
-kept_user_settings=$(jq --argjson names "$kept_user_setting_names" 'with_entries(select(.key as $name | $names | index($name)))' \
-  "$claude_config_directory/settings.json" 2>/dev/null || echo '{}')
-refresh_env_hooks=$(jq '[.hooks.PreToolUse[]? | .hooks |= map(select(.command // "" | contains("refresh-env.sh"))) | select(.hooks | length > 0)]' \
-  "$claude_config_directory/settings.json" 2>/dev/null || echo '[]')
-loco_plugin_settings=$(jq '{enabledPlugins, extraKnownMarketplaces} | with_entries(select(.value != null))' \
-  "$loco_claude_home/.claude/settings.local.json" 2>/dev/null || echo '{}')
-loco_settings=$(jq . "$loco_claude_home/settings.json")
+user_settings_extracted='{"kept":{},"refresh_hooks":[],"has_registry_tokens":false}'
+if [[ -f $claude_config_directory/settings.json ]]; then
+  user_settings_extracted=$(jq -c --argjson names "$kept_user_setting_names" '{
+    kept: with_entries(select(.key as $name | $names | index($name))),
+    refresh_hooks: [.hooks.PreToolUse[]? | .hooks |= map(select(.command // "" | contains("refresh-env.sh"))) | select(.hooks | length > 0)],
+    has_registry_tokens: ((.env // {}) | any(keys[]; IN("NODE_AUTH_TOKEN", "UV_INDEX_CODEARTIFACT_USERNAME", "UV_INDEX_CODEARTIFACT_PASSWORD")))
+  }' "$claude_config_directory/settings.json" 2>/dev/null || echo "$user_settings_extracted")
+fi
+loco_plugin_settings='{}'
+if [[ -f $loco_claude_home/.claude/settings.local.json ]]; then
+  loco_plugin_settings=$(jq -c '{enabledPlugins, extraKnownMarketplaces} | with_entries(select(.value != null))' \
+    "$loco_claude_home/.claude/settings.local.json" 2>/dev/null || echo '{}')
+fi
+loco_settings=$(cat "$loco_claude_home/settings.json")
 shared_memory_directory=$("$repository/libexec/claude-memory-directory" "$claude_config_directory")
 trusted_project_permissions='[]'
 case $PWD/ in
@@ -115,19 +122,32 @@ if [[ -n $mockup ]]; then
   fi
 fi
 if [[ $session_mcp_servers != '{}' ]]; then
-  session_arguments+=(--mcp-config "$(jq -c '{mcpServers: .}' <<<"$session_mcp_servers")")
+  session_arguments+=(--mcp-config "{\"mcpServers\":$session_mcp_servers}")
 fi
+start_relay() {
+  local target_url=$1
+  shift
+  local port=
+  if [[ -n $node_path && $target_url == http://* ]]; then
+    local -a relay_args=("$target_url" $$ "$@")
+    if [[ -n $thinking ]]; then
+      relay_args+=(--thinking "$thinking")
+    fi
+    read -r port < <("$node_path" "$repository/libexec/count-cached-tokens-once" "${relay_args[@]}" </dev/null 2>/dev/null) || true
+  fi
+  if [[ $port =~ ^[0-9]+$ ]]; then
+    printf '%s\n' "http://127.0.0.1:$port"
+    return 0
+  fi
+  return 1
+}
 relay_env='{}'
 case $backend in
   lmstudio)
     lm_studio_url=${base_url:-$(jq -r '.env.ANTHROPIC_BASE_URL // empty' <<<"$loco_settings")}
     if [[ $lm_studio_url == http://* ]]; then
-      relay_port=
-      if [[ -n $node_path ]]; then
-        read -r relay_port < <("$node_path" "$repository/libexec/count-cached-tokens-once" "$lm_studio_url" $$ </dev/null 2>/dev/null) || true
-      fi
-      if [[ $relay_port =~ ^[0-9]+$ ]]; then
-        relay_env="{\"ANTHROPIC_BASE_URL\": \"http://127.0.0.1:$relay_port\"}"
+      if relay_url=$(start_relay "$lm_studio_url"); then
+        relay_env="{\"ANTHROPIC_BASE_URL\": \"$relay_url\"}"
       else
         echo "loco: the token-count relay didn't start (it needs Node.js 18 or later), so Claude Code counts LM Studio's cached tokens twice and will compact at about half the context length" >&2
         if [[ -n $base_url ]]; then
@@ -140,13 +160,21 @@ case $backend in
     ;;
   omlx)
     omlx_url=${base_url:-${LOCO_OMLX_URL:-http://localhost:8000}}
+    omlx_url=${omlx_url%/}
     omlx_token=${LOCO_OMLX_API_KEY:-omlx}
-    relay_env=$(jq -cn --arg url "${omlx_url%/}" --arg token "$omlx_token" '{ANTHROPIC_BASE_URL: $url, ANTHROPIC_AUTH_TOKEN: $token}')
+    if relay_url=$(start_relay "$omlx_url" --no-token-adjust); then
+      omlx_url=$relay_url
+    fi
+    relay_env=$(jq -cn --arg url "$omlx_url" --arg token "$omlx_token" '{ANTHROPIC_BASE_URL: $url, ANTHROPIC_AUTH_TOKEN: $token}')
     ;;
   llama)
     llama_url=${base_url:-${LOCO_LLAMA_URL:-http://localhost:8080}}
+    llama_url=${llama_url%/}
     llama_token=${LOCO_LLAMA_API_KEY:-llama}
-    relay_env=$(jq -cn --arg url "${llama_url%/}" --arg token "$llama_token" '{ANTHROPIC_BASE_URL: $url, ANTHROPIC_AUTH_TOKEN: $token}')
+    if relay_url=$(start_relay "$llama_url" --no-token-adjust); then
+      llama_url=$relay_url
+    fi
+    relay_env=$(jq -cn --arg url "$llama_url" --arg token "$llama_token" '{ANTHROPIC_BASE_URL: $url, ANTHROPIC_AUTH_TOKEN: $token}')
     ;;
 esac
 fast_model_env='{}'
@@ -154,7 +182,7 @@ if [[ -n $fast_model ]]; then
   fast_model_env=$(jq -cn --arg fast "$fast_model" '{ANTHROPIC_DEFAULT_HAIKU_MODEL: $fast, CLAUDE_CODE_SUBAGENT_MODEL: $fast}')
 fi
 settings=$(jq --arg default "$default_model" --arg model "$model" --argjson thinking_env "$thinking_env" --argjson context_env "$context_env" --argjson relay_env "$relay_env" --argjson fast_model_env "$fast_model_env" \
-  --argjson kept_user_settings "$kept_user_settings" --argjson refresh_env_hooks "$refresh_env_hooks" --argjson loco_plugin_settings "$loco_plugin_settings" \
+  --argjson user_settings "$user_settings_extracted" --argjson loco_plugin_settings "$loco_plugin_settings" \
   --argjson loco_settings "$loco_settings" --arg shared_memory_directory "$shared_memory_directory" \
   --arg status_line_hook "$repository/libexec/keep-status-line-in-loco" \
   --arg registry_tokens_hook "$repository/libexec/export-registry-tokens" --arg claude_settings_file "$claude_config_directory/settings.json" --argjson mockup_permissions "$mockup_permissions" --argjson trusted_project_permissions "$trusted_project_permissions" --arg linked_skills_folder "$loco_claude_home/skills" '
@@ -164,7 +192,10 @@ settings=$(jq --arg default "$default_model" --arg model "$model" --argjson thin
     elif ($base | type) == "array" and ($override | type) == "array" then $base + ($override - $base)
     elif $override == null then $base
     else $override end;
-  (reduce paths(. == $default) as $path ({}; setpath($path; $model))) as $session_model
+  $user_settings.kept as $kept_user_settings
+  | $user_settings.refresh_hooks as $refresh_env_hooks
+  | ($user_settings.has_registry_tokens or ($refresh_env_hooks | length > 0) or ($kept_user_settings | has("hooks"))) as $needs_registry_tokens
+  | (reduce paths(. == $default) as $path ({}; setpath($path; $model))) as $session_model
   | ($loco_settings | with_entries(select(.key as $name | $kept_user_settings | has($name)))) as $loco_overrides
   | merge(merge($kept_user_settings; $loco_overrides); $session_model)
   | .env = ((.env // {}) + $thinking_env + $context_env + $relay_env + $fast_model_env)
@@ -173,8 +204,10 @@ settings=$(jq --arg default "$default_model" --arg model "$model" --argjson thin
   | .autoMemoryDirectory = $shared_memory_directory
   | .permissions.allow += $mockup_permissions + $trusted_project_permissions + ["Read(/\($linked_skills_folder)/**)"]
   | .hooks.PreToolUse += (if $kept_user_settings | has("hooks") then [] else $refresh_env_hooks end) + [{matcher: "Edit|Write", hooks: [{type: "command", command: ($status_line_hook | @sh)}]}]
-  | [{hooks: [{type: "command", command: "\($registry_tokens_hook | @sh) \($claude_settings_file | @sh)"}]}] as $registry_tokens_hooks
-  | .hooks.SessionStart += $registry_tokens_hooks
-  | .hooks.CwdChanged += $registry_tokens_hooks' \
+  | if $needs_registry_tokens then
+      [{hooks: [{type: "command", command: "\($registry_tokens_hook | @sh) \($claude_settings_file | @sh)"}]}] as $registry_tokens_hooks
+      | .hooks.SessionStart += $registry_tokens_hooks
+      | .hooks.CwdChanged += $registry_tokens_hooks
+    else . end' \
   "$repository/claude-code/settings.json")
 exec claude --setting-sources user,project,local --exclude-dynamic-system-prompt-sections --settings "$settings" ${session_arguments[@]+"${session_arguments[@]}"} ${claude_arguments[@]+"${claude_arguments[@]}"}

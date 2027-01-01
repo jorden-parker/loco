@@ -3,7 +3,21 @@ const fs = require("node:fs");
 const http = require("node:http");
 const { pipeline, Transform } = require("node:stream");
 
-const [lmStudioUrl, launcherProcessId] = process.argv.slice(2);
+const args = process.argv.slice(2);
+const [upstreamUrl, launcherProcessId, ...flags] = args;
+let adjustCachedTokens = true;
+let thinkingMode = "";
+for (let i = 0; i < flags.length; i += 1) {
+  if (flags[i] === "--no-token-adjust") {
+    adjustCachedTokens = false;
+  } else if (flags[i] === "--thinking" && i + 1 < flags.length) {
+    thinkingMode = flags[++i];
+  } else if (flags[i].startsWith("--thinking=")) {
+    thinkingMode = flags[i].slice("--thinking=".length);
+  }
+}
+const rawLowBudget = process.env.LOCO_LOW_THINKING_BUDGET;
+const lowThinkingBudget = rawLowBudget === undefined ? 1024 : Number.parseInt(rawLowBudget, 10);
 const perfLogPath = process.env.LOCO_PERF_LOG || "";
 const keepAliveAgent = new http.Agent({ keepAlive: true, maxSockets: 8 });
 
@@ -19,15 +33,20 @@ function recordUsage(stats, usage) {
 }
 
 function countCachedTokensOnce(eventOrReply, stats) {
+  if (!adjustCachedTokens && !perfLogPath) return eventOrReply;
   if (!eventOrReply.includes('"cache_read_input_tokens"') && (!perfLogPath || !eventOrReply.includes('"usage"'))) return eventOrReply;
   const [, prefix = "", json] = eventOrReply.match(/^(data: ?)?(.*)$/s);
   try {
     const event = JSON.parse(json);
+    let modified = false;
     for (const usage of [event.usage, event.message?.usage]) {
-      if (usage?.cache_read_input_tokens <= usage?.input_tokens) usage.input_tokens -= usage.cache_read_input_tokens;
+      if (adjustCachedTokens && usage?.cache_read_input_tokens <= usage?.input_tokens) {
+        usage.input_tokens -= usage.cache_read_input_tokens;
+        modified = true;
+      }
       if (stats) recordUsage(stats, usage);
     }
-    return prefix + JSON.stringify(event);
+    return modified ? prefix + JSON.stringify(event) : eventOrReply;
   } catch {
     return eventOrReply;
   }
@@ -36,24 +55,39 @@ function countCachedTokensOnce(eventOrReply, stats) {
 function normalizeMessagesRequest(rawBody) {
   try {
     const body = JSON.parse(rawBody.toString("utf8"));
-    if (!Array.isArray(body.messages)) return null;
     let changed = false;
-    for (let i = 0; i < body.messages.length; i += 1) {
-      const msg = body.messages[i];
-      if (!msg || typeof msg !== "object") continue;
-      // Work around LM Studio #2739: mid-conversation role:"system" is hoisted to index 0, invalidating KV cache.
-      if (i > 0 && msg.role === "system") {
-        msg.role = "user";
-        changed = true;
-      }
-      // Strip historical thinking blocks from assistant turns to avoid Qwen's mid-session cache cliff and LM Studio Splash #2727.
-      if (msg.role === "assistant" && Array.isArray(msg.content)) {
-        const filtered = msg.content.filter((block) => block && block.type !== "thinking" && block.type !== "redacted_thinking");
-        if (filtered.length !== msg.content.length) {
-          msg.content = filtered.length > 0 ? filtered : [{ type: "text", text: "" }];
+    if (Array.isArray(body.messages)) {
+      for (let i = 0; i < body.messages.length; i += 1) {
+        const msg = body.messages[i];
+        if (!msg || typeof msg !== "object") continue;
+        // Work around LM Studio #2739 and Jinja templates hoisting mid-conversation role:"system" to index 0, invalidating KV cache.
+        if (i > 0 && msg.role === "system") {
+          msg.role = "user";
           changed = true;
         }
+        // Strip historical thinking blocks from assistant turns to avoid Qwen's mid-session cache cliff and LM Studio Splash #2727.
+        if (msg.role === "assistant" && Array.isArray(msg.content)) {
+          const filtered = msg.content.filter((block) => block && block.type !== "thinking" && block.type !== "redacted_thinking");
+          if (filtered.length !== msg.content.length) {
+            msg.content = filtered.length > 0 ? filtered : [{ type: "text", text: "" }];
+            changed = true;
+          }
+        }
       }
+    }
+    // Explicitly disable thinking when thinking=off so Qwen templates that default to thinking ON don't burn hidden reasoning tokens.
+    if (thinkingMode === "off" && !body.thinking) {
+      body.thinking = { type: "disabled" };
+      changed = true;
+    } else if (
+      lowThinkingBudget > 0
+      && body.thinking?.type === "adaptive"
+      && body.output_config?.effort === "low"
+      && (!body.max_tokens || body.max_tokens > lowThinkingBudget)
+    ) {
+      // Local servers that ignore Anthropic's output_config.effort treat adaptive as unconstrained thinking; cap with standard budget_tokens.
+      body.thinking = { type: "enabled", budget_tokens: lowThinkingBudget };
+      changed = true;
     }
     return changed ? Buffer.from(JSON.stringify(body), "utf8") : null;
   } catch {
@@ -105,30 +139,34 @@ function forwardRequest(request, response, bodyBuffer, stats) {
   if (bodyBuffer) dropHeaders.push("content-length", "transfer-encoding");
   const requestHeaders = without(request.headers, dropHeaders);
   if (bodyBuffer) requestHeaders["content-length"] = String(bodyBuffer.length);
-  const lmStudioRequest = http.request(lmStudioUrl.replace(/\/$/, "") + request.url, { method: request.method, headers: requestHeaders, agent: keepAliveAgent }, (lmStudioResponse) => {
-    response.writeHead(lmStudioResponse.statusCode, without(lmStudioResponse.headers, ["content-length", "connection", "keep-alive", "transfer-encoding"]));
-    lmStudioResponse.setEncoding("utf8");
-    pipeline(lmStudioResponse, correctedReply(String(lmStudioResponse.headers["content-type"]).includes("text/event-stream"), stats), response, () => {
+  const upstreamRequest = http.request(upstreamUrl.replace(/\/$/, "") + request.url, { method: request.method, headers: requestHeaders, agent: keepAliveAgent }, (upstreamResponse) => {
+    response.writeHead(upstreamResponse.statusCode, without(upstreamResponse.headers, ["content-length", "connection", "keep-alive", "transfer-encoding"]));
+    if (!adjustCachedTokens && !stats) {
+      pipeline(upstreamResponse, response, () => {});
+      return;
+    }
+    upstreamResponse.setEncoding("utf8");
+    pipeline(upstreamResponse, correctedReply(String(upstreamResponse.headers["content-type"]).includes("text/event-stream"), stats), response, () => {
       writePerfLog(stats);
     });
   });
-  lmStudioRequest.on("error", (error) => {
+  upstreamRequest.on("error", (error) => {
     if (response.headersSent) return response.destroy();
     response.writeHead(502, { "content-type": "application/json" });
-    response.end(JSON.stringify({ type: "error", error: { type: "api_error", message: `loco could not reach LM Studio at ${lmStudioUrl}: ${error.message || error.code}` } }));
+    response.end(JSON.stringify({ type: "error", error: { type: "api_error", message: `loco could not reach the local server at ${upstreamUrl}: ${error.message || error.code}` } }));
   });
-  response.on("close", () => lmStudioRequest.destroy());
+  response.on("close", () => upstreamRequest.destroy());
   if (bodyBuffer) {
-    lmStudioRequest.end(bodyBuffer);
+    upstreamRequest.end(bodyBuffer);
   } else {
-    pipeline(request, lmStudioRequest, () => {});
+    pipeline(request, upstreamRequest, () => {});
   }
 }
 
 const relay = http.createServer((request, response) => {
-  const stats = perfLogPath ? { startedAt: Date.now(), firstByteAt: null, path: request.url, inputTokens: 0, cacheReadTokens: 0, outputTokens: 0 } : null;
-  const shouldInspect = request.method === "POST"
-    && request.url.startsWith("/v1/messages")
+  const isMessagesEndpoint = request.method === "POST" && /^\/v1\/messages(\?|$)/.test(request.url);
+  const stats = perfLogPath && isMessagesEndpoint ? { startedAt: Date.now(), firstByteAt: null, path: request.url, inputTokens: 0, cacheReadTokens: 0, outputTokens: 0 } : null;
+  const shouldInspect = isMessagesEndpoint
     && String(request.headers["content-type"] || "").includes("application/json")
     && !request.headers["content-encoding"];
   if (!shouldInspect) return forwardRequest(request, response, null, stats);

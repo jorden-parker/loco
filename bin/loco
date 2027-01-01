@@ -120,7 +120,8 @@ fi
 
 case $backend in
   lmstudio)
-    loaded_models=$(lms ps --json | jq -r '.[] | select(.type != "embedding") | .identifier')
+    lms_ps_json=$(lms ps --json 2>/dev/null || echo '[]')
+    loaded_models=$(jq -r '.[] | select(.type != "embedding") | .identifier' <<<"$lms_ps_json")
     if [[ -z $model ]]; then
       if [[ -z $loaded_models ]]; then
         model=$(lms ls --llm --json | jq -r '.[].modelKey' | choose)
@@ -131,7 +132,16 @@ case $backend in
       fi
     fi
     if grep -qxF "$model" <<<"$loaded_models"; then
-      lms server start
+      if [[ -z $context && $harness == claude ]]; then
+        loaded_context=$(jq -r --arg model "$model" 'first(.[] | select(.identifier == $model) | .contextLength) // empty' <<<"$lms_ps_json" 2>/dev/null || true)
+        if [[ $loaded_context =~ ^[0-9]+$ && $loaded_context -gt 0 ]]; then
+          backend_arguments+=(--context-length "$loaded_context")
+        fi
+      fi
+      lm_studio_check_url=${LOCO_LM_STUDIO_URL:-http://localhost:1234}
+      if ! curl -sf --connect-timeout 1 "${lm_studio_check_url%/}/v1/models" >/dev/null 2>&1; then
+        lms server start
+      fi
     else
       load_arguments=("$model")
       if [[ -n $context ]]; then

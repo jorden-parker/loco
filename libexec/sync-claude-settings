@@ -9,6 +9,9 @@ mkdir -p "$loco_claude_home"
 if [[ -f $loco_config_directory/settings.json && ! -e $settings_file ]]; then
   mv "$loco_config_directory/settings.json" "$settings_file"
 fi
+if [[ -f $settings_file && -f $applied_defaults_file ]] && cmp -s "$defaults_file" "$applied_defaults_file"; then
+  exit 0
+fi
 current_settings=$(jq . "$settings_file" 2>/dev/null || echo '{}')
 applied_defaults=$(jq . "$applied_defaults_file" 2>/dev/null || echo '{}')
 jq --argjson current "$current_settings" --argjson applied "$applied_defaults" '

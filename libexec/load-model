@@ -49,8 +49,6 @@ if [[ ! $parallel =~ ^[0-9]+$ || $parallel -eq 0 ]]; then
   exit 2
 fi
 
-lms server start
-
 loco_settings_file=${LOCO_HOME:-$HOME/.loco}/claude-code/settings.json
 lm_studio_url=${LOCO_LM_STUDIO_URL:-}
 if [[ -z $lm_studio_url && -f $loco_settings_file ]]; then
@@ -58,6 +56,10 @@ if [[ -z $lm_studio_url && -f $loco_settings_file ]]; then
 fi
 lm_studio_url=${lm_studio_url:-http://localhost:1234}
 lm_studio_url=${lm_studio_url%/}
+
+if ! command -v curl >/dev/null 2>&1 || ! curl -sf --connect-timeout 1 "$lm_studio_url/v1/models" >/dev/null 2>&1; then
+  lms server start
+fi
 
 lm_studio_token=${LOCO_LM_STUDIO_API_KEY:-}
 if [[ -z $lm_studio_token && -f $loco_settings_file ]]; then
