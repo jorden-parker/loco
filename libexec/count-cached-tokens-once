@@ -5,7 +5,6 @@ const { pipeline, Transform } = require("node:stream");
 
 const [lmStudioUrl, launcherProcessId] = process.argv.slice(2);
 const perfLogPath = process.env.LOCO_PERF_LOG || "";
-const stripPastThinking = process.env.LOCO_STRIP_PAST_THINKING === "1";
 const keepAliveAgent = new http.Agent({ keepAlive: true, maxSockets: 8 });
 
 function without(headers, names) {
@@ -47,8 +46,8 @@ function normalizeMessagesRequest(rawBody) {
         msg.role = "user";
         changed = true;
       }
-      // Optional workaround for LM Studio Splash #2727: strip historical thinking blocks from assistant turns.
-      if (stripPastThinking && msg.role === "assistant" && Array.isArray(msg.content)) {
+      // Strip historical thinking blocks from assistant turns to avoid Qwen's mid-session cache cliff and LM Studio Splash #2727.
+      if (msg.role === "assistant" && Array.isArray(msg.content)) {
         const filtered = msg.content.filter((block) => block && block.type !== "thinking" && block.type !== "redacted_thinking");
         if (filtered.length !== msg.content.length) {
           msg.content = filtered.length > 0 ? filtered : [{ type: "text", text: "" }];

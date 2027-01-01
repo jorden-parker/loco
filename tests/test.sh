@@ -195,13 +195,8 @@ echo "ok: the relay counts cached tokens once in a reply that isn't streamed"
 jq -e '.input_tokens == 10000 and .cache_read_input_tokens == 60000 and .cache_hit_pct == 86 and .ttft_ms >= 0' "$workspace/perf.jsonl" >/dev/null || { echo "FAIL: the relay logs perf metrics when LOCO_PERF_LOG is set" >&2; exit 1; }
 echo "ok: the relay logs perf metrics when LOCO_PERF_LOG is set"
 : >"$requests"
-curl -s "http://127.0.0.1:$(cat "$workspace/relay-port")/v1/messages" -H 'content-type: application/json' -d "{\"model\": \"$model\", \"stream\": false, \"messages\": [{\"role\": \"user\", \"content\": \"turn 1\"}, {\"role\": \"system\", \"content\": \"mid-session reminder\"}]}" >/dev/null
-expect 'any(.path == "/v1/messages" and .body.messages[1].role == "user" and .body.messages[1].content == "mid-session reminder")' "the relay rewrites mid-conversation system role to user to preserve LM Studio KV cache"
-LOCO_STRIP_PAST_THINKING=1 node "$repository/libexec/count-cached-tokens-once" http://127.0.0.1:1234 $$ >"$workspace/relay-strip-port" &
-until [[ -s $workspace/relay-strip-port ]]; do sleep 0.1; done
-: >"$requests"
-curl -s "http://127.0.0.1:$(cat "$workspace/relay-strip-port")/v1/messages" -H 'content-type: application/json' -d "{\"model\": \"$model\", \"stream\": false, \"messages\": [{\"role\": \"user\", \"content\": \"hi\"}, {\"role\": \"assistant\", \"content\": [{\"type\": \"thinking\", \"thinking\": \"old thought\"}, {\"type\": \"text\", \"text\": \"answer\"}]}, {\"role\": \"user\", \"content\": \"next\"}]}" >/dev/null
-expect 'any(.path == "/v1/messages" and (.body.messages[1].content | map(.type)) == ["text"])' "the relay strips historical thinking blocks when LOCO_STRIP_PAST_THINKING=1"
+curl -s "http://127.0.0.1:$(cat "$workspace/relay-port")/v1/messages" -H 'content-type: application/json' -d "{\"model\": \"$model\", \"stream\": false, \"messages\": [{\"role\": \"user\", \"content\": \"turn 1\"}, {\"role\": \"assistant\", \"content\": [{\"type\": \"thinking\", \"thinking\": \"old thought\"}, {\"type\": \"text\", \"text\": \"answer\"}]}, {\"role\": \"system\", \"content\": \"mid-session reminder\"}]}" >/dev/null
+expect 'any(.path == "/v1/messages" and (.body.messages[1].content | map(.type)) == ["text"] and .body.messages[2].role == "user" and .body.messages[2].content == "mid-session reminder")' "the relay strips historical thinking blocks and rewrites mid-conversation system role to user"
 
 jq '.env.NODE_AUTH_TOKEN = "from-user-settings"' "$workspace/claude/settings.json" >"$workspace/user-settings.json"
 mv "$workspace/user-settings.json" "$workspace/claude/settings.json"
