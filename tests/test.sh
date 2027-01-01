@@ -230,6 +230,21 @@ CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/loco" plugin install loco
 ! grep -q loco-market "$workspace/claude/settings.json" || { echo "FAIL: loco plugins stay out of claude code's user settings" >&2; exit 1; }
 ! grep -q loco-market "$workspace/claude/plugins/known_marketplaces.json" || { echo "FAIL: loco marketplaces stay out of claude code's plugin registry" >&2; exit 1; }
 echo "ok: loco plugins stay out of claude code's user settings"
+CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/loco" plugin list --json \
+  | jq -e 'any(.[]; .id == "loco-tool@loco-market" and .enabled == true) and (any(.[]; .id == "workplace-tool@workplace") | not)' >/dev/null \
+  || { echo "FAIL: loco plugin list shows loco plugins and excludes unsynced claude plugins" >&2; exit 1; }
+echo "ok: loco plugin list shows loco plugins and excludes unsynced claude plugins"
+CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/loco" marketplace list | grep -q loco-market \
+  || { echo "FAIL: loco marketplace list shows loco marketplaces" >&2; exit 1; }
+CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/loco" plugin marketplace list | grep -q loco-market \
+  || { echo "FAIL: loco plugin marketplace list shows loco marketplaces" >&2; exit 1; }
+echo "ok: loco marketplace list and loco plugin marketplace list show loco marketplaces"
+CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/loco" plugin details loco-tool@loco-market | grep -q loco-skill \
+  || { echo "FAIL: loco plugin details inspects installed loco plugins" >&2; exit 1; }
+echo "ok: loco plugin details inspects installed loco plugins"
+(cd "$loco_marketplace" && CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/loco" plugin validate ./loco-tool >/dev/null) \
+  || { echo "FAIL: loco plugin validate resolves paths from the caller working directory" >&2; exit 1; }
+echo "ok: loco plugin validate resolves paths from the caller working directory"
 : >"$requests"
 CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" -p "hello" </dev/null >/dev/null
 expect 'map(select(.path == "/v1/messages")) | length > 0 and all(tostring | contains("loco-skill")) and all(tostring | contains("workplace-skill") | not)' "claude code loads plugins installed with loco"
@@ -246,6 +261,10 @@ expect 'map(select(.path == "/v1/messages")) | length > 0 and all(tostring | con
 
 CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/loco" plugin sync on >/dev/null
 jq -e '.sync == true' "$LOCO_HOME/plugins.json" >/dev/null || { echo "FAIL: loco plugin sync on writes plugins.json" >&2; exit 1; }
+CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/loco" plugin list --json \
+  | jq -e 'any(.[]; .id == "workplace-tool@workplace" and .enabled == true)' >/dev/null \
+  || { echo "FAIL: loco plugin list includes synced claude plugins" >&2; exit 1; }
+echo "ok: loco plugin list includes synced claude plugins"
 : >"$requests"
 CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" -p "hello" </dev/null >/dev/null
 expect 'map(select(.path == "/v1/messages")) | length > 0 and all(tostring | contains("workplace-skill"))' "loco plugin sync on loads claude code's plugins"
@@ -265,6 +284,17 @@ CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/libexec/run-claude" -p "hello
 expect 'map(select(.path == "/v1/messages")) | length > 0 and all(tostring | contains("workplace-skill"))' "loco plugin sync enable syncs a chosen plugin even when global sync is off"
 CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/loco" plugin sync reset workplace-tool >/dev/null
 rm -f "$LOCO_HOME/plugins.json"
+
+CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/loco" mcp add -s user loco-mcp-test -- echo hi >/dev/null
+CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/loco" mcp get loco-mcp-test | grep -q loco-mcp-test \
+  || { echo "FAIL: loco mcp add/get manages loco MCP servers" >&2; exit 1; }
+! CLAUDE_CONFIG_DIR="$workspace/claude" claude mcp get loco-mcp-test >/dev/null 2>&1 \
+  || { echo "FAIL: loco mcp stays out of plain claude config" >&2; exit 1; }
+CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/loco" mcp remove -s user loco-mcp-test >/dev/null
+echo "ok: loco mcp manages loco-isolated MCP servers"
+CLAUDE_CONFIG_DIR="$workspace/claude" "$repository/bin/loco" auto-mode defaults | jq -e 'type == "object"' >/dev/null \
+  || { echo "FAIL: loco auto-mode forwards to claude auto-mode" >&2; exit 1; }
+echo "ok: loco auto-mode forwards to claude auto-mode"
 
 git_marketplace="$workspace/git-marketplace"
 mkdir -p "$git_marketplace/.claude-plugin" "$git_marketplace/git-tool/.claude-plugin" "$git_marketplace/git-tool/skills/git-skill"
@@ -916,10 +946,13 @@ check_completion() {
   [[ $actual == "$expected" ]] || { echo "FAIL: completing '$*' gave '$actual', expected '$expected'" >&2; exit 1; }
   echo "ok: completes '$*'"
 }
-check_completion "backend= model= fast-model= context= harness= thinking= mockup=|install update uninstall plugin marketplace setup tune llama" loco ""
-check_completion "|install update uninstall enable disable sync" loco plugin ""
+check_completion "backend= model= fast-model= context= harness= thinking= mockup=|install update uninstall plugin marketplace mcp doctor agents attach logs stop rm respawn auto-mode accept-program purge import setup tune llama" loco ""
+check_completion "|list install update uninstall enable disable details configure prune validate init test tag eval restore-set-aside marketplace sync help" loco plugin ""
 check_completion "|on off status enable disable reset" loco plugin sync ""
-check_completion "|add update remove" loco marketplace ""
+check_completion "|list add update remove help" loco plugin marketplace ""
+check_completion "|list add update remove help" loco marketplace ""
+check_completion "|list get add add-json add-from-claude-desktop remove login logout reset-project-choices serve help" loco mcp ""
+check_completion "|config defaults critique reset help" loco auto-mode ""
 check_completion "|omlx" loco setup ""
 check_completion "|--default --dry-run --skip-download --no-splash --no-start" loco setup omlx ""
 check_completion "|--status --dry-run" loco tune ""

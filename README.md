@@ -92,7 +92,7 @@ The MCP servers you add with `claude mcp add` are kept in `~/.claude.json` (or `
 ["codegraph"]
 ```
 
-`loco` passes each one with `--mcp-config`, with the settings it has for plain `claude`: user-scope servers, and local-scope servers added in the folder you start `loco` in. Names that aren't found are skipped. A project's `.mcp.json` is read as usual and needs no entry here. Pi sessions don't get MCP servers.
+`loco` passes each one with `--mcp-config`, with the settings it has for plain `claude`: user-scope servers, and local-scope servers added in the folder you start `loco` in. Names that aren't found are skipped. A project's `.mcp.json` is read as usual and needs no entry here. You can also manage `loco`-only MCP servers directly with `loco mcp` (`list`, `get`, `add`, `add-json`, `add-from-claude-desktop`, `remove`, `login`, `logout`, `reset-project-choices`, `serve`), which stores them in `~/.loco/claude-code/.claude.json` without touching plain `claude`. Pi sessions don't get MCP servers.
 
 ### What it does without asking
 
@@ -115,9 +115,12 @@ Some companies give Claude Code a `refresh-env.sh` PreToolUse hook that writes a
 ```sh
 loco marketplace add <source>
 loco plugin install <plugin>@<marketplace>
+loco plugin list
 ```
 
-`loco plugin` also takes `update`, `uninstall`, `enable` and `disable`, and `loco marketplace` takes `update` and `remove`. To get a plugin's latest version, run `loco marketplace update` (one name, or all of them without a name), then `loco plugin update <plugin>@<marketplace>`, and restart `loco`. These commands record the plugin in `~/.loco/claude-code/.claude/settings.local.json`, so plain `claude` doesn't load it. Marketplaces and plugins your organization sets in managed settings still appear in both.
+`loco plugin` (or `loco plugins`) supports all Claude Code plugin commands against `loco`'s plugin cache: `list`, `install` (`i`), `update`, `uninstall` (`remove`), `enable`, `disable`, `details`, `configure`, `prune` (`autoremove`), `validate`, `init` (`new`), `test`, `tag`, `eval`, `restore-set-aside`, `marketplace` and `help`. `loco marketplace` (and `loco plugin marketplace`) supports `list`, `add`, `update`, `remove` (`rm`) and `help`. To get a plugin's latest version, run `loco marketplace update` (one name, or all of them without a name), then `loco plugin update <plugin>@<marketplace>`, and restart `loco`. These commands record the plugin in `~/.loco/claude-code/.claude/settings.local.json`, so plain `claude` doesn't load it. Marketplaces and plugins your organization sets in managed settings still appear in both.
+
+Other Claude Code subcommands that apply to `loco` are forwarded to `loco`'s isolated home (`~/.loco/claude-code`) too: `loco mcp`, `loco doctor`, `loco agents`, `loco attach`, `loco logs`, `loco stop` (`kill`), `loco rm`, `loco respawn`, `loco auto-mode`, `loco accept-program`, `loco purge` and `loco import`.
 
 To keep `loco`'s plugins synced with plain `claude`'s instead (both Claude Code and Pi sessions), turn on plugin sync:
 

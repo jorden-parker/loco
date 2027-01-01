@@ -9,12 +9,57 @@ update() {
   exec "$libexec_directory/install-path"
 }
 
+sync_claude_plugins() {
+  "$libexec_directory/sync-claude-plugins" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+}
+
 claude_plugin() {
   local loco_claude_project=${LOCO_HOME:-$HOME/.loco}/claude-code
   mkdir -p "$loco_claude_project"
   cd "$loco_claude_project"
   export CLAUDE_CODE_PLUGIN_CACHE_DIR=$loco_claude_project/plugins
   exec claude plugin "$@"
+}
+
+claude_plugin_in_cwd() {
+  local loco_claude_project=${LOCO_HOME:-$HOME/.loco}/claude-code
+  mkdir -p "$loco_claude_project"
+  export CLAUDE_CODE_PLUGIN_CACHE_DIR=$loco_claude_project/plugins
+  exec claude plugin "$@"
+}
+
+claude_plugin_scoped() {
+  local arg has_scope_or_help=false
+  for arg in "$@"; do
+    case $arg in
+      -h | --help | -s | --scope | --scope=*) has_scope_or_help=true; break ;;
+    esac
+  done
+  if [[ $has_scope_or_help == true ]]; then
+    claude_plugin "$@"
+  else
+    claude_plugin "$@" --scope local
+  fi
+}
+
+claude_loco_home() {
+  local loco_claude_home=${LOCO_HOME:-$HOME/.loco}/claude-code
+  mkdir -p "$loco_claude_home"
+  export CLAUDE_CONFIG_DIR=$loco_claude_home
+  export CLAUDE_CODE_PLUGIN_CACHE_DIR=$loco_claude_home/plugins
+  exec claude "$@"
+}
+
+claude_marketplace() {
+  case ${1:-} in
+    add | remove | rm) claude_plugin_scoped marketplace "$@" ;;
+    list)
+      sync_claude_plugins
+      claude_plugin marketplace "$@"
+      ;;
+    update | help | -h | --help) claude_plugin marketplace "$@" ;;
+    *) echo "usage: loco marketplace list|add <source>|update [<name>]|remove <name>" >&2; exit 2 ;;
+  esac
 }
 
 claude_plugin_copy_sessions_load() {
@@ -36,23 +81,30 @@ case ${1:-} in
       *) echo "usage: loco setup omlx [--dry-run]" >&2; exit 2 ;;
     esac
     ;;
-  plugin)
+  plugin | plugins)
     case ${2:-} in
       sync) exec "$libexec_directory/manage-plugin-sync" "${@:3}" ;;
-      update | uninstall)
-        claude_plugin_copy_sessions_load "${@:2}"
-        claude_plugin "${@:2}" --scope local
+      marketplace) claude_marketplace "${@:3}" ;;
+      list | details)
+        sync_claude_plugins
+        claude_plugin "${@:2}"
         ;;
-      install | enable | disable) claude_plugin "${@:2}" --scope local ;;
-      *) echo "usage: loco plugin install|update|uninstall|enable|disable <plugin>[@<marketplace>] | loco plugin sync [on|off|status|enable|disable|reset]" >&2; exit 2 ;;
+      update | uninstall | remove)
+        claude_plugin_copy_sessions_load "${@:2}"
+        claude_plugin_scoped "${@:2}"
+        ;;
+      install | i | enable | disable | prune | autoremove) claude_plugin_scoped "${@:2}" ;;
+      configure | restore-set-aside | help | -h | --help) claude_plugin "${@:2}" ;;
+      init | new) claude_loco_home plugin "${@:2}" ;;
+      validate | test | tag | eval) claude_plugin_in_cwd "${@:2}" ;;
+      *) echo "usage: loco plugin list|install|update|uninstall|enable|disable|details|configure|prune|validate|init|test|tag|eval|restore-set-aside|marketplace|sync [args...]" >&2; exit 2 ;;
     esac
     ;;
   marketplace)
-    case ${2:-} in
-      add | remove) claude_plugin marketplace "${@:2}" --scope local ;;
-      update) claude_plugin marketplace "${@:2}" ;;
-      *) echo "usage: loco marketplace add <source> | loco marketplace update [<name>] | loco marketplace remove <name>" >&2; exit 2 ;;
-    esac
+    claude_marketplace "${@:2}"
+    ;;
+  mcp | doctor | agents | attach | logs | stop | kill | rm | respawn | auto-mode | accept-program | purge | import)
+    claude_loco_home "$@"
     ;;
 esac
 

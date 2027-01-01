@@ -62,21 +62,26 @@ _loco_candidates() {
           fi
           return
           ;;
-        plugin)
+        plugin | plugins)
           if (( ${#before} == 1 )); then
-            reply=(install update uninstall enable disable sync)
+            reply=(list install update uninstall enable disable details configure prune validate init test tag eval restore-set-aside marketplace sync help)
           elif [[ ${before[2]:-} == sync && ${#before} == 2 ]]; then
             reply=(on off status enable disable reset)
+          elif [[ ${before[2]:-} == marketplace && ${#before} == 2 ]]; then
+            reply=(list add update remove help)
           fi
           return
           ;;
-        marketplace) (( ${#before} == 1 )) && reply=(add update remove); return ;;
+        marketplace) (( ${#before} == 1 )) && reply=(list add update remove help); return ;;
+        mcp) (( ${#before} == 1 )) && reply=(list get add add-json add-from-claude-desktop remove login logout reset-project-choices serve help); return ;;
+        auto-mode) (( ${#before} == 1 )) && reply=(config defaults critique reset help); return ;;
+        doctor | agents | attach | logs | stop | kill | rm | respawn | accept-program | purge | import) return ;;
       esac
       local key
       for key in backend model fast-model context harness thinking mockup; do
         (( ${before[(I)$key=*]} )) || key_reply+=($key=)
       done
-      (( ${#before} )) || reply=(install update uninstall plugin marketplace setup tune llama)
+      (( ${#before} )) || reply=(install update uninstall plugin marketplace mcp doctor agents attach logs stop rm respawn auto-mode accept-program purge import setup tune llama)
       return
       ;;
   esac
