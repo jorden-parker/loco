@@ -2,7 +2,10 @@
 set -euo pipefail
 repository=$(cd "$(dirname "$0")/.." && pwd)
 libexec_directory="$repository/libexec"
-"$libexec_directory/move-loco-home"
+old_loco_home=${XDG_CONFIG_HOME:-$HOME/.config}/loco
+if [[ -d $old_loco_home && ! -L $old_loco_home ]]; then
+  "$libexec_directory/move-loco-home"
+fi
 
 update() {
   git -C "$repository" pull --ff-only --autostash

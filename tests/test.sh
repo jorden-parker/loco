@@ -197,6 +197,14 @@ echo "ok: the relay logs perf metrics when LOCO_PERF_LOG is set"
 : >"$requests"
 curl -s "http://127.0.0.1:$(cat "$workspace/relay-port")/v1/messages" -H 'content-type: application/json' -d "{\"model\": \"$model\", \"stream\": false, \"messages\": [{\"role\": \"user\", \"content\": \"turn 1\"}, {\"role\": \"assistant\", \"content\": [{\"type\": \"thinking\", \"thinking\": \"old thought\"}, {\"type\": \"text\", \"text\": \"answer\"}]}, {\"role\": \"system\", \"content\": \"mid-session reminder\"}]}" >/dev/null
 expect 'any(.path == "/v1/messages" and (.body.messages[1].content | map(.type)) == ["text"] and .body.messages[2].role == "user" and .body.messages[2].content == "mid-session reminder")' "the relay strips historical thinking blocks and rewrites mid-conversation system role to user"
+node "$repository/libexec/count-cached-tokens-once" http://127.0.0.1:1234 $$ --thinking off >"$workspace/relay-off-port" &
+until [[ -s $workspace/relay-off-port ]]; do sleep 0.1; done
+: >"$requests"
+curl -s "http://127.0.0.1:$(cat "$workspace/relay-off-port")/v1/messages" -H 'content-type: application/json' -d "{\"model\": \"$model\", \"stream\": false, \"thinking\": {\"type\": \"adaptive\"}, \"output_config\": {\"effort\": \"high\"}, \"messages\": [{\"role\": \"user\", \"content\": \"hi\"}]}" >/dev/null
+expect 'any(.path == "/v1/messages" and .body.thinking.type == "disabled" and .body.output_config == null)' "the relay forces thinking disabled when thinking=off even if thinking is already set"
+: >"$requests"
+curl -s "http://127.0.0.1:$(cat "$workspace/relay-port")/v1/messages" -H 'content-type: application/json' -d "{\"model\": \"$model\", \"stream\": false, \"thinking\": {\"type\": \"enabled\", \"budget_tokens\": 10000}, \"output_config\": {\"effort\": \"low\"}, \"messages\": [{\"role\": \"user\", \"content\": \"hi\"}]}" >/dev/null
+expect 'any(.path == "/v1/messages" and .body.thinking.type == "enabled" and .body.thinking.budget_tokens == 1024)' "the relay caps enabled thinking budget_tokens at low effort"
 perf_lines_before=$(wc -l <"$workspace/perf.jsonl" | tr -d ' ')
 curl -s "http://127.0.0.1:$(cat "$workspace/relay-port")/v1/messages/count_tokens" -H 'content-type: application/json' -d "{\"model\": \"$model\", \"messages\": [{\"role\": \"user\", \"content\": \"hi\"}]}" >/dev/null
 perf_lines_after=$(wc -l <"$workspace/perf.jsonl" | tr -d ' ')
@@ -414,6 +422,12 @@ echo "ok: claude code starts without inherited variables"
 PATH="$workspace/claude-stub:$PATH" "$repository/libexec/run-claude"
 grep -qxF -- --exclude-dynamic-system-prompt-sections "$workspace/claude-args.log" || { echo "FAIL: claude code excludes dynamic system prompt sections" >&2; exit 1; }
 echo "ok: claude code excludes dynamic system prompt sections"
+grep -qxF -- --no-chrome "$workspace/claude-args.log" || { echo "FAIL: claude code disables chrome integration by default" >&2; exit 1; }
+echo "ok: claude code disables chrome integration by default"
+PATH="$workspace/claude-stub:$PATH" "$repository/libexec/run-claude" --chrome
+! grep -qxF -- --no-chrome "$workspace/claude-args.log" && grep -qxF -- --chrome "$workspace/claude-args.log" || { echo "FAIL: claude code honors explicit --chrome" >&2; exit 1; }
+echo "ok: claude code honors explicit --chrome"
+PATH="$workspace/claude-stub:$PATH" "$repository/libexec/run-claude"
 if grep -qxE -- '--(mcp-config|add-dir|plugin-dir)' "$workspace/claude-args.log" || jq -e '.permissions.allow // [] | any(contains("plugin/skills"))' "$workspace/claude-settings.json" >/dev/null; then echo "FAIL: claude code starts without the mockup plugin unless asked" >&2; exit 1; fi
 echo "ok: claude code starts without the mockup plugin unless asked"
 relay_url=$(jq -r '.env.ANTHROPIC_BASE_URL' "$workspace/claude-settings.json")
@@ -517,6 +531,17 @@ echo '{}' >"$workspace/no-registry/claude/settings.json"
 PATH="$workspace/claude-stub:$PATH" CLAUDE_CONFIG_DIR="$workspace/no-registry/claude" LOCO_HOME="$workspace/no-registry/xdg/loco" "$repository/libexec/run-claude"
 jq -e '(.hooks.SessionStart // [] | length == 0) and (.hooks.CwdChanged // [] | length == 0)' "$workspace/claude-settings.json" >/dev/null || { echo "FAIL: claude code omits registry-token hooks when user has none" >&2; exit 1; }
 echo "ok: claude code omits registry-token hooks when user has none"
+
+mkdir -p "$workspace/static-registry/claude" "$workspace/static-registry/xdg/loco"
+echo '{"env":{"NODE_AUTH_TOKEN":"static-token-value"}}' >"$workspace/static-registry/claude/settings.json"
+PATH="$workspace/claude-stub:$PATH" CLAUDE_CONFIG_DIR="$workspace/static-registry/claude" LOCO_HOME="$workspace/static-registry/xdg/loco" "$repository/libexec/run-claude"
+static_env_file="$workspace/static-registry/claude-env-file.sh"
+: >"$static_env_file"
+static_hook_cmd=$(jq -r '.hooks.SessionStart[0].hooks[0].command' "$workspace/claude-settings.json")
+[[ $static_hook_cmd == *" --static "* ]] || { echo "FAIL: static registry tokens use --static mode: $static_hook_cmd" >&2; exit 1; }
+CLAUDE_ENV_FILE="$static_env_file" sh -c "$static_hook_cmd"
+! grep -q 'jq ' "$static_env_file" && grep -q "export NODE_AUTH_TOKEN='static-token-value'" "$static_env_file" || { echo "FAIL: static registry tokens export directly without per-command jq:" >&2; cat "$static_env_file" >&2; exit 1; }
+echo "ok: static registry tokens export once without per-command jq"
 
 mkdir -p "$workspace/own/claude/skills/shared-skill" "$workspace/own/claude/hooks" "$workspace/own/claude/agents" "$workspace/own/xdg/loco/claude-code/agents" "$workspace/own/project/.claude"
 echo 'refresh' >"$workspace/own/claude/hooks/refresh-env.sh"

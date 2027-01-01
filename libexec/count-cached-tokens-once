@@ -76,18 +76,32 @@ function normalizeMessagesRequest(rawBody) {
       }
     }
     // Explicitly disable thinking when thinking=off so Qwen templates that default to thinking ON don't burn hidden reasoning tokens.
-    if (thinkingMode === "off" && !body.thinking) {
-      body.thinking = { type: "disabled" };
-      changed = true;
+    if (thinkingMode === "off") {
+      if (body.thinking?.type !== "disabled") {
+        body.thinking = { type: "disabled" };
+        changed = true;
+      }
+      if (body.output_config && "effort" in body.output_config) {
+        delete body.output_config.effort;
+        if (Object.keys(body.output_config).length === 0) delete body.output_config;
+        changed = true;
+      }
     } else if (
       lowThinkingBudget > 0
-      && body.thinking?.type === "adaptive"
-      && body.output_config?.effort === "low"
+      && (thinkingMode === "low" || body.output_config?.effort === "low")
       && (!body.max_tokens || body.max_tokens > lowThinkingBudget)
     ) {
       // Local servers that ignore Anthropic's output_config.effort treat adaptive as unconstrained thinking; cap with standard budget_tokens.
-      body.thinking = { type: "enabled", budget_tokens: lowThinkingBudget };
-      changed = true;
+      if (body.thinking?.type === "adaptive") {
+        body.thinking = { type: "enabled", budget_tokens: lowThinkingBudget };
+        changed = true;
+      } else if (
+        body.thinking?.type === "enabled"
+        && (!body.thinking.budget_tokens || body.thinking.budget_tokens > lowThinkingBudget)
+      ) {
+        body.thinking.budget_tokens = lowThinkingBudget;
+        changed = true;
+      }
     }
     return changed ? Buffer.from(JSON.stringify(body), "utf8") : null;
   } catch {

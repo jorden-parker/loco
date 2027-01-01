@@ -72,12 +72,18 @@ rest_load() {
   if [[ -n $lm_studio_token ]]; then
     auth_args=(-H "Authorization: Bearer $lm_studio_token")
   fi
-  local response
+  local response rc=0
   response=$(curl -sfS --connect-timeout 2 --max-time 300 \
     -X POST "$lm_studio_url/api/v1/models/load" \
     -H "Content-Type: application/json" \
     ${auth_args[@]+"${auth_args[@]}"} \
-    -d "$payload" 2>/dev/null) || return 1
+    -d "$payload" 2>/dev/null) || rc=$?
+  if ((rc == 7 || rc == 28)); then
+    return 2
+  fi
+  if ((rc != 0)); then
+    return 1
+  fi
   jq -e '.status == "loaded" or .instance_id != null' <<<"$response" >/dev/null 2>&1
 }
 
@@ -106,6 +112,7 @@ if [[ ${LOCO_LMS_CLI_LOAD:-0} != 1 ]] && command -v curl >/dev/null 2>&1; then
       context_checkpoints: $context_checkpoints,
       lazy_mode: $lazy_mode
     }')
+  rest_rc=0
   if [[ $speculative_mtp == 1 ]]; then
     mtp_payload=$(jq -cn \
       --argjson tuned "$tuned_payload" \
@@ -114,15 +121,13 @@ if [[ ${LOCO_LMS_CLI_LOAD:-0} != 1 ]] && command -v curl >/dev/null 2>&1; then
         speculative_draft_mtp: true,
         speculative_draft_max_tokens: $max_tokens
       }')
-    if rest_load "$mtp_payload"; then
-      exit 0
-    fi
+    rest_load "$mtp_payload" && exit 0 || rest_rc=$?
   fi
-  if rest_load "$tuned_payload"; then
-    exit 0
+  if ((rest_rc != 2)); then
+    rest_load "$tuned_payload" && exit 0 || rest_rc=$?
   fi
-  if rest_load "$base_payload"; then
-    exit 0
+  if ((rest_rc != 2)); then
+    rest_load "$base_payload" && exit 0 || true
   fi
 fi
 

@@ -1,9 +1,12 @@
-#!/usr/bin/env bash
-set -euo pipefail
+#!/bin/sh
+set -eu
 input=$(cat)
-[[ $input == *'"statusline-setup"'* ]] || exit 0
-jq --arg home "$HOME" --arg loco_claude_home "$CLAUDE_CONFIG_DIR" '
+case $input in
+  *'"statusline-setup"'*) ;;
+  *) exit 0 ;;
+esac
+printf '%s' "$input" | jq --arg home "$HOME" --arg loco_claude_home "$CLAUDE_CONFIG_DIR" '
   (.tool_input.file_path // "" | sub("^~"; $home)) as $file_path
   | select(.agent_type == "statusline-setup" and ($file_path | startswith($loco_claude_home + "/") | not))
   | {hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny",
-      permissionDecisionReason: "loco keeps its status line apart from Claude Code: put the script in \($loco_claude_home) and use that path in the statusLine command."}}' <<<"$input"
+      permissionDecisionReason: "loco keeps its status line apart from Claude Code: put the script in \($loco_claude_home) and use that path in the statusLine command."}}'
