@@ -3,6 +3,12 @@ set -euo pipefail
 model=qwen/qwen4-35b-a3b
 context_length=${LOCO_CONTEXT_LENGTH:-131072}
 eval_batch_size=${LOCO_LM_STUDIO_BATCH_SIZE:-2048}
+physical_batch_size=${LOCO_LM_STUDIO_UBATCH_SIZE:-}
+parallel=${LOCO_LM_STUDIO_PARALLEL:-1}
+context_checkpoints=${LOCO_LM_STUDIO_CONTEXT_CHECKPOINTS:-128}
+lazy_mode=${LOCO_LM_STUDIO_LAZY_MODE:-auto}
+speculative_mtp=${LOCO_LM_STUDIO_SPECULATIVE_MTP:-1}
+speculative_max_tokens=${LOCO_LM_STUDIO_SPECULATIVE_MAX_TOKENS:-2}
 
 positional=0
 while (($#)); do
@@ -11,6 +17,11 @@ while (($#)); do
     --context-length=*) context_length=${1#--context-length=}; shift ;;
     --eval-batch-size) eval_batch_size=${2:?--eval-batch-size needs a number}; shift 2 ;;
     --eval-batch-size=*) eval_batch_size=${1#--eval-batch-size=}; shift ;;
+    --physical-batch-size) physical_batch_size=${2:?--physical-batch-size needs a number}; shift 2 ;;
+    --physical-batch-size=*) physical_batch_size=${1#--physical-batch-size=}; shift ;;
+    --parallel) parallel=${2:?--parallel needs a number}; shift 2 ;;
+    --parallel=*) parallel=${1#--parallel=}; shift ;;
+    --no-mtp) speculative_mtp=0; shift ;;
     *)
       positional=$((positional + 1))
       if ((positional == 1)); then
@@ -18,7 +29,7 @@ while (($#)); do
       elif ((positional == 2)); then
         context_length=$1
       else
-        echo "usage: load-model [model] [--context-length <tokens>]" >&2
+        echo "usage: load-model [model] [--context-length <tokens>] [--parallel <n>] [--eval-batch-size <n>] [--physical-batch-size <n>] [--no-mtp]" >&2
         exit 2
       fi
       shift
@@ -26,8 +37,15 @@ while (($#)); do
   esac
 done
 
+physical_batch_size=${physical_batch_size:-$eval_batch_size}
+
 if [[ ! $context_length =~ ^[0-9]+$ || $context_length -eq 0 ]]; then
   echo "invalid context length '$context_length'; expected a positive integer" >&2
+  exit 2
+fi
+
+if [[ ! $parallel =~ ^[0-9]+$ || $parallel -eq 0 ]]; then
+  echo "invalid parallel count '$parallel'; expected a positive integer" >&2
   exit 2
 fi
 
@@ -62,7 +80,7 @@ rest_load() {
 }
 
 if [[ ${LOCO_LMS_CLI_LOAD:-0} != 1 ]] && command -v curl >/dev/null 2>&1; then
-  full_payload=$(jq -cn \
+  base_payload=$(jq -cn \
     --arg model "$model" \
     --argjson context_length "$context_length" \
     --argjson eval_batch_size "$eval_batch_size" \
@@ -74,9 +92,36 @@ if [[ ${LOCO_LMS_CLI_LOAD:-0} != 1 ]] && command -v curl >/dev/null 2>&1; then
       eval_batch_size: $eval_batch_size,
       echo_load_config: true
     }')
-  if rest_load "$full_payload"; then
+  tuned_payload=$(jq -cn \
+    --argjson base "$base_payload" \
+    --argjson parallel "$parallel" \
+    --argjson physical_batch_size "$physical_batch_size" \
+    --argjson context_checkpoints "$context_checkpoints" \
+    --arg lazy_mode "$lazy_mode" \
+    '$base + {
+      parallel: $parallel,
+      physical_batch_size: $physical_batch_size,
+      context_checkpoints: $context_checkpoints,
+      lazy_mode: $lazy_mode
+    }')
+  if [[ $speculative_mtp == 1 ]]; then
+    mtp_payload=$(jq -cn \
+      --argjson tuned "$tuned_payload" \
+      --argjson max_tokens "$speculative_max_tokens" \
+      '$tuned + {
+        speculative_draft_mtp: true,
+        speculative_draft_max_tokens: $max_tokens
+      }')
+    if rest_load "$mtp_payload"; then
+      exit 0
+    fi
+  fi
+  if rest_load "$tuned_payload"; then
+    exit 0
+  fi
+  if rest_load "$base_payload"; then
     exit 0
   fi
 fi
 
-lms load "$model" --context-length "$context_length" --gpu max --parallel 1 --identifier "$model"
+lms load "$model" --context-length "$context_length" --gpu max --parallel "$parallel" --identifier "$model"

@@ -37,8 +37,8 @@ jq -e '.env.CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS == "10000"' "$repository/cla
 echo "ok: claude code caps file reads"
 jq -e '.disableBundledSkills == true' "$repository/claude-code/settings.json" >/dev/null || { echo "FAIL: claude code bundled skills off" >&2; exit 1; }
 echo "ok: claude code bundled skills off"
-jq -e '.env.DISABLE_NON_ESSENTIAL_MODEL_CALLS == "1" and .env.CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION == "false"' "$repository/claude-code/settings.json" >/dev/null || { echo "FAIL: claude code disables non-essential model calls and prompt suggestions" >&2; exit 1; }
-echo "ok: claude code disables non-essential model calls and prompt suggestions"
+jq -e '.env.DISABLE_NON_ESSENTIAL_MODEL_CALLS == "1" and .env.CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION == "false" and .env.CLAUDE_CODE_DISABLE_TERMINAL_TITLE == "1" and .env.CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES == "1" and .env.CLAUDE_CODE_ENABLE_AWAY_SUMMARY == "false" and .env.ENABLE_TOOL_SEARCH == "false" and .includeGitInstructions == false and .disableAutoMode == "disable" and .env.BASH_MAX_OUTPUT_LENGTH == "10000" and .env.MAX_MCP_OUTPUT_TOKENS == "8000"' "$repository/claude-code/settings.json" >/dev/null || { echo "FAIL: claude code disables background calls, trims prompt, and caps bash/mcp outputs" >&2; exit 1; }
+echo "ok: claude code disables background calls, trims prompt, and caps bash/mcp outputs"
 jq -e '.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS == "131072" and (.env | has("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE") | not) and .env.CLAUDE_CODE_EFFORT_LEVEL == "low"' "$repository/claude-code/settings.json" >/dev/null || { echo "FAIL: claude code defaults to 131072 context, normal autocompact and low effort" >&2; exit 1; }
 echo "ok: claude code defaults to 131072 context, normal autocompact and low effort"
 
@@ -194,6 +194,14 @@ unstreamed_usage=$(curl -s "http://127.0.0.1:$(cat "$workspace/relay-port")/v1/m
 echo "ok: the relay counts cached tokens once in a reply that isn't streamed"
 jq -e '.input_tokens == 10000 and .cache_read_input_tokens == 60000 and .cache_hit_pct == 86 and .ttft_ms >= 0' "$workspace/perf.jsonl" >/dev/null || { echo "FAIL: the relay logs perf metrics when LOCO_PERF_LOG is set" >&2; exit 1; }
 echo "ok: the relay logs perf metrics when LOCO_PERF_LOG is set"
+: >"$requests"
+curl -s "http://127.0.0.1:$(cat "$workspace/relay-port")/v1/messages" -H 'content-type: application/json' -d "{\"model\": \"$model\", \"stream\": false, \"messages\": [{\"role\": \"user\", \"content\": \"turn 1\"}, {\"role\": \"system\", \"content\": \"mid-session reminder\"}]}" >/dev/null
+expect 'any(.path == "/v1/messages" and .body.messages[1].role == "user" and .body.messages[1].content == "mid-session reminder")' "the relay rewrites mid-conversation system role to user to preserve LM Studio KV cache"
+LOCO_STRIP_PAST_THINKING=1 node "$repository/libexec/count-cached-tokens-once" http://127.0.0.1:1234 $$ >"$workspace/relay-strip-port" &
+until [[ -s $workspace/relay-strip-port ]]; do sleep 0.1; done
+: >"$requests"
+curl -s "http://127.0.0.1:$(cat "$workspace/relay-strip-port")/v1/messages" -H 'content-type: application/json' -d "{\"model\": \"$model\", \"stream\": false, \"messages\": [{\"role\": \"user\", \"content\": \"hi\"}, {\"role\": \"assistant\", \"content\": [{\"type\": \"thinking\", \"thinking\": \"old thought\"}, {\"type\": \"text\", \"text\": \"answer\"}]}, {\"role\": \"user\", \"content\": \"next\"}]}" >/dev/null
+expect 'any(.path == "/v1/messages" and (.body.messages[1].content | map(.type)) == ["text"])' "the relay strips historical thinking blocks when LOCO_STRIP_PAST_THINKING=1"
 
 jq '.env.NODE_AUTH_TOKEN = "from-user-settings"' "$workspace/claude/settings.json" >"$workspace/user-settings.json"
 mv "$workspace/user-settings.json" "$workspace/claude/settings.json"
@@ -668,10 +676,13 @@ printf '#!/bin/sh\necho "$@" >>"%s"\n' "$workspace/lms.log" >"$workspace/stubs/l
 chmod +x "$workspace/stubs/lms"
 : >"$requests"
 PATH="$workspace/stubs:$PATH" "$repository/libexec/load-model" "$other_model"
-expect 'any(.path == "/api/v1/models/load" and .body.model == "google/gemma-other" and .body.context_length == 131072 and .body.flash_attention == true and .body.offload_kv_cache_to_gpu == true and .body.eval_batch_size == 2048)' "load-model loads via LM Studio v1 REST API with Flash Attention and GPU KV offload"
+expect 'any(.path == "/api/v1/models/load" and .body.model == "google/gemma-other" and .body.context_length == 131072 and .body.parallel == 1 and .body.flash_attention == true and .body.offload_kv_cache_to_gpu == true and .body.eval_batch_size == 2048 and .body.physical_batch_size == 2048 and .body.context_checkpoints == 128 and .body.lazy_mode == "auto" and .body.speculative_draft_mtp == true and .body.speculative_draft_max_tokens == 2)' "load-model loads via LM Studio v1 REST API with tuned parallel, ubatch, checkpoints, lazy_mode, and MTP"
 : >"$requests"
-PATH="$workspace/stubs:$PATH" "$repository/libexec/load-model" "$other_model" --context-length 65536
-expect 'any(.path == "/api/v1/models/load" and .body.context_length == 65536)' "load-model honors --context-length"
+PATH="$workspace/stubs:$PATH" "$repository/libexec/load-model" "no-mtp/model"
+expect 'any(.path == "/api/v1/models/load" and .body.model == "no-mtp/model" and .body.speculative_draft_mtp == true) and any(.path == "/api/v1/models/load" and .body.model == "no-mtp/model" and .body.parallel == 1 and .body.physical_batch_size == 2048 and (.body | has("speculative_draft_mtp") | not))' "load-model falls back cleanly to tuned REST load when a model rejects MTP"
+: >"$requests"
+PATH="$workspace/stubs:$PATH" "$repository/libexec/load-model" "$other_model" --context-length 65536 --parallel 2 --no-mtp
+expect 'any(.path == "/api/v1/models/load" and .body.context_length == 65536 and .body.parallel == 2 and (.body | has("speculative_draft_mtp") | not))' "load-model honors --context-length, --parallel, and --no-mtp"
 : >"$workspace/lms.log"
 LOCO_LMS_CLI_LOAD=1 PATH="$workspace/stubs:$PATH" "$repository/libexec/load-model" "$other_model"
 grep -qx "load $other_model --context-length 131072 --gpu max --parallel 1 --identifier $other_model" "$workspace/lms.log" || { echo "FAIL: load-model falls back to lms load" >&2; exit 1; }
@@ -785,6 +796,13 @@ echo "[{\"type\":\"llm\",\"identifier\":\"$other_model\"},{\"type\":\"llm\",\"id
 loco harness=pi model=first/model -p "hello" >/dev/null
 ! jq -es 'any(.path == "/api/v1/models/load")' "$requests" >/dev/null && ! grep -q '^load ' "$workspace/lms.log" || { echo "FAIL: loco model= reloads a loaded model" >&2; exit 1; }
 model=first/model expect 'length > 0 and all(.body.model == $model)' "loco model= uses a loaded model without reloading"
+
+: >"$requests"
+: >"$workspace/lms.log"
+echo "[{\"type\":\"llm\",\"identifier\":\"$other_model\"}]" >"$workspace/loaded.json"
+loco model="$other_model" fast-model=first/model -p "hello" >/dev/null
+jq -es 'any(.path == "/api/v1/models/load" and .body.model == "first/model" and .body.parallel == 2)' "$requests" >/dev/null || { echo "FAIL: loco preloads fast-model on lmstudio with parallel=2" >&2; exit 1; }
+echo "ok: loco preloads fast-model on lmstudio with parallel=2"
 
 : >"$requests"
 LOCO_OMLX_URL=http://127.0.0.1:1234 loco backend=omlx model=mlx-community/Qwen4-35B-A3B-4bit -p "hello" >/dev/null

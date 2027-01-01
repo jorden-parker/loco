@@ -139,6 +139,11 @@ case $backend in
       fi
       "$libexec_directory/load-model" "${load_arguments[@]}"
     fi
+    if [[ -n $fast_model && $fast_model != "$model" && $harness == claude ]]; then
+      if ! grep -qxF "$fast_model" <<<"$loaded_models"; then
+        "$libexec_directory/load-model" "$fast_model" --parallel 2
+      fi
+    fi
     ;;
   omlx)
     omlx_url=${LOCO_OMLX_URL:-http://localhost:8000}

@@ -96,6 +96,14 @@ class Handler(BaseHTTPRequestHandler):
             header_names = sorted(name.lower() for name in self.headers)
             log.write(json.dumps({"path": path, "header_names": header_names, "body": body}) + "\n")
         if path == "/api/v1/models/load":
+            if body.get("model") == "no-mtp/model" and body.get("speculative_draft_mtp"):
+                reply = json.dumps({"error": "model does not support MTP"}).encode()
+                self.send_response(500)
+                self.send_header("content-type", "application/json")
+                self.send_header("content-length", str(len(reply)))
+                self.end_headers()
+                self.wfile.write(reply)
+                return
             reply = json.dumps({"status": "loaded", "instance_id": body.get("model", "")}).encode()
             self.send_response(200)
             self.send_header("content-type", "application/json")

@@ -5,6 +5,8 @@ const { pipeline, Transform } = require("node:stream");
 
 const [lmStudioUrl, launcherProcessId] = process.argv.slice(2);
 const perfLogPath = process.env.LOCO_PERF_LOG || "";
+const stripPastThinking = process.env.LOCO_STRIP_PAST_THINKING === "1";
+const keepAliveAgent = new http.Agent({ keepAlive: true, maxSockets: 8 });
 
 function without(headers, names) {
   return Object.fromEntries(Object.entries(headers).filter(([name]) => !names.includes(name)));
@@ -29,6 +31,34 @@ function countCachedTokensOnce(eventOrReply, stats) {
     return prefix + JSON.stringify(event);
   } catch {
     return eventOrReply;
+  }
+}
+
+function normalizeMessagesRequest(rawBody) {
+  try {
+    const body = JSON.parse(rawBody.toString("utf8"));
+    if (!Array.isArray(body.messages)) return null;
+    let changed = false;
+    for (let i = 0; i < body.messages.length; i += 1) {
+      const msg = body.messages[i];
+      if (!msg || typeof msg !== "object") continue;
+      // Work around LM Studio #2739: mid-conversation role:"system" is hoisted to index 0, invalidating KV cache.
+      if (i > 0 && msg.role === "system") {
+        msg.role = "user";
+        changed = true;
+      }
+      // Optional workaround for LM Studio Splash #2727: strip historical thinking blocks from assistant turns.
+      if (stripPastThinking && msg.role === "assistant" && Array.isArray(msg.content)) {
+        const filtered = msg.content.filter((block) => block && block.type !== "thinking" && block.type !== "redacted_thinking");
+        if (filtered.length !== msg.content.length) {
+          msg.content = filtered.length > 0 ? filtered : [{ type: "text", text: "" }];
+          changed = true;
+        }
+      }
+    }
+    return changed ? Buffer.from(JSON.stringify(body), "utf8") : null;
+  } catch {
+    return null;
   }
 }
 
@@ -71,10 +101,12 @@ function writePerfLog(stats) {
   } catch {}
 }
 
-const relay = http.createServer((request, response) => {
-  const stats = perfLogPath ? { startedAt: Date.now(), firstByteAt: null, path: request.url, inputTokens: 0, cacheReadTokens: 0, outputTokens: 0 } : null;
-  const requestHeaders = without(request.headers, ["host", "connection", "accept-encoding"]);
-  const lmStudioRequest = http.request(lmStudioUrl.replace(/\/$/, "") + request.url, { method: request.method, headers: requestHeaders, agent: false }, (lmStudioResponse) => {
+function forwardRequest(request, response, bodyBuffer, stats) {
+  const dropHeaders = ["host", "connection", "accept-encoding"];
+  if (bodyBuffer) dropHeaders.push("content-length", "transfer-encoding");
+  const requestHeaders = without(request.headers, dropHeaders);
+  if (bodyBuffer) requestHeaders["content-length"] = String(bodyBuffer.length);
+  const lmStudioRequest = http.request(lmStudioUrl.replace(/\/$/, "") + request.url, { method: request.method, headers: requestHeaders, agent: keepAliveAgent }, (lmStudioResponse) => {
     response.writeHead(lmStudioResponse.statusCode, without(lmStudioResponse.headers, ["content-length", "connection", "keep-alive", "transfer-encoding"]));
     lmStudioResponse.setEncoding("utf8");
     pipeline(lmStudioResponse, correctedReply(String(lmStudioResponse.headers["content-type"]).includes("text/event-stream"), stats), response, () => {
@@ -87,7 +119,31 @@ const relay = http.createServer((request, response) => {
     response.end(JSON.stringify({ type: "error", error: { type: "api_error", message: `loco could not reach LM Studio at ${lmStudioUrl}: ${error.message || error.code}` } }));
   });
   response.on("close", () => lmStudioRequest.destroy());
-  pipeline(request, lmStudioRequest, () => {});
+  if (bodyBuffer) {
+    lmStudioRequest.end(bodyBuffer);
+  } else {
+    pipeline(request, lmStudioRequest, () => {});
+  }
+}
+
+const relay = http.createServer((request, response) => {
+  const stats = perfLogPath ? { startedAt: Date.now(), firstByteAt: null, path: request.url, inputTokens: 0, cacheReadTokens: 0, outputTokens: 0 } : null;
+  const shouldInspect = request.method === "POST"
+    && request.url.startsWith("/v1/messages")
+    && String(request.headers["content-type"] || "").includes("application/json")
+    && !request.headers["content-encoding"];
+  if (!shouldInspect) return forwardRequest(request, response, null, stats);
+  const chunks = [];
+  request.on("data", (chunk) => chunks.push(chunk));
+  request.on("end", () => {
+    const rawBody = Buffer.concat(chunks);
+    const normalized = normalizeMessagesRequest(rawBody);
+    forwardRequest(request, response, normalized || rawBody, stats);
+  });
+  request.on("error", () => {
+    if (!response.headersSent) response.writeHead(400);
+    response.end();
+  });
 });
 
 process.on("SIGINT", () => {});
@@ -95,6 +151,7 @@ setInterval(() => {
   try {
     process.kill(Number(launcherProcessId), 0);
   } catch {
+    keepAliveAgent.destroy();
     process.exit();
   }
 }, 1000);
